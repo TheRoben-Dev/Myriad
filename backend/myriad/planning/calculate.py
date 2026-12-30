@@ -6,16 +6,22 @@ import math
 import re
 from datetime import date, timedelta
 
-from ..config.estimates import CONVERSIONS, COSTS, DURATIONS
+from ..config.estimates import CONVERSIONS, COSTS, DURATIONS, LIKELIHOODS
+from .rates import likelihood
 from .schemas import (
+    BaseRate,
     CalculatedAmount,
     Check,
     Deadline,
+    Effect,
     Fact,
+    Likelihood,
     PlannedStep,
     ProposedAmount,
     ProposedCheck,
     Range,
+    Risk,
+    RiskSize,
     Step,
 )
 from .units import Amount, amount
@@ -48,14 +54,95 @@ def exactly(value: float) -> Range:
     return Range(low=value, high=value, typical=value, source="calculated")
 
 
-def _weakest(ranges: list[Range]) -> str:
-    return "estimate" if any(r.source == "estimate" for r in ranges) else "calculated"
-
-
 def _cost(step: PlannedStep, known: dict) -> Range:
     if step.cost_fact:
         return exactly(known[step.cost_fact])
     return size(*COSTS[step.cost]) if step.pays_for else size(0, 0)
+
+
+_SHORT = re.compile(
+    r"\b(?:budget\w*|money|savings|capital|funds?|funding|afford|pengar\w*|kapital\w*|spar\w*|medel|råd)\b",
+    re.IGNORECASE,
+)
+_NEW = re.compile(
+    r"\b(?:hidden|unexpected|unforeseen|extra|additional|delay\w*|late|weather|permits?|increas\w*|"
+    r"ris(?:e|es|ing)|repairs?|dol(?:d|da|t)|oväntad\w*|oförutsed\w*|försen\w*|sen|sena|väd(?:er|ret)|"
+    r"tillstånd\w*|ökar|ökad\w*|stiger|höj\w*|reparation\w*|tillkommande)\b",
+    re.IGNORECASE,
+)
+
+
+_DEADLINE = r"(?:deadline\w*|due date|sista dag\w*|slutdatum\w*|in time\b|on time\b|i tid\b|\d{4}-\d\d-\d\d)"
+_FAILS = (
+    r"\b(?:cannot|can't|can not|not|won't|fail\w*|miss(?:es|ing|ed)?|prevent\w*|unable|too late|past|beyond|after|"
+    r"inte|miss(?:ar|as|a)|misslyck\w*|hindra\w*|för sent?|efter|förbi|bortom)\b"
+)
+_LATE = re.compile(
+    rf"{_FAILS}[^.!?]{{0,90}}?\b{_DEADLINE}|\b{_DEADLINE}[^.!?]{{0,20}}?"
+    r"\b(?:is missed|is not met|passes|missas|överskrids|passeras|hålls inte|spricker)\b",
+    re.IGNORECASE,
+)
+
+
+def misses_deadline(text: str) -> bool:
+    return bool(_LATE.search(text))
+
+
+def _repeats_budget(risk: Risk) -> bool:
+    """The model marks too much as a mere shortage, so its words must say the same."""
+    return bool(_SHORT.search(risk.description)) and not _NEW.search(
+        f"{risk.description} {risk.cause}"
+    )
+
+
+_YOU = re.compile(r"\s*(?:you|du)\b", re.IGNORECASE)
+
+
+def plenty_of_time(steps: list[Step], days_left: int | None) -> bool:
+    """Even one after another and at their slowest, the steps take less than a quarter of the time."""
+    return days_left is not None and sum(s.days.high for s in steps) < days_left / 4
+
+
+def effects(
+    sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate], plenty: bool = False
+) -> list[Effect]:
+    """What each risk does to the plan, in the order of the risks. `rates` are published ones, by the
+    number of the risk. `plenty` says that the steps are far shorter than the time left."""
+    found = {s.risk: s for s in sizes}
+    result = []
+    for n, risk in enumerate(risks, 1):
+        chosen = found.get(n)
+        what = chosen.effect if chosen else "neither"
+        if chosen and chosen.only_too_little_money and _repeats_budget(risk):
+            # That shows when the plan is compared with the budget. A cost of its own would count twice.
+            what = (
+                "delay"
+                if what == "delay_and_cost"
+                else "neither"
+                if what in ("cost", "stops")
+                else what
+            )
+        late = misses_deadline(risk.description)
+        if late and plenty and _YOU.match(risk.description):
+            # "You do not buy the present before Saturday" names no cause, only the deadline, and the
+            # times of the steps have answered that already.
+            late, what = False, "cost" if what in ("cost", "delay_and_cost") else "neither"
+        delay = DURATIONS[chosen.delay] if what in ("delay", "delay_and_cost") else None
+        if late and delay and delay[0] < DURATIONS["days"][0]:
+            delay = DURATIONS["days"]  # nobody misses a deadline by some minutes
+        low, high = LIKELIHOODS[risk.likelihood]
+        chance = Likelihood(low=low, high=high, source="estimate")
+        result.append(
+            Effect(
+                stops=what == "stops",
+                misses_deadline=late,
+                days=size(*delay) if delay else None,
+                cost=size(*COSTS[chosen.cost]) if what in ("cost", "delay_and_cost") else None,
+                chance=likelihood(rates[n]) if n in rates else chance,
+                same_cause_as=chosen.same_cause_as if chosen else None,
+            )
+        )
+    return result
 
 
 def steps_with_ranges(planned: list[PlannedStep], facts: list[Fact]) -> list[Step]:
@@ -71,34 +158,6 @@ def steps_with_ranges(planned: list[PlannedStep], facts: list[Fact]) -> list[Ste
         )
         for step in planned
     ]
-
-
-def total_cost(steps: list[Step]) -> Range:
-    costs = [s.cost for s in steps]
-    return Range(
-        low=sum(c.low for c in costs),
-        high=sum(c.high for c in costs),
-        typical=sum(c.typical for c in costs),
-        source=_weakest(costs),
-    )
-
-
-def total_days(steps: list[Step]) -> Range:
-    """The longest chain of steps that wait for each other. Steps are numbered from 1."""
-
-    def longest(part: str) -> float:
-        ends: list[float] = []
-        for step in steps:  # a step only waits for earlier ones
-            start = max((ends[n - 1] for n in step.after), default=0)
-            ends.append(start + getattr(step.days, part))
-        return max(ends, default=0)
-
-    return Range(
-        low=longest("low"),
-        high=longest("high"),
-        typical=longest("typical"),
-        source=_weakest([s.days for s in steps]),
-    )
 
 
 # Checks

@@ -6,7 +6,7 @@ wording, so enthusiasm or pressure in it cannot influence later steps.
 
 import re
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 
 from ..config.files import COLUMNS_SHOWN
 from .schemas import Check, Critique, Fact, Plan, Reason, Step, Understanding, Verdict, Weighing
@@ -354,8 +354,11 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - owner: who does it, the word for "you" in {language}, or a role such as an accountant, in {language}.
 - after: numbers of the earlier steps that must be finished first. Steps are numbered from 1. Steps
   that can happen at the same time should not wait for each other.
-- duration: the calendar time the step takes, including waiting, as a size. Choose the smallest that
-  is honest: walking to a shop or opening an account online is "a few minutes" or "up to an hour".
+- duration: how long it is on the calendar from when the step starts until done_when is true. Count
+  waiting for others, and everything between the first and the last time if it is done many times. It
+  is not the length of one session: training for a race is "months" and a school term is "months", also
+  with one hour a day. Finding and hiring someone, permits and negotiations are "days", "weeks" or
+  "months". Walking to a shop or opening an account online is "a few minutes" or "up to an hour".
 - pays_for: what money is spent on in this step, such as rent, a deposit, equipment, fees or wages.
   null only if nothing has to be paid.
 - cost: what that normally costs in {currency}, as the range that fits best. This is an estimate, so
@@ -366,6 +369,82 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - assumptions: what you took for granted without a fact. Often empty.
 - Never write prices, percentages or probabilities in the texts.
 - If the goal looks unrealistic, still plan honestly for it. Do not pretend that it is easy."""
+
+OUTLINE_PLANS = """Think of different ways to reach this goal. Each one becomes a plan, and the user
+compares them.
+
+- size: "errand" for something small that is normally done within a day, such as buying, sending or
+  booking something ordinary. Else "project".
+- plans: 1 to 3 ways, the one that suits this user best first. They must differ in what the user does,
+  such as doing it alone, paying someone, or taking another road there. The same steps faster, slower
+  or cheaper are the same way. So are the same steps in another place or with an app, a watch or another
+  tool.
+- Only one way for an errand, also if it can be done in several places, or if there is only one sensible
+  way. One good way is better than two that are alike.
+- Every way must aim for the whole goal as stated and keep to the limits. Do not make the goal smaller.
+- title: a few words that tell the ways apart.
+- approach: the main idea, in one or two sentences.
+- best_if: what would make this way the right one, as a short sentence that starts with the word for
+  "if" in {language}.
+- nothing_changes: true if leaving everything as it is only means that the goal is not reached. Then
+  do_nothing is null. False if something else happens meanwhile: a cost goes on, a problem grows, a chance
+  is lost, or waiting is a good choice.
+  Only count what goes on already today. A cost that starts with the plan, such as rent for a place that
+  is not rented yet, does not. If you are not sure, it is true.
+- do_nothing: what that something else is, in one or two plain sentences, such as "The rent goes on, and
+  the leak spreads to the floor below." Never that the goal is not reached, which the user knows.
+- Write no digits, except numbers that are in the facts."""
+
+# Only sent when there is more than one plan. With one, the prompt is the same as before.
+PLAN_APPROACH = """
+- Write the plan for the way under <this_way>, and for no other. The other ways get plans of their own."""
+
+SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code can calculate with it.
+
+- risk: the number of the risk. Every risk once.
+- only_too_little_money: true only if the risk is nothing more than that the user's money does not cover
+  what the steps cost. Code compares that already. False for everything about time, and if something
+  happens that costs more than planned, such as a hidden cost, a delay, a repair or a higher price.
+- effect: "stops" only if the goal can no longer be reached, not even with the fallback. That is rare.
+  "delay" if it takes more time, "cost" if it takes more money, "delay_and_cost" for both, and "neither"
+  only if neither time nor money changes. Something that comes late, such as a permit, a delivery, a
+  person, a free time to book or good weather, is at least "delay", also when a deadline is missed.
+  Code compares the delay with the deadline.
+- delay: how long it is on the calendar from when it should have been done until it is done, with the
+  wait for the next free time. It is not how long the missed thing itself takes. A person who cannot
+  come this week is "days" or "weeks", a missed booking is "weeks", and a late permit is "weeks" or
+  "months". Ignored without a delay.
+- cost: how much more it costs in {currency} on top of what the steps cost, as the range that fits
+  best. Ignored without a cost.
+- same_cause_as: compare each risk with the earlier ones. If one event could bring both, write the
+  number of the earlier one: losing an income brings both unpaid bills and a stopped renovation, and
+  an illness brings both missed training and a missed start. This is common. null if they have
+  nothing to do with each other."""
+
+MATCH_RATES = """Decide what each of these published figures says about this goal or its risks.
+
+- Answer for every figure, once for each thing that it is about.
+- Each risk belongs to a plan, named after it. If two figures count the same thing done in different
+  ways, tie each risk to the one that fits how its plan does it.
+- rate: the name of the figure, such as F4 or B1.
+- about: "goal" if it says how often others reach a goal like this one, or the name of the risk, such as
+  R2, if it says how often that very thing happens.
+- share_of: "it_happens" if the figure counts those who reach the goal, or those the risk happens to.
+  "it_does_not_happen" if it counts the others. Tests that were passed are "it_does_not_happen" for
+  the risk of failing.
+- fit: "close" if the people, the time and what was counted are nearly the same as for this user.
+  "partly" if it is the same kind of thing, such as the same test, but the people, the time or
+  the way it was done differ. "poor" if it is about something else, or if it is a change over time,
+  such as prices that rose, and not how often something happens. Be strict with "close".
+- population: who was counted, from the text. period: when or for how long. Say that it is not stated
+  if it is not.
+- difference: the most important way in which this user differs from those people, as one sentence.
+- Write no digits, except numbers that are in the figures or the facts."""
+
+# Only sent with a published figure about the goal.
+JUDGE_WITH_RATES = """
+- <published_rates> say how often others reach a goal like this. Start from them, and then think of how
+  this user differs. If you mention one, say who it is about."""
 
 CRITIQUE_PLAN = """Attack this plan. Find what is most likely to make it fail or cause harm.
 
@@ -444,8 +523,19 @@ def _value(fact: Fact) -> str:
     return f"{value} {fact.unit}" if fact.unit else value
 
 
+_WEEKDAY = re.compile(
+    r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:mån|tis|ons|tors|fre|lör|sön)dag(?:en|s)?\b",
+    re.IGNORECASE,
+)
+
+
 def goal(text: str, today: date) -> str:
-    return f"Today is {today.isoformat()}, {today:%A}.\n<goal>\n{text}\n</goal>"
+    coming = ""
+    if _WEEKDAY.search(text):
+        # Models are bad at finding out which date a weekday is.
+        days = (today + timedelta(days=n) for n in range(1, 8))
+        coming = f" The next days: {', '.join(f'{d:%A} {d.isoformat()}' for d in days)}."
+    return f"Today is {today.isoformat()}, {today:%A}.{coming}\n<goal>\n{text}\n</goal>"
 
 
 def _online(fact: Fact, today: date) -> str:
@@ -644,6 +734,45 @@ def _reason(reason: Reason) -> str:
         for k, v in reason.values.items()
     )
     return f"{reason.code.replace('_', ' ')}: {values}"
+
+
+def way_text(outline) -> str:
+    return f"<this_way>\n{outline.title}. {outline.approach}\n</this_way>"
+
+
+def risks_text(risks: list) -> str:
+    lines = [f"{n}. {r.description} Cause: {r.cause} If it happens: {r.fallback}"
+             for n, r in enumerate(risks, 1)]  # fmt: skip
+    return "<risks>\n" + "\n".join(lines) + "\n</risks>"
+
+
+def share_text(low: float, high: float) -> str:
+    ends = [f"{round(share * 100, 1):g}" for share in (low, high)]
+    return f"{ends[0]} %" if low == high else f"{ends[0]} to {ends[1]} %"
+
+
+def candidates_text(rates: list, risks: list[tuple[str, str]]) -> str:
+    """Rates can come from web pages, so they are written as data."""
+    lines = []
+    for r in rates:
+        about = ". ".join(filter(None, (r.population, r.period)))
+        lines.append(
+            _data(f"{r.ref} {r.what}: {share_text(r.low, r.high)}. {about or f'“{r.quote}”'} ")
+            + f"({_data(r.source)})"
+        )
+    named = "\n".join(f"- {name} {text}" for name, text in risks) or "- none"
+    return f"<figures>\n{_lines(lines)}\n</figures>\n<risks>\n{named}\n</risks>"
+
+
+def rates_text(rates: list) -> str:
+    lines = [
+        _data(
+            f"{r.what}: {share_text(r.low, r.high)}. {r.population}. {r.period}. "
+            f"Fits {'well' if r.fit == 'close' else 'partly'}: {r.difference}"
+        )
+        for r in rates
+    ]
+    return f"<published_rates>\n{_lines(lines)}\n</published_rates>"
 
 
 def result_text(verdict: Verdict, plan: Plan, critique: Critique) -> str:

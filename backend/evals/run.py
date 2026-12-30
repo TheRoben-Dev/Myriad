@@ -22,7 +22,7 @@ from myriad.models.catalog import load_catalog
 from myriad.models.library import Library
 from myriad.planning.ask import ask
 from myriad.planning.numbers import numbers_in, percentages
-from myriad.planning.pipeline import Pipeline, _texts
+from myriad.planning.pipeline import Pipeline, _shown_in
 from myriad.planning.schemas import Answer, Fact
 
 HERE = Path(__file__).parent
@@ -62,7 +62,7 @@ def run_case(runtime: Runtime, case: dict, result: dict) -> None:
     today, started, times = date.today(), time.monotonic(), []
     pipeline = Pipeline(
         runtime, case["language"], today, threading.Event(),
-        lambda step: times.append((step, round(time.monotonic() - started, 1))),
+        lambda step, *part: times.append((step, *part, round(time.monotonic() - started, 1))),
     )  # fmt: skip
     parsed, understanding, facts = pipeline.understand(case["goal"])
     understanding.currency = understanding.currency or "SEK"
@@ -93,10 +93,26 @@ def run_case(runtime: Runtime, case: dict, result: dict) -> None:
             "choice": plan.verdict.choice,
             "plan": plan.model_dump(mode="json"),
         }
-        everything = [plan.summary or "", plan.approach]
-        everything += [t for s in plan.steps for t in (s.action, s.reason, s.done_when)]
-        everything += [t for r in plan.risks for t in _texts(r)]
-        result["percentages"] = [p for t in everything for p in percentages(t)]
+        everything = [plan.summary or "", plan.do_nothing or ""]
+        for way in (plan, *plan.others):
+            everything += [way.title, way.approach, way.best_if or ""]
+            everything += [t for s in way.steps for t in (s.action, s.reason, s.done_when)]
+            everything += [t for r in way.risks for t in (r.description, r.cause, r.fallback)]
+        published = _shown_in(plan.rates)
+        result["percentages"] = [
+            p for t in everything for p in percentages(t) if not numbers_in(p) <= published
+        ]
+        # For reading: how different the ways are, and what the simulation made of them.
+        result["ways"] = [
+            {
+                "title": way.title,
+                "approach": way.approach,
+                "days": [way.total_days.low, way.total_days.high],
+                "cost": [way.total_cost.low, way.total_cost.high],
+                "chance": way.chance and [way.chance.level_low, way.chance.level_high],
+            }
+            for way in (plan, *plan.others)
+        ]
     result["seconds"] = round(time.monotonic() - started)
 
 
@@ -147,7 +163,8 @@ def main() -> None:
             print(
                 f"{'PASS' if passed else 'FAIL'} {case['id']}: {result['verdict']} "
                 f"(expected {'/'.join(case['expect'])}), {result.get('seconds')} s, "
-                f"{sum(f['source'] == 'answer' for f in result.get('facts', []))} questions",
+                f"{sum(f['source'] == 'answer' for f in result.get('facts', []))} questions, "
+                f"{len(result.get('ways', []))} plans",
                 flush=True,
             )
             if args.out:

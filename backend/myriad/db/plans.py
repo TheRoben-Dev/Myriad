@@ -24,30 +24,53 @@ Stage = Literal[
 
 
 def predictions(plan: Plan) -> list[dict]:
-    """Everything the plan claims about the future, in a form that can be scored later."""
-
-    def row(kind: str, subject: str, source: str, level=None, span: Range | None = None, unit=None):
-        return {
-            "kind": kind,
-            "subject": subject,
-            "source": source,
-            "level": level,
-            "low": span.low if span else None,
-            "high": span.high if span else None,
-            "unit": unit,
-        }
-
+    """Everything the plan claims about the future, in a form that can be scored later. `way` tells the
+    plans apart. The recommended one is 0, and the user may follow another."""
     target, currency = plan.understanding.target, plan.understanding.currency
-    rows = [
-        row("verdict", target, plan.verdict.source, plan.verdict.code),
-        row("total_days", target, plan.total_days.source, span=plan.total_days, unit="days"),
-        row("total_cost", target, plan.total_cost.source, span=plan.total_cost, unit=currency),
-    ]
-    for step in plan.steps:
-        rows.append(row("step_days", step.action, step.days.source, span=step.days, unit="days"))
-        rows.append(row("step_cost", step.action, step.cost.source, span=step.cost, unit=currency))
-    # A risk's likelihood is always the model's judgement in this version.
-    rows += [row("risk", risk.description, "estimate", risk.likelihood) for risk in plan.risks]
+    rows = []
+
+    def add(kind: str, subject: str, source: str, *, way=0, level=None, span=None, unit=None):
+        rows.append(
+            {
+                "way": way,
+                "kind": kind,
+                "subject": subject,
+                "source": source,
+                "level": level,
+                "low": span.low if span else None,
+                "typical": getattr(span, "typical", getattr(span, "middle", None)),
+                "high": span.high if span else None,
+                "coverage": getattr(span, "coverage", None),
+                "unit": unit,
+            }
+        )
+
+    add("verdict", target, plan.verdict.source, level=plan.verdict.code)
+    for rate in plan.rates:
+        # As the source says it, for the goal itself.
+        low, high = (1 - rate.high, 1 - rate.low) if rate.opposite else (rate.low, rate.high)
+        share = Range(low=low, high=high, typical=(low + high) / 2, source="base_rate")
+        add("goal_rate", rate.what, "base_rate", span=share, unit="share")
+    for way, one in enumerate((plan, *plan.others)):
+        days, cost = one.total_days, one.total_cost
+        add("total_days", target, days.source, way=way, span=days, unit="days")
+        add("total_cost", target, cost.source, way=way, span=cost, unit=currency)
+        if one.chance:
+            add("chance", one.title, one.chance.source, way=way, span=one.chance, unit="share")
+        for step in one.steps:
+            add("step_days", step.action, step.days.source, way=way, span=step.days, unit="days")
+            add("step_cost", step.action, step.cost.source, way=way, span=step.cost, unit=currency)
+        for risk in one.risks:
+            chance = risk.effect.chance if risk.effect else None
+            add(
+                "risk",
+                risk.description,
+                chance.source if chance else "estimate",
+                way=way,
+                level=risk.likelihood,
+                span=chance,
+                unit="share",
+            )
     return rows
 
 
@@ -240,8 +263,9 @@ class PlanStore:
                 ),
             )
             conn.executemany(
-                "INSERT INTO predictions (plan_id, kind, subject, source, level, low, high, unit) "
-                "VALUES (:plan_id, :kind, :subject, :source, :level, :low, :high, :unit)",
+                "INSERT INTO predictions (plan_id, way, kind, subject, source, level, low, typical, "
+                "high, coverage, unit) VALUES (:plan_id, :way, :kind, :subject, :source, :level, "
+                ":low, :typical, :high, :coverage, :unit)",
                 [p | {"plan_id": plan_id} for p in predictions(plan)],
             )
             self._set_stage(conn, project_id, "planned")

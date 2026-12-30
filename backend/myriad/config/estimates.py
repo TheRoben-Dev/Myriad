@@ -37,3 +37,34 @@ REPAIRS = 2
 
 # Factors between minutes, hours, days, weeks, months and years that a formula may contain.
 CONVERSIONS = {4.33, 4.345, 7, 12, 24, 30, 30.4, 30.42, 30.44, 31, 52, 60, 365, 365.25}
+
+# Simulation
+
+RUNS = 10_000
+# The same for every plan, so that plans meet the same luck and the same facts give the same result.
+SEED = 20261230
+
+# How likely a risk is when the model says low, medium or high, as the lowest and highest share.
+LIKELIHOODS: dict[str, tuple[float, float]] = {
+    "low": (0.02, 0.2),
+    "medium": (0.2, 0.55),
+    "high": (0.5, 0.9),
+}
+
+# From 0 (nothing in common) to 1 (always together). Someone who is too hopeful about one step often
+# is about the next, and two risks with one cause tend to happen together.
+STEPS_TOGETHER = 0.5
+CAUSES_TOGETHER = 0.8
+
+# The totals are shown from the 10th to the 90th of 100 outcomes, so 8 of 10 fall inside.
+SPREAD = (10, 90)
+
+# A share below the first is called low, and above the second high.
+LEVELS = (1 / 3, 2 / 3)
+
+# A published rate for others is widened before it is used for the user. The odds are divided and
+# multiplied by this.
+RATE_WIDENING = {"close": 1.25, "partly": 2.0}
+
+# Choosing between plans: chances that are closer than this count as equal.
+CLOSE_CHANCE = 0.1

@@ -159,3 +159,63 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 57. **Rules about the web are only sent with something from the web.** In every prompt, they changed the
     advice for a goal where nothing had been looked up. Without lookups, the rules are the same as in
     milestone 4.
+
+## Milestone 6: estimation
+
+58. **The simulation is plain NumPy,** 10,000 runs with a seed that is stored with the plan. All plans meet
+    the same luck, so a difference between them is not chance. SciPy was not needed.
+59. **Ranges are shown from the 10th to the 90th of 100 outcomes.** Before, every step at its shortest
+    was added up, which almost never happens. The verdict uses the same ends: "unrealistic" now means
+    that nine of ten outcomes miss the limit, not all.
+60. **Things go wrong together.** Steps share a part of their luck, and risks that the model says have one
+    cause mostly happen together. How much is set in `config/estimates.py`, and is a judgement.
+61. **A guess never becomes a percentage.** The chance is a level unless everything that can touch a limit
+    is calculated or published, also when it comes out as never or always. That the time is plenty rests
+    on the guessed times too. A published likelihood with a guessed delay is a guess.
+62. **The chance is about the plan, not the goal.** It counts deadline, budget and risks that would stop the
+    plan. Whether the plan is enough, such as fast enough for a marathon, is judged separately. The app
+    says so where the chance is explained.
+63. **Different plans are outlined first, and written one by one.** An errand gets one plan, and its prompt
+    is then the same as in milestone 5. "A or B" goals get no other ways, since the options are the ways.
+    The judge still never sees a plan.
+64. **Code recommends a plan with fixed rules** in `planning/pick.py`: chance, then serious risks that
+    cannot be undone, then money and time. Small differences do not count, because the numbers are rough.
+65. **Measuring risks is a call of its own.** The prompt that finds risks was tuned with real goals, so it
+    is unchanged.
+66. **The model says what a published figure is about, never what it is.** Code reads it from the quote or the
+    list. It is widened before it is used, because the user is not the people who were counted.
+67. **A short list of published figures ships with the app,** because without a search service there would
+    be none. Each was read in its source. It is only asked about when words in the goal match.
+68. **A published figure alone never makes a goal unrealistic.** If it fits well and says that few succeed,
+    a goal that looked feasible becomes feasible only with changes.
+69. **Predictions are stored for every plan shown,** not only the recommended one, since the user may follow
+    another. Each has its middle value and how many outcomes its range should hold, for milestone 8.
+70. **Code decides what the model tends to overdo.** The model says if a goal is an errand, and code then
+    keeps one plan. It says if doing nothing changes anything else, and code leaves out a text that only
+    repeats that the goal is not reached.
+71. **A step that names a period is checked against its size.** "Train for 24 weeks" was first sized as an
+    hour. Code asks once more, and only once, because the period can also be the length of a lease.
+72. **A question is asked in the user's currency** unless the user has mentioned another. A price in
+    dollars could not be used as a cost in kronor, so the plan guessed a price that the user had given.
+73. **The change that would help covers the middle outcome.** The gap to the luckiest outcomes is too little
+    money or time for most. Estimates in the verdict are rounded to two digits.
+74. **A shortage of money is counted once.** A risk that only says that the money is too little adds no
+    cost of its own, since the plan is compared with the budget anyway. The model marks it, and code
+    only believes it if the words agree, because delays and hidden costs were marked too.
+75. **A deadline without a year is never in the past.** Code gives the model the dates of the next seven
+    days when the goal names a weekday, asks again about a date that has passed, and moves it to the next
+    year if that does not help. The model must also answer for every published figure it is shown.
+76. **Which way round a published figure is, is written in the list.** The model once showed a pass rate as
+    the risk of failing. It still decides for figures found on pages, where only the quote says it.
+77. **A rough size alone never makes a goal unrealistic.** Either every step at its lowest breaks the limit,
+    or the model must be doubtful too. Otherwise the verdict is "feasible with changes".
+78. **Code picks between figures that count the same thing done in different ways,** such as driving tests
+    booked by a school or privately, from what the plan says. If only a step mentions the other way, the
+    range between them is shown. The model tied both to the same risk.
+79. **Code also decides which risk a listed figure counts,** from words in the risk. The model tied a pass
+    rate to the risk that the lessons cost too much. It still judges how well the figure fits.
+80. **A risk that says that the deadline is missed counts as a miss,** whatever size its delay was given.
+    "Cannot arrive before Sunday" was guessed as an hour, and the plan looked safe. Not when it only
+    says that you do not make it and the steps need less than a quarter of the time left.
+81. **The summary only hears about the recommended plan.** With the others in view, it once described the
+    wrong one as recommended. The page says why the plan was picked, with a fixed text.

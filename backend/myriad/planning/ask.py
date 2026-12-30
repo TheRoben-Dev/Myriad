@@ -61,6 +61,7 @@ def _fields(value, name=""):
                 "pays_for",
                 "way_around",
                 "urgent_safety",
+                "do_nothing",
                 "answers",
                 "sql",
                 "formula",
@@ -105,6 +106,8 @@ def _write_out(value, names: dict[str, str]):
             "formula",
             "aim",
             "known_from",
+            "rate",
+            "about",
         ):
             setattr(value, field, written(old))
 

@@ -32,6 +32,7 @@ from .live.gateway import Live
 from .models.catalog import load_catalog
 from .models.library import Library
 from .planning.planner import Planner
+from .planning.rates import listed_rates
 from .region import local_currency
 
 SHUTDOWN_SECONDS = 8
@@ -48,7 +49,8 @@ def main() -> int:
         return reading.main(sys.argv[2:])
     if sys.argv[1:2] == ["sources"]:
         # The build compares this with the code, because a packaged app can lack a part of it.
-        print(" ".join(sorted(connectors())), flush=True)
+        names = [*sorted(connectors()), f"rates:{len(listed_rates())}"]
+        print(" ".join(names), flush=True)
         return 0
     parser = argparse.ArgumentParser(prog="myriad-backend")
     parser.add_argument("--data-dir", type=Path, required=True)

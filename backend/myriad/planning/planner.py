@@ -27,7 +27,8 @@ STEPS = {
     "understand": ["parse_goal"],
     "questions": ["find_gaps"],
     "plan": [
-        "check_numbers", "generate_plan", "critique_plan", "judge_feasibility", "explain",
+        "check_numbers", "outline_plans", "generate_plan", "critique_plan", "estimate",
+        "judge_feasibility", "explain",
     ],
 }  # fmt: skip
 
@@ -56,6 +57,7 @@ class Planner:
         self.project_id: str | None = None
         self.kind: str | None = None
         self.step: str | None = None
+        self.part: tuple[int, int] | None = None  # which plan of how many
         self.state = "idle"  # idle, running, stopping, failed
         self.error: ModelError | None = None
         # Impossible as stated. Kept until the user changes something or continues.
@@ -69,6 +71,7 @@ class Planner:
             "state": self.state,
             "steps": self._steps,
             "step": self.step,
+            "part": self.part,
             "loading": self.runtime.state == "loading",
             "error": self.error.as_dict() if self.error else None,
         }
@@ -99,17 +102,19 @@ class Planner:
             self._steps = [*STEPS[kind]]
             understanding = self.plans.understanding(project_id)
             if kind == "plan" and understanding and understanding.options:
-                self._steps = ["weigh_options", "generate_plan", "critique_plan", "explain"]
+                self._steps = [
+                    "weigh_options", "generate_plan", "critique_plan", "estimate", "explain",
+                ]  # fmt: skip
             if kind == "plan" and not go_on:
                 self._steps = self._online_steps(project_id, look_up) + self._steps
             if kind != "understand" and self._new_files(project_id):
                 self._steps.insert(0, "read_files")
             self.project_id, self.kind, self.step = project_id, kind, self._steps[0]
-            self.state, self.error = "running", None
+            self.state, self.error, self.part = "running", None, None
             self._cancel = threading.Event()
 
-        def progress(step: str) -> None:
-            self.step = step
+        def progress(step: str, *part: int) -> None:
+            self.step, self.part = step, part or None
 
         def run() -> None:
             try:

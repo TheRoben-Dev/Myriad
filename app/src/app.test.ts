@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { gigabytes, money, timeRange } from "./format";
+import { bestIf } from "./components/Ways";
+import { gigabytes, money, percent, timeRange } from "./format";
 import { pickLanguage } from "./i18n";
 import en from "./locales/en.json";
 import sv from "./locales/sv.json";
@@ -40,8 +41,20 @@ test("time ranges share a unit when both ends fit it", () => {
   expect(timeRange(2, 60, "sv", "till")).toBe("2 dygn till 2 månader");
 });
 
+test("when a plan suits best is a whole sentence", () => {
+  const t = (_: string, { text }: { text: string }) => `Best ${text}`;
+  expect(bestIf("If you are in a hurry.", t)).toBe("Best if you are in a hurry.");
+  expect(bestIf("Om du har bråttom.", t)).toBe("Best om du har bråttom.");
+  expect(bestIf("You are in a hurry.", t)).toBe("You are in a hurry.");
+});
+
 test("money works without a known currency", () => {
   expect(money(1000, "SEK", "sv").replace(/\s/g, " ")).toBe("1 000 kr");
   expect(money(1000, null, "en")).toBe("1,000");
   expect(money(1000, "??", "en")).toBe("1,000 ??");
+});
+
+test("shares are written as the language does", () => {
+  expect(percent(0.2, 0.304, "en", "to")).toBe("20% to 30%");
+  expect(percent(0.088, 0.088, "sv", "till", 1).replace(/\s/g, " ")).toBe("8,8 %");
 });

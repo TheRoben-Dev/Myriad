@@ -338,7 +338,7 @@ nav svg { transition: background-color var(--calm), border-color var(--calm), bo
 .working li { transition: color var(--calm); }
 /* A longer page builds itself up while it is read. */
 @supports (animation-timeline: view()) {
-  .steps li, .risks > li, .checks li, .options section { animation: arrive linear both; animation-timeline: view(); animation-range: entry 0% entry 45%; }
+  .steps li, .risks > li, .checks li, .drivers li, .rates li, .options section { animation: arrive linear both; animation-timeline: view(); animation-range: entry 0% entry 45%; }
   .steps li:not(:last-child)::before { transform-origin: top; animation: draw linear both; animation-timeline: view(); animation-range: entry 40% cover 45%; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -373,3 +373,35 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .field:has(.measured) { grid-template-columns: 140px minmax(0, 1fr); }
 .field .measured input { flex: 0 1 300px; min-width: 0; }
 .sources a { font-size: 13px; }
+
+/* The ways to reach a goal, side by side. The lit one is shown below. */
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 16px; }
+.way { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px 20px; text-align: left; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+.way.chosen { border-color: var(--accent); box-shadow: 0 0 24px var(--accent-glow); }
+.way.nothing { grid-column: 1 / -1; border-style: dashed; }
+.way .tag { margin: -4px 0 0; }
+.way p { margin: 0; font-size: 14px; }
+.way-title { font: 600 17px/1.35 var(--display); overflow-wrap: anywhere; }
+.best { flex: 1; font-size: 14px; color: var(--quiet); }
+.measure { display: block; width: 100%; font-variant-numeric: tabular-nums; }
+.measure > .quiet { display: block; font-size: 13px; }
+.way .go { padding-top: 4px; }
+.way:hover .go { transform: none; }
+/* A range on a scale from nothing: the bar holds 8 of 10 outcomes, the dot is the middle one, and the
+   upright line is the user's own limit. */
+.span { position: relative; display: block; height: 16px; margin: 4px 0; }
+.span > * { position: absolute; display: block; }
+.span::before { content: ""; position: absolute; inset: 7px 0; border-radius: 2px; background: var(--line); }
+.reach { top: 5px; height: 6px; border-radius: 4px; background: linear-gradient(90deg, var(--violet), var(--accent)); transition: left var(--calm) var(--ease), width var(--calm) var(--ease); }
+.middle { top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--text); border: 2px solid var(--solid); transition: left var(--calm) var(--ease); }
+.limit { top: 0; width: 2px; height: 16px; margin-left: -1px; background: var(--danger); }
+dd .bars { display: inline; font-size: inherit; }
+dd > .span { max-width: 380px; }
+.how { margin-top: -8px; }
+.drivers, .rates { list-style: none; margin: 0; padding: 0; }
+.drivers li { padding: 12px 0; border-top: 1px solid var(--line); }
+.drivers p { margin: 2px 0 0; }
+.rates li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.rates p { margin: 2px 0 0; }
+.share { font: 600 26px/1.2 var(--display); color: var(--accent); }
+.likelihood dl { margin: 4px 0 10px; }

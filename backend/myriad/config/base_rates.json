@@ -1,0 +1,103 @@
+{
+  "about": "Published figures that Myriad may show without the internet. Each number was read in the source on the date in `checked`. `words`: every group must have a word that starts one in the goal. `counts`: whether the number is the share for whom it went well. `kind`: figures that count the same thing done in different ways. `way`: words in a plan that say it is done this way. `risk`: like `words`, but for the risk that is the opposite of the good outcome, or the bad outcome itself. A star finds the word inside others, such as förarprov. Without `risk`, the figure is only shown for the goal.",
+  "rates": [
+    {
+      "id": "business-1-year", "low": 0.82, "high": 0.82, "counts": "success",
+      "words": [["start", "open", "launch", "found", "run", "öppna", "driva"], ["business", "company", "café", "cafe", "kafé", "kafe", "restaurant", "shop", "store", "firm", "startup", "bakery", "företag", "bolag", "butik", "restaurang", "bageri", "firma"]],
+      "risk": [["close down", "shut", "bankrupt", "go under", "goes under", "go out of business", "konkurs", "stänga", "stänger", "lägga ner", "läggs ner", "omkull"]],
+      "what": {"en": "New businesses that still existed one year later", "sv": "Nya företag som fanns kvar ett år senare"},
+      "population": {"en": "Businesses in the EU, all industries", "sv": "Företag i EU, alla branscher"},
+      "period": {"en": "Started in 2018, followed until 2019", "sv": "Startade 2018, följda till 2019"},
+      "name": "Eurostat, Key figures on European business", "published": "2022",
+      "url": "https://ec.europa.eu/eurostat/cache/htmlpub/key-figures-on-european-business-2022/business_dynamics.html", "checked": "2026-12-30"
+    },
+    {
+      "id": "business-5-years", "low": 0.45, "high": 0.45, "counts": "success",
+      "words": [["start", "open", "launch", "found", "run", "öppna", "driva"], ["business", "company", "café", "cafe", "kafé", "kafe", "restaurant", "shop", "store", "firm", "startup", "bakery", "företag", "bolag", "butik", "restaurang", "bageri", "firma"]],
+      "risk": [["close down", "shut", "bankrupt", "go under", "goes under", "go out of business", "konkurs", "stänga", "stänger", "lägga ner", "läggs ner", "omkull"]],
+      "what": {"en": "New businesses that still existed five years later", "sv": "Nya företag som fanns kvar fem år senare"},
+      "population": {"en": "Businesses in the EU, all industries", "sv": "Företag i EU, alla branscher"},
+      "period": {"en": "Started in 2014, followed until 2019", "sv": "Startade 2014, följda till 2019"},
+      "name": "Eurostat, Key figures on European business", "published": "2022",
+      "url": "https://ec.europa.eu/eurostat/cache/htmlpub/key-figures-on-european-business-2022/business_dynamics.html", "checked": "2026-12-30"
+    },
+    {
+      "id": "resolutions", "low": 0.55, "high": 0.55, "counts": "success",
+      "words": [["resolution", "habit", "nyårslöfte", "vana", "vanor"]],
+      "risk": [["give up", "giving up", "drop", "fall back", "lose motivation", "ger upp", "ge upp", "slutar", "tappar"], ["habit", "resolution", "vana", "löfte"]],
+      "what": {"en": "People who said after a year that they had kept their New Year's resolution", "sv": "Personer som efter ett år sa att de hållit sitt nyårslöfte"},
+      "population": {"en": "About a thousand volunteers in Sweden, judging themselves", "sv": "Runt tusen frivilliga i Sverige, som bedömde sig själva"},
+      "period": {"en": "One year", "sv": "Ett år"},
+      "name": "Oscarsson and others, PLOS ONE", "published": "2020",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7725288/", "checked": "2026-12-30"
+    },
+    {
+      "id": "quit-smoking", "low": 0.088, "high": 0.088, "counts": "success",
+      "words": [["quit", "stop", "give", "sluta", "fimpa"], ["smok", "cigar", "rök", "röka"]],
+      "what": {"en": "People who smoked and had quit for at least six months, during one year", "sv": "Rökare som under ett år hade slutat i minst sex månader"},
+      "population": {"en": "Adults in the USA who smoked, also those who did not try to quit", "sv": "Vuxna rökare i USA, även de som inte försökte sluta"},
+      "period": {"en": "2022", "sv": "2022"},
+      "name": "CDC, Adult Smoking Cessation", "published": "2024",
+      "url": "https://www.cdc.gov/mmwr/volumes/73/wr/mm7329a1.htm", "checked": "2026-12-30"
+    },
+    {
+      "id": "online-course", "low": 0.126, "high": 0.126, "counts": "success",
+      "words": [["course", "mooc", "kurs"], ["online", "mooc", "internet", "nätet", "distans"]],
+      "risk": [["drop out", "dropping out", "quit", "give up", "giving up", "not finish", "never finish", "hoppar av", "ger upp", "slutför inte", "inte slutför"], ["course", "kurs"]],
+      "what": {"en": "People who finished a free online course they had signed up for", "sv": "Personer som slutförde en gratis kurs på nätet som de anmält sig till"},
+      "population": {"en": "The middle value of 221 large open courses. They ranged from almost none to about half", "sv": "Mittvärdet för 221 stora öppna kurser. De varierade från nästan ingen till ungefär hälften"},
+      "period": {"en": "The length of the course", "sv": "Så länge kursen pågick"},
+      "name": "Jordan, International Review of Research in Open and Distributed Learning", "published": "2015",
+      "url": "https://www.irrodl.org/index.php/irrodl/article/download/2112/3340?inline=1", "checked": "2026-12-30"
+    },
+    {
+      "id": "weight-kept-off", "low": 0.173, "high": 0.173, "counts": "success",
+      "words": [["lose", "weight", "gå", "vikt", "banta"], ["weight", "kilo", "kg", "pound", "ner", "vikt", "banta"]],
+      "what": {"en": "People who had lost at least a tenth of their weight and kept it off for a year", "sv": "Personer som gått ner minst en tiondel av sin vikt och hållit den i ett år"},
+      "population": {"en": "Adults in the USA who had ever been overweight", "sv": "Vuxna i USA som någon gång varit överviktiga"},
+      "period": {"en": "1999 to 2006", "sv": "1999 till 2006"},
+      "name": "Kraschnewski and others, International Journal of Obesity", "published": "2010",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/20479763/", "checked": "2026-12-30"
+    },
+    {
+      "id": "driving-test-private", "kind": "driving-test", "low": 0.3525, "high": 0.3525, "counts": "success",
+      "words": [["driving", "driver", "körkort", "uppkörning", "körprov"]],
+      "risk": [["fail the", "failing the", "fail your", "failing your", "fail a", "failing a", "failed", "failure", "fail to pass", "not pass", "misslyckas på", "misslyckas i ", "misslyckas med förar", "misslyckas med prov", "misslyckas med upp", "misslyckas med kör", "misslyckad", "misslyckat", "underkän", "kugga", "klarar inte", "inte klarar"], ["test", "exam", "*prov", "uppkörning"]],
+      "what": {"en": "Driving tests for a car that were passed, booked privately", "sv": "Godkända uppkörningar för bil som bokats privat"},
+      "population": {"en": "All tests in Sweden, first tries and retakes", "sv": "Alla prov i Sverige, både första försök och omprov"},
+      "period": {"en": "2024", "sv": "2024"},
+      "name": "STR, statistics on driving tests", "published": "2024",
+      "url": "https://www.str.se/globalassets/aktuellt/dokument/statistik/strservice_statistikforarprov_2015-2024.pdf", "checked": "2026-12-30"
+    },
+    {
+      "id": "driving-test-school", "kind": "driving-test", "way": ["driving school", "driving instructor", "trafikskol", "körskol", "körlärare"], "low": 0.631, "high": 0.631, "counts": "success",
+      "words": [["driving", "driver", "körkort", "uppkörning", "körprov"]],
+      "risk": [["fail the", "failing the", "fail your", "failing your", "fail a", "failing a", "failed", "failure", "fail to pass", "not pass", "misslyckas på", "misslyckas i ", "misslyckas med förar", "misslyckas med prov", "misslyckas med upp", "misslyckas med kör", "misslyckad", "misslyckat", "underkän", "kugga", "klarar inte", "inte klarar"], ["test", "exam", "*prov", "uppkörning"]],
+      "what": {"en": "Driving tests for a car that were passed, booked by a driving school", "sv": "Godkända uppkörningar för bil som bokats av en trafikskola"},
+      "population": {"en": "All tests in Sweden, first tries and retakes", "sv": "Alla prov i Sverige, både första försök och omprov"},
+      "period": {"en": "2024", "sv": "2024"},
+      "name": "STR, statistics on driving tests", "published": "2024",
+      "url": "https://www.str.se/globalassets/aktuellt/dokument/statistik/strservice_statistikforarprov_2015-2024.pdf", "checked": "2026-12-30"
+    },
+    {
+      "id": "running-injury", "low": 0.262, "high": 0.262, "counts": "failure",
+      "words": [["run", "marathon", "jog", "maraton", "springa", "löp", "lopp"], ["marathon", "maraton", "km", "kilomet", "mile", "race", "lopp", "löp", "jog"]],
+      "risk": [["injur", "*skad"]],
+      "what": {"en": "Runners who were injured while they were followed", "sv": "Löpare som skadade sig medan de följdes"},
+      "population": {"en": "Runners at all levels in 36 studies, which differ a lot", "sv": "Löpare på alla nivåer i 36 studier, som skiljer sig mycket åt"},
+      "period": {"en": "Different for each study", "sv": "Olika för varje studie"},
+      "name": "Fredette and others, Journal of Athletic Training", "published": "2022",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9528699", "checked": "2026-12-30"
+    },
+    {
+      "id": "thesis-on-time", "low": 0.297, "high": 0.297, "counts": "success",
+      "words": [["thesis", "dissertation", "essay", "uppsats", "avhandling", "examensarbete"]],
+      "risk": [["late", "delay", "behind", "not finish", "takes longer", "försen", "sen", "hinner inte", "inte hinner", "tar längre"], ["thesis", "dissertation", "essay", "writing", "uppsats", "avhandling", "examensarbete", "skriv"]],
+      "what": {"en": "Students who finished their thesis within the time they thought was most likely", "sv": "Studenter som blev klara med sin uppsats inom den tid de trodde mest på"},
+      "population": {"en": "Only 33 psychology students in Canada", "sv": "Bara 33 psykologistudenter i Kanada"},
+      "period": {"en": "One thesis each", "sv": "En uppsats var"},
+      "name": "Buehler, Griffin and Ross, Journal of Personality and Social Psychology", "published": "1994",
+      "url": "https://bear.warrington.ufl.edu/brenner/mar7588/Papers/buehler-et-al-1994.pdf", "checked": "2026-12-30"
+    }
+  ]
+}
