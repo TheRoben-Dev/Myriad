@@ -1,8 +1,9 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type Evidence, type Problem, type UserFile } from "../api";
+import { api, type Evidence, type Problem, type UserFile, type WeatherDay } from "../api";
+import { usePeriod } from "../format";
 import { asProblem, ProblemText } from "./ProblemText";
 
 const KINDS = [
@@ -105,27 +106,71 @@ function OnlineSource({ evidence, brief }: { evidence: Evidence; brief?: boolean
   const { t, i18n } = useTranslation();
   const day = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
   const time = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
-  const { url, title, observed, fetched_at } = evidence.online!;
-  const rate = evidence.place === "rate";
+  const period = usePeriod();
+  const { url, title, observed, fetched_at, span, days = [] } = evidence.online!;
+  const { place } = evidence;
+  const when = observed && (span ? period(observed, span) : day.format(new Date(`${observed}T12:00`)));
+  // Usual weather is about many years, and a source without a date is not old for that reason.
+  const dated =
+    place === "weather" ? (days.length ? "forecastDay" : null)
+      : place === "rate" ? "rateDay"
+        : place === "statistic" ? "statisticFor"
+          : place === "custom" ? (observed ? "valueDay" : null)
+            : observed ? "published" : "noDate";
   return (
     <details className="source">
       <summary>
         {brief ? t("files.source") : t("files.from", { file: evidence.file })}
-        {observed && `, ${day.format(new Date(`${observed}T12:00`))}`}
+        {when && dated && `, ${when}`}
         {isOld(evidence) && <strong className="old"> {t("online.old")}</strong>}
       </summary>
       {evidence.quote && !brief && <blockquote>{evidence.quote}</blockquote>}
-      <p>{rate ? t("online.rateNote") : title}</p>
+      <p>
+        {place === "rate"
+          ? t("online.rateNote")
+          : place === "weather"
+            ? t(days.length ? "online.forecastNote" : "online.usualNote")
+            : title}
+      </p>
+      {days.length > 0 && <Weather days={days} />}
       <p className="quiet">
-        {observed
-          ? t(rate ? "online.rateDay" : "online.published", {
-              date: day.format(new Date(`${observed}T12:00`)),
-            })
-          : t("online.noDate")}{" "}
+        {dated && `${t(`online.${dated}`, { date: when })} `}
         {t("online.fetched", { time: time.format(new Date(fetched_at)) })}
       </p>
-      <WebLink url={url} />
+      {!url.includes("{key}") && place !== "custom" && (
+        <WebLink url={url}>{["page", "rate"].includes(place) ? undefined : t("online.openSource")}</WebLink>
+      )}
     </details>
+  );
+}
+
+/** One column for each day. */
+function Weather({ days }: { days: WeatherDay[] }) {
+  const { t, i18n } = useTranslation();
+  const name = new Intl.DateTimeFormat(i18n.language, { weekday: "short", day: "numeric" });
+  const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
+  const most = Math.max(5, ...days.map((d) => d.rain ?? 0));
+  return (
+    <ol className="weather" aria-label={t("online.dayByDay")}>
+      {days.map(({ day, low, high, rain, rain_chance, wind }, index) => (
+        <li
+          key={day}
+          style={{ "--rain": (rain ?? 0) / most, "--n": index } as CSSProperties}
+          title={[
+            rain_chance !== null && t("online.rainChance", { chance: Math.round(rain_chance) }),
+            wind !== null && t("online.wind", { wind: Math.round(wind) }),
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        >
+          <span className="quiet">{name.format(new Date(`${day}T12:00`))}</span>
+          <strong>{Math.round(high)}°</strong>
+          <span>{Math.round(low)}°</span>
+          <span className="rain" aria-hidden="true" />
+          <span className="quiet">{rain === null ? "–" : `${number.format(rain)} mm`}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

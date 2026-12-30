@@ -150,29 +150,36 @@ class Watcher:
                 "DELETE FROM watches WHERE id = ? AND project_id = ?", (watch_id, project_id)
             )
 
-    def keep(self, project_id: str, watch_id: str) -> None:
-        """The plan stays as it is. The value is only news again after it has gone back."""
+    def _crossed(self, project_id: str) -> list[Watch]:
+        found = [w for w in self.watches(project_id) if w.state == "crossed"]
+        if not found:
+            raise ModelError("watch_gone")
+        return found
+
+    def keep(self, project_id: str) -> None:
+        """The plan stays as it is. The values are only news again after they have gone back."""
         with self._lock:
-            watch = self._find(project_id, watch_id)
-            if watch.state == "crossed":
+            for watch in self._crossed(project_id):
                 self._save(watch.model_copy(update={"state": "kept"}))
 
-    def use(self, project_id: str, watch_id: str, language: str) -> None:
-        """Makes the plan again with the newest value, and from then on watches for it to go back."""
+    def use(self, project_id: str, language: str) -> None:
+        """Makes the plan again with the newest values, and from then on watches for them to go back."""
         with self._lock:
-            watch = self._find(project_id, watch_id)
+            crossed = self._crossed(project_id)
             if self.planner.running_project:
                 raise ModelError("already_planning")
-            number = number_for(watch.lookup, self.plans.facts(project_id))
-            fact = watch.fact.model_copy(update={"number": number, "status": "known"})
-            self.plans.save_facts(project_id, [fact])
+            for watch in crossed:
+                number = number_for(watch.lookup, self.plans.facts(project_id))
+                fact = watch.fact.model_copy(update={"number": number, "status": "known"})
+                self.plans.save_facts(project_id, [fact])
             self.planner.blockers.pop(project_id, None)
             self.planner.start(project_id, "plan", language, look_up="no")
-            side = "below" if watch.side == "above" else "above"
-            turned = watch.model_copy(update={"side": side, "planned": watch.value})
-            # Exactly at the limit, both sides are reached.
-            turned.state = "kept" if turned.reached else "watching"
-            self._save(turned)
+            for watch in crossed:
+                side = "below" if watch.side == "above" else "above"
+                turned = watch.model_copy(update={"side": side, "planned": watch.value})
+                # Exactly at the limit, both sides are reached.
+                turned.state = "kept" if turned.reached else "watching"
+                self._save(turned)
 
     def view(self, watch: Watch) -> dict:
         shown = watch.model_dump(mode="json", exclude={"fact", "lookup", "project_id", "tried_at"})

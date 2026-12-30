@@ -28,13 +28,14 @@ def watch_routes(watcher: Watcher) -> APIRouter:
     def remove(project_id: str, watch_id: str) -> None:
         watcher.remove(project_id, watch_id)
 
-    @routes.post("/{watch_id}/use", status_code=202)
-    def use(project_id: str, watch_id: str, choice: Use) -> None:
-        watcher.use(project_id, watch_id, choice.language)
+    @routes.post("/use", status_code=202)
+    def use(project_id: str, choice: Use) -> None:
+        """For all values that have reached their limit."""
+        watcher.use(project_id, choice.language)
 
-    @routes.post("/{watch_id}/keep", status_code=204)
-    def keep(project_id: str, watch_id: str) -> None:
-        watcher.keep(project_id, watch_id)
+    @routes.post("/keep", status_code=204)
+    def keep(project_id: str) -> None:
+        watcher.keep(project_id)
 
     @routes.post("/{watch_id}/check")
     def check(project_id: str, watch_id: str) -> dict:

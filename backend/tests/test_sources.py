@@ -204,7 +204,7 @@ def price(case, value):  # noqa: F811
 
 
 def test_a_crossed_limit_flags_the_plan_and_changes_nothing(watched):
-    number = watch(watched)
+    watch(watched)
     before = watched.read()
     assert price(watched, 89)["state"] == "watching"
     assert not watched.store.projects()[0].flagged
@@ -215,17 +215,17 @@ def test_a_crossed_limit_flags_the_plan_and_changes_nothing(watched):
     assert (seen["latest"], seen["facts"]) == (before["latest"], before["facts"])
 
     # Kept as it is: quiet until it has gone back and come again.
-    url = f"/projects/{watched.id}/watches/{number}"
-    assert watched.http.post(f"{url}/keep").status_code == 204
+    url = f"/projects/{watched.id}/watches/keep"
+    assert watched.http.post(url).status_code == 204
     assert price(watched, 95)["state"] == "kept"
     assert price(watched, 85)["state"] == "watching"
     assert price(watched, 90)["state"] == "crossed"
 
 
 def test_the_plan_is_made_again_with_the_new_value(watched):
-    number = watch(watched)
+    watch(watched)
     price(watched, 91)
-    url = f"/projects/{watched.id}/watches/{number}/use"
+    url = f"/projects/{watched.id}/watches/use"
     assert watched.http.post(url, json={"language": "en"}).status_code == 202
     watched.planner.wait(5)
     seen = watched.read()

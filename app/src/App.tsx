@@ -81,6 +81,25 @@ export function App() {
 
   useEffect(() => void start(), [start]);
 
+  // A watched value can reach its limit at any time, so every page shows it.
+  const ready = state.step === "ready";
+  const lookForFlags = useCallback(() => {
+    api.projects().then(
+      (found) =>
+        setProjects((before) => {
+          const flags = (all: Project[]) => JSON.stringify(all.map((p) => [p.id, p.flagged]));
+          return flags(before) === flags(found) ? before : found;
+        }),
+      () => undefined,
+    );
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setInterval(lookForFlags, 30_000);
+    return () => window.clearInterval(timer);
+  }, [ready, lookForFlags]);
+  const flagged = projects.some((p) => p.flagged);
+
   if (state.step === "starting") {
     return (
       <main className="center">
@@ -134,6 +153,11 @@ export function App() {
               <path d={ICONS[name]} />
             </svg>
             {t(`nav.${name}`)}
+            {name === "home" && flagged && (
+              <span className="dot arrive">
+                <span className="hidden">{t("watch.flag")}</span>
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -147,6 +171,7 @@ export function App() {
               onBack={() => show("home")}
               onModels={() => show("models")}
               onSettings={() => show("settings")}
+              onFlags={lookForFlags}
             />
           ) : (
             <Home start={projects} left={left} onOpen={open} />

@@ -303,7 +303,7 @@ article { user-select: text; }
 main h1[tabindex] { view-transition-name: title; }
 .words.moving { view-transition-name: title; width: fit-content; display: block; }
 .known { view-transition-name: known; }
-.files:not(.online) { view-transition-name: files; }
+.files:not(.online, .watches) { view-transition-name: files; }
 ::view-transition-group(*) { animation-duration: var(--calm); animation-timing-function: var(--ease); }
 ::view-transition-old(*) { animation: leave var(--quick) ease-in both; }
 ::view-transition-new(*) { animation: arrive var(--calm) var(--ease) both; }
@@ -405,3 +405,35 @@ dd > .span { max-width: 380px; }
 .rates p { margin: 2px 0 0; }
 .share { font: 600 26px/1.2 var(--display); color: var(--accent); }
 .likelihood dl { margin: 4px 0 10px; }
+
+/* Watched values and sources of the user's own */
+.dot { margin-left: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--light); box-shadow: 0 0 10px var(--light); }
+.goal.flagged { border-color: var(--light); box-shadow: 0 0 22px var(--glow); }
+.goal:has(.flag) { grid-template-columns: 62px minmax(0, 1fr) auto auto; }
+.flag { padding: 2px 10px; border: 1px solid var(--light); border-radius: 20px; font-size: 12px; font-weight: 500; white-space: nowrap; animation: arrive var(--calm) var(--ease) backwards; }
+.alert { margin: 24px 0; }
+.alert .bubble > div + div { margin-top: 14px; }
+.alert .bubble > p { margin-top: 14px; font-weight: 500; }
+.alert .buttons { margin-top: 16px; }
+.watches { view-transition-name: watches; }
+.watches li { animation: arrive var(--calm) var(--ease) backwards; }
+.watches .name::first-letter { text-transform: uppercase; }
+.watches .row { display: flex; gap: 18px; }
+.watches form { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.watches .field select { width: 100%; }
+.watches .field .measured select { width: auto; }
+.watches .field .measured input { flex: none; width: 110px; }
+.weather { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0; padding: 0; }
+.weather li { flex: 0 0 60px; display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; animation: arrive var(--calm) var(--ease) calc(var(--n) * 30ms) backwards; }
+.weather strong { font-size: 15px; }
+.rain { width: 6px; height: 34px; margin: 4px 0; border-radius: 3px; background: linear-gradient(to top, var(--accent) calc(var(--rain) * 100%), var(--line) 0); }
+.own { margin: 28px 0; }
+.own ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.own li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); animation: arrive var(--calm) var(--ease) backwards; }
+.own li .mono { display: block; }
+.own form { padding: 18px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.own .field { grid-template-columns: 170px minmax(0, 1fr); }
+.own .field > :is(input, select) { max-width: 300px; }
+.values { margin: 14px 0; padding: 0; border: 0; min-width: 0; }
+.values input[type="search"] { margin: 6px 0; width: 260px; }
+.values .option span { overflow-wrap: anywhere; }

@@ -227,3 +227,24 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 83. **A risk that only says that the time runs out is left out** when the steps need less than a quarter of
     the time. It stood as a high risk beside a high chance. It is kept if it names a cause. This replaces the
     exception in 80, and the day of the deadline is now recognised by its other names, such as "Saturday".
+84. **Code decides which weather, statistics and own sources could matter,** from the words in the goal. The
+    model only chooses among those, in a question of its own that is not asked when nothing fits. Earlier
+    rules in the shared prompt changed the advice for goals they had nothing to do with.
+85. **What a statistic means is written in a list and not by the model:** its name, unit, period and an
+    explanation in both languages. A statistic is never used as a chance of success.
+86. **The weather needs a place that the user has named.** It is never guessed. Up to two weeks ahead it is a
+    forecast. After that it is what the same week was like in the last ten years, and it says so.
+87. **The country is the one named in the goal, or else that of the computer's region.** With two countries
+    in the goal, no statistic is offered.
+88. **A source of the user's own is made by choosing a value from what the address answers.** Nobody has to
+    write a path. A key is refused in the address itself, where it would be shown and saved.
+89. **To watch a value is a standing yes to ask its source again.** The form shows what is sent and how often.
+    Everything else still follows the setting for asking.
+90. **A crossed limit only flags the plan.** After a new plan the limit is watched from the other side. After
+    "keep the plan" it is quiet until the value has gone back and crossed again. If the value goes back
+    before the user has answered, the flag goes away, because the plan is right again.
+91. **Pages and usual weather cannot be watched.** A page has no fixed place for its number, and the past
+    does not change.
+92. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+    plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
+    one question changes what the model sees, and so its answers. Neither was simple enough.

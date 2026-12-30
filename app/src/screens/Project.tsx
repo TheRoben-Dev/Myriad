@@ -16,14 +16,17 @@ import { Core } from "../components/Core";
 import { chooseFiles, fileName, Files, SourceOf } from "../components/Files";
 import { Approval, OnlinePanel } from "../components/Online";
 import { asProblem, ProblemText } from "../components/ProblemText";
+import { WatchAlert, WatchPanel } from "../components/Watches";
 import { Checks, VerdictBox } from "../components/Verdict";
 import { useFactValue } from "../format";
 import { change } from "../motion";
 import { PlanView } from "./Plan";
 
 const REFRESH_MS = 1000;
+/** Watched values change slowly. */
+const WATCH_MS = 30_000;
 
-type Props = { start: ProjectDetail; problem?: Problem; onBack: () => void; onModels: () => void; onSettings: () => void };
+type Props = { start: ProjectDetail; problem?: Problem; onBack: () => void; onModels: () => void; onSettings: () => void; onFlags: () => void };
 
 const isWorking = ({ job }: ProjectDetail) =>
   job?.state === "running" || job?.state === "stopping";
@@ -32,9 +35,10 @@ const shapeOf = (data: ProjectDetail) =>
   JSON.stringify([
     data.stage, isWorking(data), data.job?.error?.code, data.versions.length,
     data.files.map((f) => f.id), data.lookups.map((l) => [l.number, l.status]), data.facts.map((f) => [f.number, f.status]),
+    data.watches.map((w) => [w.id, w.state, w.side]),
   ]);
 
-export function ProjectScreen({ start, problem: before, onBack, onModels, onSettings }: Props) {
+export function ProjectScreen({ start, problem: before, onBack, onModels, onSettings, onFlags }: Props) {
   const { t, i18n } = useTranslation();
   const { id } = start;
   const [data, setData] = useState(start);
@@ -60,17 +64,21 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
   const working = isWorking(data);
   const reading = data.files.some((f) => f.status === "reading");
   const busy = working || reading;
+  const watching = data.watches.length > 0;
+  const crossed = data.watches.filter((w) => w.state === "crossed");
+  // The menu shows it too.
+  useEffect(onFlags, [crossed.length]);
   useEffect(() => {
     refresh().catch((error) => setProblem(asProblem(error)));
-    if (!busy) return;
+    if (!busy && !watching) return;
     const timer = window.setInterval(() => {
       refresh().then(
         () => undefined,
         (error) => setProblem(asProblem(error)),
       );
-    }, REFRESH_MS);
+    }, busy ? REFRESH_MS : WATCH_MS);
     return () => window.clearInterval(timer);
-  }, [refresh, busy]);
+  }, [refresh, busy, watching]);
 
   // A new step replaces the page, so reading starts from the top again.
   const place = `${data.stage} ${working} ${editing} ${data.versions.length}`;
@@ -299,12 +307,20 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
       latest && (
         <>
           {(understanding.options.length > 0 || latest.plan.verdict.code !== "feasible") && reread}
+          {crossed.length > 0 && (
+            <WatchAlert
+              watches={crossed}
+              onUse={() => act(() => api.useWatched(id, i18n.language))}
+              onKeep={() => act(() => api.keepPlan(id))}
+            />
+          )}
           <Versions key={latest.version} data={data} latest={latest} />
           <h2>{t("project.basedOn")}</h2>
           <div className="buttons">
             {change}
             <button onClick={() => act(() => run("plan"))}>{t("project.again")}</button>
           </div>
+          <WatchPanel data={data} onChange={refresh} />
           {files}
           {online}
         </>

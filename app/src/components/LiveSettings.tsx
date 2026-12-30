@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, type LiveSource, type Problem, type Settings } from "../api";
 import { change as move } from "../motion";
 import { WebLink } from "./Files";
+import { OwnSources } from "./OwnSources";
 import { asProblem, ProblemText } from "./ProblemText";
 
 /** How and where Myriad may look things up online. */
@@ -177,6 +178,8 @@ export function LiveSettings(props: {
         </div>
       )}
       {problem && <ProblemText problem={problem} />}
+
+      <OwnSources settings={settings} onChange={() => props.onSave({})} />
 
       <details>
         <summary>{t("live.sources")}</summary>

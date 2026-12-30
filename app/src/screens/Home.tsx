@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Problem, type Project } from "../api";
 import { Core } from "../components/Core";
@@ -26,6 +26,8 @@ export function Home(props: {
   const { t, i18n } = useTranslation();
   const [goal, setGoal] = useState("");
   const [projects, setProjects] = useState(props.start);
+  // A flag can come while the page is open.
+  useEffect(() => setProjects(props.start), [props.start]);
   const [moving, setMoving] = useState(props.left);
   const [files, setFiles] = useState<string[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -132,7 +134,7 @@ export function Home(props: {
       <ul className="goals">
         {projects.map((project) => (
           <li key={project.id} style={{ viewTransitionName: `goal-${project.id}` }}>
-            <button className="goal" onClick={() => open(project.id)}>
+            <button className={project.flagged ? "goal flagged" : "goal"} onClick={() => open(project.id)}>
               <Emblem tone={tone(project)} filled={FILLED[project.stage]} />
               <span className="title">
                 <span
@@ -148,6 +150,7 @@ export function Home(props: {
                   {date.format(new Date(project.updated_at))}
                 </span>
               </span>
+              {project.flagged && <span className="flag">{t("watch.flag")}</span>}
               <span className="go">{t("home.open")} →</span>
             </button>
             {confirming === project.id ? (

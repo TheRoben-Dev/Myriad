@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import type { Fact } from "./api";
+import type { Fact, Metric } from "./api";
+
 /** Memory is counted in powers of 1024 and storage in powers of 1000, as macOS does. */
 export function gigabytes(bytes: number, kind: "memory" | "storage", language: string): string {
   const value = bytes / (kind === "memory" ? 1024 ** 3 : 1000 ** 3);
@@ -69,10 +70,43 @@ export function money(value: number, currency: string | null, language: string):
   }
 }
 
+/** The month, quarter, half or whole year that ends on this day. */
+export function usePeriod() {
+  const { t, i18n } = useTranslation();
+  return (end: string, span: "month" | "quarter" | "half" | "year"): string => {
+    const [year, month] = end.split("-").map(Number);
+    if (span === "year") return String(year);
+    if (span === "month") {
+      const format = new Intl.DateTimeFormat(i18n.language, { month: "long", year: "numeric" });
+      return format.format(new Date(`${end}T12:00`));
+    }
+    return t(`online.span_${span}`, { number: month / (span === "quarter" ? 3 : 6), year });
+  };
+}
+
+const WEATHER_UNITS = { low: "°C", high: "°C", rain: "mm", wind: "m/s" } as const;
+
+/** Writes a watched number with its unit. */
+export function useMeasured() {
+  const show = useFactValue();
+  return (value: number, { metric, unit }: { metric: Metric; unit: string | null }): string =>
+    show({ value, unit: metric === "value" ? unit : WEATHER_UNITS[metric], input: "number" });
+}
+
 /** Writes the value of a fact in the user's language, with its unit. */
 export function useFactValue() {
   const { t, i18n } = useTranslation();
-  return ({ value, unit, input }: Fact): string => {
+  return ({ value, unit, input, evidence }: Pick<Fact, "value" | "unit" | "input"> & Partial<Fact>): string => {
+    const days = evidence?.online?.days;
+    if (days?.length) {
+      // Day by day it is long, so that is one level deeper.
+      return t("online.weatherShort", {
+        low: Math.round(Math.min(...days.map((d) => d.low))),
+        high: Math.round(Math.max(...days.map((d) => d.high))),
+        wet: days.filter((d) => (d.rain ?? 0) >= 1).length,
+        days: days.length,
+      });
+    }
     if (value === null) return t("interview.notKnown");
     if (typeof value === "number") {
       // `SEK per month` is written `2 100 kr per month`, as people write it.
@@ -81,6 +115,11 @@ export function useFactValue() {
       if (currency && / per [A-Z]{3}$/.test(period)) {
         const rate = new Intl.NumberFormat(i18n.language, { maximumSignificantDigits: 5 });
         return `${rate.format(value)} ${unit}`;
+      }
+      // So is a small price, such as `2,41 kr per kWh`.
+      if (currency && Math.abs(value) < 100 && !Number.isInteger(value)) {
+        const small = { style: "currency", currency, maximumFractionDigits: 2 } as const;
+        return new Intl.NumberFormat(i18n.language, small).format(value) + period;
       }
       if (currency) return money(value, currency, i18n.language) + period;
       const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
