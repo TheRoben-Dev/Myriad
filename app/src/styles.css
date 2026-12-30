@@ -347,3 +347,5 @@ nav svg { transition: background-color var(--calm), border-color var(--calm), bo
 /* Fields grow with their text. */
 textarea { field-sizing: content; min-height: 3lh; }
 .new-goal textarea, #goal { min-height: 118px; }
+.reread { margin: 20px 0; padding: 16px 20px 12px; }
+.reread p { max-width: 70ch; }

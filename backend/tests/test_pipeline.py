@@ -239,7 +239,8 @@ def test_a_choice_from_before_choices_is_read_again(case):
     choose(case)
     with case.plans.db.connect() as conn:
         old = json.loads(conn.execute("SELECT understanding FROM projects").fetchone()[0])
-        del old["options"], old["matters"]
+        # As the new version saved it after the user had chosen "make a plan anyway".
+        old |= {"options": [], "matters": [], "reader": 1}
         old["constraints"] = ["Prefer my digital camera", "At most 1500 SEK lost"]
         conn.execute("UPDATE projects SET understanding = ?, stage = 'blocked'", (json.dumps(old),))
     assert case.read()["outdated"]
@@ -271,6 +272,13 @@ def test_a_price_is_not_called_a_profit(case):
     case.script.answers["amounts"] = [{"amounts": [profit]}, {"amounts": [loss]}]
     plan = case.run("plan")["latest"]["plan"]
     assert [a["name"] for a in plan["amounts"]] == ["value lost by opening"]
+    # Nor in the texts.
+    claim = {"option": "Sell it", "good": ["You get a profit of 14000 SEK", "Quick"], "bad": []}
+    kept = WEIGHED["options"][0] | {"good": ["You can try it"]}
+    case.script.answers["weigh_options"] = [WEIGHED | {"options": [kept, claim]}] * 3
+    case.script.answers["amounts"] = {"amounts": [loss]}
+    options = case.run("plan")["latest"]["plan"]["options"]
+    assert options[1]["good"] == ["Quick"]
 
 
 @pytest.mark.parametrize(

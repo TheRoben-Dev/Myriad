@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from ..planning.schemas import Fact, Plan, Range, SavedPlan, Understanding
+from ..planning.schemas import READER, Fact, Plan, Range, SavedPlan, Understanding
 from . import Database
 
 # new: only the goal text. understood: waiting for the user to confirm. interview: questions are
@@ -77,11 +77,8 @@ class PlanStore:
 
     def outdated(self, project_id: str) -> bool:
         """Read before choices were a kind of goal, so it may have been taken for a target."""
-        with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT understanding FROM projects WHERE id = ?", (project_id,)
-            ).fetchone()
-        return bool(row and row[0]) and "options" not in json.loads(row[0])
+        understanding = self.understanding(project_id)
+        return bool(understanding) and understanding.reader < READER
 
     def save_understanding(self, project_id: str, understanding: Understanding) -> None:
         with self.db.connect() as conn:

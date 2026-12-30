@@ -246,6 +246,9 @@ class Explanation(Answer):
 # Stored
 
 
+READER = 2
+
+
 class Understanding(BaseModel):
     """What Myriad thinks the goal is. The user can correct it."""
 
@@ -260,6 +263,8 @@ class Understanding(BaseModel):
     deadline: date | None
     currency: str | None = Field(default=None, max_length=12)
     stakes: list[Stakes]
+    # Which way of reading goals this came from. 1 did not know choices.
+    reader: int = 1
 
 
 class Evidence(BaseModel):

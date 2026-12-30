@@ -226,15 +226,18 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
         </>
       );
     }
-    if (stage === "blocked" && data.outdated) {
+    const reread = data.outdated && (
+      <div className="notice reread">
+        <p>{t("project.outdated")}</p>
+        <button className="primary" onClick={() => act(() => run("questions"))}>
+          {t("project.reread")}
+        </button>
+      </div>
+    );
+    if (stage === "blocked" && reread) {
       return (
         <>
-          <p>{t("project.outdated")}</p>
-          <div className="buttons">
-            <button className="primary" onClick={() => act(() => run("questions"))}>
-              {t("project.reread")}
-            </button>
-          </div>
+          {reread}
           <Known understanding={understanding} facts={facts} />
         </>
       );
@@ -263,6 +266,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
     return (
       latest && (
         <>
+          {!["feasible", "recommended"].includes(latest.plan.verdict.code) && reread}
           <Versions key={latest.version} data={data} latest={latest} />
           <h2>{t("project.basedOn")}</h2>
           <div className="buttons">

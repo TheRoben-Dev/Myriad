@@ -41,6 +41,7 @@ export type Understanding = {
   /** Only for a choice between things. */
   options: string[];
   matters: string[];
+  reader: number;
   deadline: string | null;
   currency: string | null;
   stakes: string[];

@@ -23,6 +23,7 @@ from .calculate import (
 from .evidence import Search
 from .numbers import numbers_in, percentages, unsupported
 from .schemas import (
+    READER,
     Answer,
     Assessment,
     CalculatedAmount,
@@ -115,6 +116,9 @@ def invented(answer, allowed: set[float], *, fields: str = "the texts") -> list[
 _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "sep", "oct", "okt",
            "nov", "dec")  # fmt: skip
 _PROFIT = re.compile(r"\b(?:profit|gain|vinst)", re.IGNORECASE)
+_CALLED_PROFIT = re.compile(
+    r"(?i)\b(?:profit|gain|vinst)\w* (?:of |på |: ?)?((?:SEK |EUR |USD )?\d[\d ,.]*)"
+)
 _PAID = re.compile(
     r"\b(?:pay|paid|cost|price you|bought|buy|purchase|betal|kost|köp|inköp)", re.IGNORECASE
 )
@@ -245,6 +249,7 @@ class Pipeline:
             # Without any sign of money in the goal the model guesses, often dollars.
             currency=parsed.currency if _CURRENCY.search(text) else None,
             stakes=sorted(set(parsed.stakes)),
+            reader=READER,
         )
         left = (understanding.deadline - self.today).days if understanding.deadline else None
         facts = [
@@ -266,7 +271,7 @@ class Pipeline:
         """For a goal from before choices were a kind of goal. What the user has corrected stays."""
         parsed, new, _ = self.understand(text)
         if parsed.harm != "none" or not new.options:
-            return understanding
+            return understanding.model_copy(update={"reader": READER})
         # There was no place for what matters, so it was written among the limits.
         limits = [c for c in understanding.constraints if numbers_in(c)]
         wishes = [c for c in understanding.constraints if not numbers_in(c)]
@@ -276,6 +281,7 @@ class Pipeline:
                 "matters": list(dict.fromkeys([*wishes, *new.matters]))[:10],
                 "constraints": limits,
                 "success": [],
+                "reader": READER,
             }
         )
 
@@ -476,7 +482,7 @@ class Pipeline:
                 shown = float(prompts.number_text(a.value))
                 # A loss is written without its minus sign.
                 allowed |= {abs(a.value), abs(round(a.value)), abs(shown)}
-            weighing = self._weigh(understanding, facts, situation, allowed)
+            weighing = self._weigh(understanding, facts, situation, allowed, amounts)
             options = weighing.options
             situation += "\n" + prompts.choice_text(weighing)
             chosen = weighing.choice in understanding.options
@@ -624,7 +630,12 @@ class Pipeline:
         return results
 
     def _weigh(
-        self, understanding: Understanding, facts: list[Fact], situation: str, allowed: set[float]
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        situation: str,
+        allowed: set[float],
+        amounts: list[CalculatedAmount],
     ) -> Weighing:
         self._progress("weigh_options")
         listed = {" ".join(o.split()).casefold().rstrip("."): o for o in understanding.options}
@@ -642,11 +653,24 @@ class Pipeline:
             meant = [o for n, o in shared if n == most and n >= len(words) / 2]
             return meant[0] if len(meant) == 1 else text
 
+        profits = {abs(round(a.value)) for a in amounts if _PROFIT.search(a.name)}
+
+        def wrong(text: str) -> list[str]:
+            """Also a price that is called a profit, which it is not until the cost is known."""
+            called = [n for m in _CALLED_PROFIT.finditer(text) for n in numbers_in(m[1])]
+            return invented(text, allowed) + [
+                f"{n:g} is not a profit. What was paid is not subtracted. Say what it is."
+                for n in called
+                if round(n) not in profits
+            ]
+
         def check(answer: Weighing) -> list[str]:
             answer.choice = as_listed(answer.choice)
             for option in answer.options:
                 option.option = as_listed(option.option)
+            shown = [*answer.reasons, *(t for o in answer.options for t in (*o.good, *o.bad))]
             problems = invented(answer, allowed)
+            problems += [p for text in shown for p in wrong(text) if p not in problems]
             if sorted(o.option for o in answer.options) != sorted(understanding.options):
                 names = "; ".join(understanding.options)
                 problems.append(f"options must be these, word for word, once each: {names}")
@@ -660,10 +684,10 @@ class Pipeline:
             return problems
 
         def drop_invented(answer: Weighing) -> None:
-            answer.reasons = [r for r in answer.reasons if not invented(r, allowed)]
+            answer.reasons = [r for r in answer.reasons if not wrong(r)]
             for option in answer.options:
-                option.good = [t for t in option.good if not invented(t, allowed)]
-                option.bad = [t for t in option.bad if not invented(t, allowed)]
+                option.good = [t for t in option.good if not wrong(t)]
+                option.bad = [t for t in option.bad if not wrong(t)]
 
         return self._ask(
             "weigh_options",
