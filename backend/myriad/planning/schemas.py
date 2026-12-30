@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
 Level = Literal["low", "medium", "high"]
-Duration = Literal["minutes", "hours", "days", "weeks", "months", "years"]
+Duration = Literal["a few minutes", "up to an hour", "hours", "days", "weeks", "months", "years"]
 Cost = Literal[
     "1-10",
     "10-100",

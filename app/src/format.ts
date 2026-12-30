@@ -31,12 +31,18 @@ const UNITS = [
   { unit: "year", days: 365.25, until: Infinity },
 ] as const;
 
-/** `1 to 5 weeks`. The unit follows the longer end, so the range is easy to compare. */
+/** `1 to 5 weeks`, or `5 minutes to 4 hours` when the shorter end is too small for that unit. */
 export function timeRange(low: number, high: number, language: string, to: string): string {
-  const { unit, days } = UNITS.find((u) => high < u.until)!;
-  const [a, b] = [low, high].map((value) => Math.max(1, Math.round(value / days)));
-  const last = new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "long" });
-  return a === b ? last.format(b) : `${new Intl.NumberFormat(language).format(a)} ${to} ${last.format(b)}`;
+  const unitFor = (value: number) => UNITS.find((u) => value < u.until)!;
+  const count = (value: number, days: number) => Math.max(1, Math.round(value / days));
+  const write = (value: number, { unit, days }: (typeof UNITS)[number]) =>
+    new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "long" }).format(count(value, days));
+
+  const longer = unitFor(high);
+  const last = write(high, longer);
+  if (low / longer.days < 0.9) return `${write(low, unitFor(low))} ${to} ${last}`;
+  const first = count(low, longer.days);
+  return first === count(high, longer.days) ? last : `${new Intl.NumberFormat(language).format(first)} ${to} ${last}`;
 }
 
 export function money(value: number, currency: string | null, language: string): string {

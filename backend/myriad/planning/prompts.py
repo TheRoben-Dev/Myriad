@@ -109,7 +109,8 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - owner: who does it, the word for "you" in {language}, or a role such as an accountant, in {language}.
 - after: numbers of the earlier steps that must be finished first. Steps are numbered from 1. Steps
   that can happen at the same time should not wait for each other.
-- duration: the calendar time the step takes, including waiting, as a size.
+- duration: the calendar time the step takes, including waiting, as a size. Choose the smallest that
+  is honest: walking to a shop or opening an account online is "a few minutes" or "up to an hour".
 - pays_for: what money is spent on in this step, such as rent, a deposit, equipment, fees or wages.
   null only if nothing has to be paid.
 - cost: what that normally costs in {currency}, as the range that fits best. This is an estimate, so

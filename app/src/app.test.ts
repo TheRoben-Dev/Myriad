@@ -31,11 +31,13 @@ test("sizes use the units people see on a Mac", () => {
   expect(gigabytes(7_840_000_000, "storage", "sv")).toBe("7,8 GB");
 });
 
-test("time ranges use the unit of the longer end", () => {
+test("time ranges share a unit when both ends fit it", () => {
   expect(timeRange(7, 35, "en", "to")).toBe("1 to 5 weeks");
   expect(timeRange(30, 180, "sv", "till")).toBe("1 till 6 månader");
   expect(timeRange(0.001, 0.04, "en", "to")).toBe("1 to 58 minutes");
   expect(timeRange(1, 1, "en", "to")).toBe("1 day");
+  expect(timeRange(0.004, 0.16, "en", "to")).toBe("6 minutes to 4 hours");
+  expect(timeRange(2, 60, "sv", "till")).toBe("2 dygn till 2 månader");
 });
 
 test("money works without a known currency", () => {

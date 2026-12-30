@@ -5,10 +5,11 @@ the range. The ranges are wide on purpose, because the choice is only a judgemen
 """
 
 # Calendar days for one step, from the lowest to the highest that is reasonable. The list must cover
-# everything from an errand to a career: without `minutes`, the model picked `months` for a walk to
+# everything from an errand to a career: without minutes, the model picked `months` for a walk to
 # the shop.
 DURATIONS: dict[str, tuple[float, float]] = {
-    "minutes": (0.001, 0.04),
+    "a few minutes": (0.0007, 0.0104),  # 1 to 15 minutes
+    "up to an hour": (0.007, 0.042),  # 10 to 60 minutes
     "hours": (0.04, 0.5),
     "days": (1, 7),
     "weeks": (7, 35),
