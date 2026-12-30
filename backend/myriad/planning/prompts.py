@@ -333,6 +333,8 @@ Judge the goal, not the plan. A plan can be well written for a goal that will fa
   "almost_none": hardly anyone reaches it, even with full effort.
   "cannot_tell": nobody could judge, because it is not known what the goal is really about. Then
   list what is needed in missing.
+- An everyday errand or a small task that nearly anyone can do is "most", also when details such as
+  opening hours or the way there are not known.
 - Ambitious is not the same as unlikely. Being harsh is as wrong as being kind.
 - If only details are missing, judge with what is known.
 - change: the smallest change that would improve the chance the most. More time, more
