@@ -19,8 +19,8 @@ Attach files to a goal, and Myriad looks there before it asks you:
 Each fact from a file shows its source. You confirm the uncertain ones, and choose when a file and
 your own words disagree.
 
-The AI runs on this computer, and so do your goals and files. Times, costs and likelihoods are still
-estimates by the model, and are marked as such. Published statistics come in a later milestone.
+The AI runs on this computer, and your goals and files are stored on it. Times, costs and likelihoods are
+still estimates by the model, and are marked as such. Published statistics come in a later milestone.
 
 ## Live data
 
