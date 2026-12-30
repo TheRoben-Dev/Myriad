@@ -116,23 +116,46 @@ def clock_time(number: float, minutes: bool, text: str) -> tuple[float, bool] | 
     return None
 
 
-_A = _NUMBER.pattern
-_CURRENCY = rf"(?:{_SPACE}?(?:[a-zåäö]+|[$€£%]|:-))?"
-_RANGE = re.compile(
-    rf"\b(?:between|from|at least|minimum(?: of)?|mellan|från|minst|lägst)\s+[$€£]?({_A}){_CURRENCY},?\s+"
-    rf"(?:(?:up )?to|and|but|or|(?:upp )?till|och|men)\s+"
-    rf"(?:(?:at most|no more than|a maximum of|maximum|högst|max|maximalt)\s+)?[$€£]?({_A})"
-    rf"|(?<![\d./:–-])({_A}){_SPACE}?[–-]{_SPACE}?({_A})(?![\d/:–-])",
-    re.IGNORECASE,
-)
+_N = _NUMBER.pattern
+_AFTER = rf"(?:{_SPACE}?([a-zåäö]+|[$€£%]|:-))?"
+_ABOUT = r"(?:(?:about|around|roughly|ungefär|cirka|ca\.?|runt)\s+)?[$€£]?"
+_GAP = r"[^\d.!?;]{0,40}?"  # a few words in the same sentence
+_RANGES = [
+    # from 500 to 900, between about 500 and 900
+    re.compile(
+        rf"\b(?:between|from|mellan|från)\s+{_ABOUT}({_N}){_AFTER},?\s+"
+        rf"(?:(?:up )?to|and|(?:upp )?till|och)\s+{_ABOUT}({_N}){_AFTER}",
+        re.IGNORECASE,
+    ),
+    # at least 500 and at most 900, "som minst bli 500 kr och som högst 900 kr"
+    re.compile(
+        rf"\b(?:at least|no less than|minimum|minst|lägst)\b{_GAP}({_N}){_AFTER}{_GAP}"
+        rf"\b(?:at most|no more than|up to|max\w*|högst|upp till)\b{_GAP}({_N}){_AFTER}",
+        re.IGNORECASE,
+    ),
+    # 500–900
+    re.compile(rf"(?<![\d./:–-])({_N})()\s?[–-]\s?({_N})(?![\d/:–-])()"),
+]
+_LINKS = {"and", "but", "to", "or", "och", "men", "till", "eller", "som", "up", "upp", "at"}
+_KRONOR = {"kr", "krona", "kronor", "sek"}
+
+
+def _same_unit(one: str | None, other: str | None) -> bool:
+    """At least 4 weeks and at most 900 kr are two things. Units that are left out can be the same."""
+    a, b = ((unit or "").lower() for unit in (one, other))
+    if not a or not b or a in _LINKS or b in _LINKS:
+        return True
+    return a[:4] == b[:4] or {a, b} <= _KRONOR
 
 
 def is_end_of_range(number: float, text: str) -> bool:
     """Whether the number is only the lowest or the highest of a range, such as `500–900`."""
-    for match in _RANGE.finditer(text):
-        low, high = (_readings(part) for part in match.groups() if part)
-        if min(low) < max(high) and abs(number) in low | high:
-            return True
+    for pattern in _RANGES:
+        for match in pattern.finditer(text):
+            low, high = _readings(match[1]), _readings(match[3])
+            fits = min(low) < max(high) and _same_unit(match[2], match[4])
+            if fits and abs(number) in low | high:
+                return True
     return False
 
 
