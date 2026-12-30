@@ -26,8 +26,8 @@ p { margin: 0 0 12px; max-width: 65ch; }
 .quiet { color: var(--quiet); }
 .problem { color: var(--danger); margin-top: 12px; }
 
-button, select, textarea { font: inherit; color: inherit; }
-button, select {
+button, select, textarea, input { font: inherit; color: inherit; }
+button, select, input {
   min-height: 34px;
   padding: 4px 12px;
   background: transparent;
@@ -46,7 +46,7 @@ button.danger { color: var(--danger); border-color: var(--danger); }
 
 .shell { display: grid; grid-template-columns: 190px 1fr; min-height: 100vh; }
 nav { background: var(--panel); border-right: 1px solid var(--line); padding: 20px 12px; }
-nav { display: flex; flex-direction: column; gap: 4px; }
+nav { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
 nav button { text-align: left; border-color: transparent; }
 nav button:hover:not(:disabled) { background: var(--bg); }
 nav button[aria-current] { background: var(--bg); border-color: var(--line); font-weight: 500; }
@@ -82,9 +82,30 @@ dd span { display: block; font-size: 13px; }
 
 .field { display: grid; grid-template-columns: 140px 240px; align-items: center; gap: 16px; margin-bottom: 12px; }
 
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.now { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; margin-top: 20px; }
+.now p { margin-bottom: 4px; }
+blockquote { margin: 16px 0 0; padding-left: 14px; border-left: 2px solid var(--accent); user-select: text; }
+
+.models { list-style: none; margin: 16px 0 0; padding: 0; }
+.models li { padding: 16px 0; border-top: 1px solid var(--line); }
+.models p { margin-bottom: 4px; font-size: 14px; }
+.model { display: flex; justify-content: space-between; gap: 16px; }
+h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.tag { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); font-size: 12px; font-weight: 500; }
+.state { flex: none; color: var(--quiet); font-size: 14px; }
+.state.loaded { color: var(--text); font-weight: 600; }
+.state.error, .state.missing { color: var(--danger); }
+.progress { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+progress { display: block; width: 100%; height: 6px; margin-bottom: 6px; accent-color: var(--accent); }
+.ask { margin-top: 12px; padding: 12px 16px; background: var(--panel); border-radius: 8px; }
+details { margin-top: 12px; font-size: 14px; }
+summary { width: fit-content; color: var(--quiet); }
+details p { margin: 8px 0 12px; }
+
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  nav { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; }
+  nav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; }
   .wordmark { padding: 0 12px 0 0; }
   .shell main { padding: 28px 24px; }
 }

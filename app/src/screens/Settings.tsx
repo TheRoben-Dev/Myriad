@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Settings } from "../api";
+import { duration } from "../format";
+
+const IDLE_MINUTES = [1, 5, 15, 30, 60, 0];
 
 type Props = {
   settings: Settings;
@@ -9,7 +12,7 @@ type Props = {
 };
 
 export function SettingsScreen({ settings, dataDir, onSave }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [failed, setFailed] = useState(false);
 
   const change = (update: Partial<Settings>) => {
@@ -48,6 +51,21 @@ export function SettingsScreen({ settings, dataDir, onSave }: Props) {
           </option>
         </select>
       </div>
+      <div className="field">
+        <label htmlFor="idle">{t("settings.idle")}</label>
+        <select
+          id="idle"
+          value={settings.idle_minutes}
+          onChange={(e) => change({ idle_minutes: Number(e.target.value) })}
+        >
+          {IDLE_MINUTES.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {minutes ? duration(minutes * 60, i18n.language) : t("settings.never")}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="quiet">{t("settings.idleNote")}</p>
       {failed && (
         <p className="problem" role="alert">
           {t("settings.saveFailed")}

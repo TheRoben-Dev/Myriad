@@ -18,7 +18,13 @@ import uvicorn
 
 from .api.app import create_app
 from .db import Database, DatabaseTooNew
+from .db.store import Store
+from .hardware import detect
+from .inference.llama import LlamaBackend
+from .inference.runtime import Runtime
 from .lifecycle import AlreadyRunning, RunRecord
+from .models.catalog import load_catalog
+from .models.library import Library
 
 SHUTDOWN_SECONDS = 8
 
@@ -32,6 +38,7 @@ def announce(message: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="myriad-backend")
     parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--engine-dir", type=Path, required=True)
     parser.add_argument("--dev", action="store_true", help="also accept the Vite dev server")
     args = parser.parse_args()
     logging.basicConfig(
@@ -39,6 +46,7 @@ def main() -> int:
         stream=sys.stderr,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # It logs every request.
 
     token = sys.stdin.readline().strip()
     if len(token) < 32:
@@ -53,13 +61,37 @@ def main() -> int:
         announce({"error": "already_running", "detail": "Myriad is already open"})
         return 3
 
+    runtime = library = None
     try:
         db = Database(args.data_dir / "myriad.db")
         db.migrate()
+        store, catalog = Store(db), load_catalog()
+        library = Library(store, catalog, args.data_dir / "models")
+        engine = LlamaBackend(args.engine_dir, record.add_child, record.remove_child)
+
+        def unified_memory() -> bool:
+            gpu = detect(args.data_dir).gpu
+            return bool(gpu and gpu.unified_memory)
+
+        runtime = Runtime(
+            engine,
+            library,
+            catalog,
+            unified=unified_memory,
+            idle_seconds=lambda: store.settings().idle_minutes * 60,
+        )
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-        app = create_app(db, token, f"127.0.0.1:{port}", dev=args.dev, leftovers_stopped=leftovers)
+        app = create_app(
+            db,
+            token,
+            f"127.0.0.1:{port}",
+            library,
+            runtime,
+            dev=args.dev,
+            leftovers_stopped=leftovers,
+        )
         # Access logs are off because request paths can contain private data later on.
         server = uvicorn.Server(
             uvicorn.Config(app, log_config=None, access_log=False, timeout_graceful_shutdown=2)
@@ -87,6 +119,10 @@ def main() -> int:
         announce({"error": "failed", "detail": str(error)})
         return 1
     finally:
+        if runtime:
+            runtime.close()
+        if library:
+            library.stop_all()
         record.release()
 
 

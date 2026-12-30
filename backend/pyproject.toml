@@ -3,10 +3,10 @@ name = "myriad"
 version = "0.1.0"
 description = "Local backend for Myriad"
 requires-python = ">=3.13,<3.14"
-dependencies = ["fastapi==0.170.6", "pydantic==2.14.4", "uvicorn==0.58.0", "psutil==7.2.2"]
+dependencies = ["fastapi==0.170.6", "pydantic==2.14.4", "uvicorn==0.58.0", "psutil==7.2.2", "httpx==0.29.0"]
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "httpx==0.29.0", "ruff==0.17.8", "pyinstaller==6.22.3"]
+dev = ["pytest==9.2.0", "ruff==0.17.8", "pyinstaller==6.22.3"]
 
 [tool.uv]
 package = false

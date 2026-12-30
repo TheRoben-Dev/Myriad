@@ -13,6 +13,7 @@ fn connect(app: AppHandle, backend: State<'_, Backend>) -> Result<Connection, St
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Backend::default())
         .invoke_handler(tauri::generate_handler![connect])
         .build(tauri::generate_context!())

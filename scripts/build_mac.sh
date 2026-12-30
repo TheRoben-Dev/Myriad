@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
+scripts/fetch_engine.sh
+
 (cd backend && uv sync --quiet && uv run pytest -q) &
 backend_tests=$!
 (cd app && npm test) &
@@ -14,6 +16,7 @@ wait $app_tests
 (cd backend && uv run pyinstaller --noconfirm --clean --log-level WARN \
   --name myriad-backend --onedir --console \
   --add-data "myriad/db/migrations:myriad/db/migrations" \
+  --add-data "myriad/config/models.json:myriad/config" \
   --collect-submodules uvicorn \
   launcher.py)
 

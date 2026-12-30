@@ -11,6 +11,10 @@ from pydantic import BaseModel
 from ..db import Database
 from ..db.store import NewProject, Project, Settings, Store
 from ..hardware import Hardware, detect
+from ..inference.runtime import Runtime
+from ..models import ModelError
+from ..models.library import Library
+from .models import model_routes
 
 APP_ORIGIN = "tauri://localhost"
 DEV_ORIGIN = "http://localhost:1420"
@@ -24,7 +28,14 @@ class Health(BaseModel):
 
 
 def create_app(
-    db: Database, token: str, host: str, *, dev: bool = False, leftovers_stopped: int = 0
+    db: Database,
+    token: str,
+    host: str,
+    library: Library,
+    runtime: Runtime,
+    *,
+    dev: bool = False,
+    leftovers_stopped: int = 0,
 ) -> FastAPI:
     app = FastAPI(title="Myriad", docs_url=None, redoc_url=None, openapi_url=None)
     store = Store(db)
@@ -47,6 +58,12 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
+
+    @app.exception_handler(ModelError)
+    async def model_error(_: Request, error: ModelError) -> JSONResponse:
+        return JSONResponse({"error": error.as_dict()}, status_code=409)
+
+    app.include_router(model_routes(library, runtime))
 
     @app.get("/health")
     def health() -> Health:

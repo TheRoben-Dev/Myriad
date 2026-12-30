@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 export type Settings = {
   theme: "system" | "light" | "dark";
   language: "system" | "en" | "sv";
+  /** Minutes without use before the model leaves memory. 0 means never. */
+  idle_minutes: number;
 };
 
 export type Project = { id: string; goal: string; created_at: string; updated_at: string };
@@ -31,6 +33,81 @@ export type Health = {
   data_dir: string;
   leftovers_stopped: number;
 };
+
+/** A problem with a code that has a translated text. */
+export type Problem = {
+  code: string;
+  detail: string;
+  values: { needed?: number; free?: number; suggestion?: string | null };
+};
+
+export type ModelState =
+  | "not_installed"
+  | "downloading"
+  | "paused"
+  | "verifying"
+  | "error"
+  | "ready"
+  | "missing"
+  | "loading"
+  | "loaded"
+  | "unloading";
+
+export type Model = {
+  id: string;
+  name: string;
+  size: number;
+  context_limit: number | null;
+  state: ModelState;
+  progress: { done: number; speed: number | null; seconds_left: number | null } | null;
+  error: Problem | null;
+  path: string | null;
+} & (
+  | {
+      source: "catalog";
+      repo: string;
+      license: string;
+      license_url: string;
+      memory_mib: number;
+      min_memory_gb: number;
+      vision: boolean;
+      tested: "loaded" | "header";
+      fits: boolean;
+    }
+  | { source: "import" }
+);
+
+export type Notice = { code: string; from?: number; to?: number | null };
+
+export type Models = {
+  models: Model[];
+  runtime: {
+    state: "unloaded" | "loading" | "loaded" | "unloading" | "error";
+    model_id: string | null;
+    context: number | null;
+    used_mib: number | null;
+    need_mib: number | null;
+    busy: boolean;
+    tight: boolean;
+    unload_in_seconds: number | null;
+    notices: Notice[];
+    error: Problem | null;
+  };
+  recommended: string | null;
+  memory_total: number;
+  folder: string;
+  folder_is_default: boolean;
+  folder_free: number | null;
+  folder_used: number;
+};
+
+export type TestResult = { text: string; tokens: number; tokens_per_second: number | null };
+
+export class RequestProblem extends Error {
+  constructor(readonly problem: Problem) {
+    super(problem.code);
+  }
+}
 
 /** What the shell reports when the backend cannot start. */
 export type StartError = { code: string; detail: string; log: string };
@@ -75,8 +152,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     if (method === "POST") throw error;
     response = await send();
   }
+  if (response.status === 409) throw new RequestProblem((await response.json()).error);
   if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`);
-  return (response.status === 204 ? undefined : await response.json()) as T;
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const api = {
@@ -87,4 +166,14 @@ export const api = {
   projects: () => request<Project[]>("GET", "/projects"),
   createProject: (goal: string) => request<Project>("POST", "/projects", { goal }),
   deleteProject: (id: string) => request<void>("DELETE", `/projects/${id}`),
+  models: () => request<Models>("GET", "/models"),
+  modelAction: (id: string, action: "download" | "pause" | "cancel") =>
+    request<void>("POST", `/models/${id}/${action}`),
+  loadModel: (id: string, choice: { context: number | null; gpu_layers: number | null }) =>
+    request<void>("POST", `/models/${id}/load`, choice),
+  deleteModel: (id: string) => request<void>("DELETE", `/models/${id}`),
+  unloadModel: () => request<void>("POST", "/models/unload"),
+  testModel: (language: string) => request<TestResult>("POST", "/models/test", { language }),
+  importModel: (path: string) => request<{ id: string }>("POST", "/models/import", { path }),
+  setModelFolder: (path: string | null) => request<void>("PUT", "/models/folder", { path }),
 };

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from ..config.memory import IDLE_MINUTES_DEFAULT
 from . import Database
 
 
@@ -15,6 +16,7 @@ class Settings(BaseModel):
 
     theme: Literal["system", "light", "dark"] = "system"
     language: Literal["system", "en", "sv"] = "system"
+    idle_minutes: int = Field(default=IDLE_MINUTES_DEFAULT, ge=0, le=1440)
 
 
 Goal = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
@@ -29,6 +31,17 @@ class Project(BaseModel):
     goal: str
     created_at: datetime
     updated_at: datetime
+
+
+class InstalledModel(BaseModel):
+    id: str
+    source: Literal["catalog", "import"]
+    name: str
+    path: str
+    size: int
+    layers: int | None
+    context_limit: int | None
+    added_at: datetime
 
 
 class Store:
@@ -70,3 +83,37 @@ class Store:
     def delete_project(self, project_id: str) -> bool:
         with self.db.connect() as conn:
             return conn.execute("DELETE FROM projects WHERE id = ?", (project_id,)).rowcount > 0
+
+    # Choices the app keeps for itself. They share the settings table but are not in `Settings`,
+    # so saving the settings screen cannot overwrite them.
+    def value(self, key: Literal["models_folder", "active_model"]) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set_value(self, key: Literal["models_folder", "active_model"], value: str | None) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps(value)),
+            )
+
+    def models(self) -> list[InstalledModel]:
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT * FROM models ORDER BY added_at, id").fetchall()
+        return [InstalledModel(**dict(r)) for r in rows]
+
+    def add_model(self, model: InstalledModel) -> None:
+        row = model.model_dump() | {"added_at": model.added_at.isoformat()}
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO models "
+                "(id, source, name, path, size, layers, context_limit, added_at) VALUES "
+                "(:id, :source, :name, :path, :size, :layers, :context_limit, :added_at)",
+                row,
+            )
+
+    def remove_model(self, model_id: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM models WHERE id = ?", (model_id,))

@@ -27,3 +27,15 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 13. **Mascot: Core** (chosen 2026-12-30). A cube of cells with one missing cell as its eye. Its layers
     turn like a Rubik's Cube while it thinks. It only moves during real work, the step is also shown
     as text, and it stays still when reduced motion is on. Built in milestone 3.
+14. **Memory needs come from the engine.** `llama-fit-params` reads the model file and reports what a
+    given setup uses, in under a second. It leaves out weights kept on the processor, so Myriad adds
+    those from the file size.
+15. **One list of ways to load a model,** in `inference/planning.py`, best first. The first that fits
+    is used. If the engine still runs out of memory, the next one is tried and the user is told.
+16. **`models.json` holds only checked values.** Size, checksum and revision come from the publisher's
+    repository. `tested` says if a model has been run in Myriad or if the engine only accepts it.
+17. **Imported models stay where they are.** Myriad never copies, changes or deletes them.
+18. **A download has its real name only after its checksum matches.** Until then it ends in `.part`.
+19. **The engine gets its key in a private file,** deleted when it has started, and listens only on
+    127.0.0.1. Its log stays in memory, because it could contain parts of a prompt.
+20. **macOS 14.5 or later.** The theme colours need Safari 17.5's `light-dark()`.

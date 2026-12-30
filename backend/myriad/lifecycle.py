@@ -80,6 +80,10 @@ class RunRecord:
             self.children.append(record)
             self._write()
 
+    def remove_child(self, pid: int) -> None:
+        self.children = [c for c in self.children if c["pid"] != pid]
+        self._write()
+
     def release(self) -> None:
         stop([p for p in map(find, self.children) if p])
         self.path.unlink(missing_ok=True)

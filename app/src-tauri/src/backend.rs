@@ -91,11 +91,16 @@ fn command(app: &AppHandle) -> Result<Command, String> {
     if cfg!(debug_assertions) {
         let backend = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend");
         let mut command = Command::new(backend.join(".venv/bin/python"));
-        command.args(["-m", "myriad", "--dev"]).current_dir(backend);
+        command
+            .args(["-m", "myriad", "--dev", "--engine-dir"])
+            .arg(backend.join("../vendor/engine"))
+            .current_dir(backend);
         Ok(command)
     } else {
         let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
-        Ok(Command::new(resources.join("backend/myriad-backend")))
+        let mut command = Command::new(resources.join("backend/myriad-backend"));
+        command.arg("--engine-dir").arg(resources.join("engine"));
+        Ok(command)
     }
 }
 

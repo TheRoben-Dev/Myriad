@@ -17,7 +17,15 @@ TOKEN = "a" * 64
 
 def start(data_dir, token=TOKEN):
     process = subprocess.Popen(
-        [sys.executable, "-m", "myriad", "--data-dir", str(data_dir)],
+        [
+            sys.executable,
+            "-m",
+            "myriad",
+            "--data-dir",
+            str(data_dir),
+            "--engine-dir",
+            str(data_dir),
+        ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

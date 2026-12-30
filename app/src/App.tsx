@@ -4,9 +4,10 @@ import { api, isStartError, type Health, type Settings, type StartError } from "
 import { applySettings } from "./i18n";
 import { Computer } from "./screens/Computer";
 import { Home } from "./screens/Home";
+import { ModelsScreen } from "./screens/Models";
 import { SettingsScreen } from "./screens/Settings";
 
-const SCREENS = ["home", "computer", "settings"] as const;
+const SCREENS = ["home", "models", "computer", "settings"] as const;
 type Screen = (typeof SCREENS)[number];
 
 type State =
@@ -86,6 +87,7 @@ export function App() {
       </nav>
       <main>
         {screen === "home" && <Home />}
+        {screen === "models" && <ModelsScreen />}
         {screen === "computer" && <Computer />}
         {screen === "settings" && (
           <SettingsScreen settings={state.settings} dataDir={state.health.data_dir} onSave={save} />
