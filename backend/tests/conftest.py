@@ -5,7 +5,9 @@ import struct
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from myriad.db import Database
@@ -107,3 +109,11 @@ def store(tmp_path):
     db = Database(tmp_path / "myriad.db")
     db.migrate()
     return Store(db)
+
+
+@pytest.fixture(autouse=True)
+def same_memory_everywhere(monkeypatch):
+    """What fits must not depend on the computer that runs the tests."""
+    gib = 1024**3
+    memory = SimpleNamespace(total=32 * gib, available=24 * gib, used=8 * gib, percent=25.0)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: memory)
