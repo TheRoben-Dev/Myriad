@@ -177,7 +177,7 @@ def system(language: str, stakes: list[str]) -> str:
 
 
 def number_text(value: float) -> str:
-    return f"{value:.0f}" if float(value).is_integer() or abs(value) >= 100 else f"{value:.1f}"
+    return f"{value:.0f}" if abs(value) >= 100 else f"{round(value, 2):g}"
 
 
 def _lines(items) -> str:

@@ -260,6 +260,17 @@ def test_only_the_risk_with_an_invented_number_is_dropped(case):
     assert case.run("plan")["job"]["error"]["code"] == "bad_answer"
 
 
+def test_a_rounded_answer_may_be_repeated(case):
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, 12.3456))
+    case.script.answers["check_numbers"] = {"checks": []}
+    case.script.answers["judge_feasibility"] = ASSESSED | {"reasons": ["You save 12.35 a month"]}
+    case.run("plan")
+    assert "12.35 SEK" in str(case.script.asked[-2][1])
+    assert case.script.count("judge_feasibility") == 1
+
+
 def test_odd_thousands_are_understood(case):
     case.script.answers["parse_goal"] = PARSED | {"success": ["_100_000 SEK saved"]}
     assert case.run("understand")["understanding"]["success"] == ["100 000 SEK saved"]

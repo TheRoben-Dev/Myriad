@@ -166,3 +166,4 @@ article { user-select: text; }
   .wordmark { padding: 0 12px 0 0; }
   .shell main { padding: 28px 24px; }
 }
+#version { width: auto; max-width: 100%; }

@@ -65,7 +65,8 @@ def supported_numbers(understanding: Understanding, facts: list[Fact], today: da
         if fact.status == "known":
             texts.append(str(fact.value))
             if isinstance(fact.value, int | float):
-                allowed.add(float(fact.value))
+                # Also as it is written to the model, which may be rounded.
+                allowed |= {float(fact.value), float(prompts.number_text(fact.value))}
         if fact.unit:
             texts.append(fact.unit)
     for text in texts:
@@ -368,7 +369,8 @@ class Pipeline:
         )
         allowed = supported_numbers(understanding, facts, self.today)
         for c in checks:
-            allowed |= {c.needed, c.available, round(c.needed), round(c.available)}
+            for value in (c.needed, c.available):
+                allowed |= {value, round(value), float(prompts.number_text(value))}
 
         self._progress("generate_plan")
         generated = self._ask(
