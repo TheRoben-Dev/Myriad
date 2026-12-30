@@ -119,6 +119,7 @@ class LlamaSession:
     def __init__(self, folder: Path, model: Path, load: Load, on_stop):
         self._on_stop = on_stop
         self._closed = False
+        self._answering = threading.Lock()
         key = secrets.token_hex(32)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -220,7 +221,10 @@ class LlamaSession:
             }
         self.tail.clear()
         try:
-            with self._client.stream("POST", "/v1/chat/completions", json=body) as response:
+            with (
+                self._answering,
+                self._client.stream("POST", "/v1/chat/completions", json=body) as response,
+            ):
                 if response.status_code != 200:
                     response.read()
                     raise self._refused(response)
@@ -267,6 +271,11 @@ class LlamaSession:
         except subprocess.TimeoutExpired:
             self._process.kill()
             self._process.wait()
+        # The one who waits for an answer notices that the engine is gone. Closing the connection
+        # before that can leave them waiting until the time limit.
+        noticed = self._answering.acquire(timeout=5)
         self._client.close()
+        if noticed:
+            self._answering.release()
         Path(self._key_file).unlink(missing_ok=True)
         self._on_stop(self.pid)
