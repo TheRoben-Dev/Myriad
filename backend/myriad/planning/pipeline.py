@@ -23,6 +23,7 @@ from .calculate import (
     total_days,
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
+from .currencies import RATE_LABEL, compares_without_rate, rates_missing
 from .evidence import Search
 from .numbers import numbers_in, percentages, unsupported
 from .privacy import private_details
@@ -130,6 +131,9 @@ _CURRENCY = re.compile(
     r"yen|jpy|zloty|pln|rupees?|inr|cad|aud)\b)"
 )
 _MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
+_NO_RATE = (
+    "There is no exchange rate, so do not say if an amount in one currency covers one in another"
+)
 _IMPOSSIBLE = re.compile(r"\b(?:impossible|omöjlig\w*)\b", re.IGNORECASE)
 _VERDICT = re.compile(
     r"\b(?:(?:im|un)?possible|(?:un)?realistic|(?:in|un)?feasible|(?:o)?möjligt?|(?:o)?realistiskt?"
@@ -190,7 +194,8 @@ class Pipeline:
         self.not_found: list[str] = []
 
     def _situation(self, understanding: Understanding, facts: list[Fact]) -> str:
-        return prompts.situation(understanding, facts, self.today, self.not_found)
+        missing = rates_missing(understanding, facts)
+        return prompts.situation(understanding, facts, self.today, self.not_found, missing)
 
     def _ask(self, step: str, user: str, instructions: str, shape, stakes=(), facts=(), **options):
         """`facts` are written out where the model used their names, such as F2."""
@@ -674,7 +679,10 @@ class Pipeline:
             carry_out = prompts.PLAN_CHOICE if chosen else prompts.PLAN_UNDECIDED
 
         def meaning(answer: Answer) -> list[str]:
-            """A gain that is called a loss, or a target that is not reached after all."""
+            """A gain that is called a loss, or a target that is not reached after all. Also amounts in
+            two currencies that are compared without a rate."""
+            if any(compares_without_rate(t, understanding, facts) for t in _texts(answer)):
+                return [_NO_RATE]
             if not weighing:
                 return []
             about = (amounts, comparisons, facts)
@@ -917,13 +925,26 @@ class Pipeline:
             understanding.stakes,
             facts,
             check=assessment_problems,
-            wording=lambda a: claims(a, _IMPOSSIBLE),
+            wording=lambda a: (
+                claims(a, _IMPOSSIBLE)
+                + [_NO_RATE for t in _texts(a) if compares_without_rate(t, understanding, facts)][
+                    :1
+                ]
+            ),
             without=drop_reasons,
         )
         # A reason must not contradict the verdict, as long as another one is left.
         fitting = [r for r in assessment.reasons if not _IMPOSSIBLE.search(r)]
-        assessment.reasons = fitting or assessment.reasons
-        verdict = decide(understanding, facts, checks, days, cost, assessment, self.today)
+        assessment.reasons = [
+            r
+            for r in fitting or assessment.reasons
+            if not compares_without_rate(r, understanding, facts)
+        ]
+        missing = [
+            RATE_LABEL[self.language].format(base=base, quote=quote)
+            for base, quote in rates_missing(understanding, facts, only_users=True)
+        ]
+        verdict = decide(understanding, facts, checks, days, cost, assessment, self.today, missing)
         return verdict, assessment.urgent_safety
 
     def _plan_problems(

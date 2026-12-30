@@ -15,8 +15,9 @@ from ..inference.base import Cancelled
 from ..inference.runtime import Runtime
 from ..live.gateway import Live
 from ..models import ModelError
+from .currencies import rates_needed
 from .evidence import Source
-from .online import LookingUp, links_in, rates_needed
+from .online import LookingUp, links_in
 from .pipeline import Pipeline
 from .schemas import Check, Fact, Lookup, Understanding, Verdict
 
@@ -236,6 +237,9 @@ class Planner:
         new = self._chooses(project_id, look_up)
         waiting = any(item.status == "approved" for item in self.plans.lookups(project_id))
         steps = ["choose_searches"] if new and self._can_search() else []
+        understanding = self.plans.understanding(project_id)
+        if not new and understanding:
+            new = bool(self._simple(project_id, understanding, self.plans.facts(project_id), True))
         # In automatic mode, or with something approved, it goes on to look things up at once.
         return steps + (["look_up"] if waiting or (new and self.live.mode == "automatic") else [])
 
@@ -258,13 +262,21 @@ class Planner:
             new = self._choose(pipeline, project_id, understanding, facts)
             self.plans.save_lookups(project_id, new)
             self.plans.set_looked_up(project_id)
-        lookups = self.plans.lookups(project_id)
-        ask = self.live.mode == "ask" or look_up == "no"
-        if look_up != "no" and ask and any(item.status == "proposed" for item in lookups):
+        elif new := self._simple(project_id, understanding, facts, True):
+            # Also when the user wants no searches: amounts in two currencies need a rate, and the
+            # user has pointed at the link. Each one is only offered once.
+            self.plans.save_lookups(project_id, self._numbered(project_id, new))
+            self.plans.set_looked_up(project_id)
+        lookups = [
+            item
+            for item in self.plans.lookups(project_id)
+            if item.status == "approved"
+            or (item.status == "proposed" and (look_up != "no" or item.kind != "search"))
+        ]
+        if self.live.mode == "ask" and any(item.status == "proposed" for item in lookups):
             self.plans.set_stage(project_id, "lookups")
             return True
-        fine = ("approved",) if ask else ("proposed", "approved")
-        approved = [item for item in lookups if item.status in fine]
+        approved = lookups
         if not approved:
             return False
         self.step = "look_up"
@@ -281,6 +293,9 @@ class Planner:
         if any(f.status == "unsure" for f in facts):
             self.plans.set_stage(project_id, "interview")
             return True
+        if self._simple(project_id, understanding, facts, True):
+            # A page had a price in another currency.
+            return self._look_up(pipeline, project_id, understanding, facts, "no")
         return False
 
     def _choose(
@@ -291,14 +306,32 @@ class Planner:
         facts: list[Fact],
     ) -> list[Lookup]:
         """Code finds the rates and the links. The model chooses the searches."""
+        found = self._simple(project_id, understanding, facts, False)
+        if self._can_search():
+            names = [f.name for f in self.shelf.store.files(project_id)]
+            earlier = [item.query for item in self.plans.lookups(project_id) if item.query]
+            found += [
+                {"kind": "search", "query": s.query, "reason": s.reason}
+                for s in pipeline.searches(understanding, facts, earlier, names)
+            ]
+        return self._numbered(project_id, found)
+
+    def _numbered(self, project_id: str, found: list[dict]) -> list[Lookup]:
+        start = max((item.number for item in self.plans.lookups(project_id)), default=0) + 1
+        return [Lookup(number=n, status="proposed", **item) for n, item in enumerate(found, start)]
+
+    def _simple(
+        self, project_id: str, understanding: Understanding, facts: list[Fact], once: bool
+    ) -> list[dict]:
+        """The rates and links that code finds. `once` leaves out all that has been offered before."""
         before = self.plans.lookups(project_id)
         # A new round may try again what failed, and offer what the user said no to.
-        old = [item for item in before if item.status in ("done", "approved", "proposed")]
+        old = [i for i in before if once or i.status in ("done", "approved", "proposed")]
         texts = [self.plans.goal(project_id) or ""]
         texts += [f.value for f in facts if f.source == "answer" and isinstance(f.value, str)]
         known = {item.url for item in old}
         # A rate is only left out while it waits. One that has become old is fetched again.
-        known |= {(i.base, i.quote) for i in old if i.status != "done"}
+        known |= {(i.base, i.quote) for i in old if once or i.status != "done"}
         found = [
             {"kind": "rate", "base": base, "quote": quote}
             for base, quote in rates_needed(understanding, facts, self._today())
@@ -307,15 +340,7 @@ class Planner:
         found += [
             {"kind": "page", "url": url} for url in links_in(texts)[:LINKS_MAX] if url not in known
         ]
-        if self._can_search():
-            names = [f.name for f in self.shelf.store.files(project_id)]
-            earlier = [item.query for item in before if item.query]
-            found += [
-                {"kind": "search", "query": s.query, "reason": s.reason}
-                for s in pipeline.searches(understanding, facts, earlier, names)
-            ]
-        start = max((item.number for item in before), default=0) + 1
-        return [Lookup(number=n, status="proposed", **item) for n, item in enumerate(found, start)]
+        return found
 
     # Files
 

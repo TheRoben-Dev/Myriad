@@ -7,12 +7,11 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
 from ..config.live import RATE_OLD_DAYS
-from ..live.connectors.ecb import CURRENCIES
 from ..live.gateway import Fetched, Live
 from ..models import ModelError
+from .currencies import RATE_LABEL
 from .pipeline import Pipeline
 from .schemas import Evidence, Fact, Lookup, Online, Sent, Understanding
-from .units import amount
 
 log = logging.getLogger("myriad.planning")
 
@@ -22,40 +21,12 @@ _MODEL_PROBLEMS = {
     "no_model", "out_of_memory", "too_big",
 }  # fmt: skip
 _LINK = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-_RATE_LABEL = {
-    "en": "exchange rate from {base} to {quote}",
-    "sv": "växelkurs från {base} till {quote}",
-}
 
 
 def links_in(texts: list[str]) -> list[str]:
     """Addresses the user has written. They are the only ones read without a search."""
     found = [m[0].rstrip(".,;:!?)]}") for text in texts for m in _LINK.finditer(text)]
     return list(dict.fromkeys(found))
-
-
-def rates_needed(
-    understanding: Understanding, facts: list[Fact], today: date
-) -> list[tuple[str, str]]:
-    """Pairs of currencies, for every amount that is not in the user's own currency."""
-    own = (understanding.currency or "").upper()
-    if own not in CURRENCIES:
-        return []
-    used = {
-        dimension.upper()
-        for f in facts
-        if f.status == "known" and isinstance(f.value, int | float)
-        for dimension in amount(1, f.unit).dimensions
-    }
-    known = {
-        f.unit
-        for f in facts
-        if f.evidence
-        and f.evidence.online
-        and f.evidence.place == "rate"
-        and f.evidence.online.old_after > today
-    }
-    return [(c, own) for c in sorted(used & CURRENCIES - {own}) if f"{own} per {c}" not in known]
 
 
 def rate_fact(lookup: Lookup, got: Fetched, number: int, language: str, today: date) -> Fact:
@@ -66,7 +37,7 @@ def rate_fact(lookup: Lookup, got: Fetched, number: int, language: str, today: d
         source="web",
         # An old rate is shown to the user first.
         status="known" if today < old_after and not got.outdated else "unsure",
-        label=_RATE_LABEL[language].format(base=base, quote=quote),
+        label=RATE_LABEL[language].format(base=base, quote=quote),
         input="number",
         unit=f"{quote} per {base}",
         value=got.answer.between(base, quote),
@@ -170,6 +141,8 @@ class LookingUp:
                 continue
             changed |= {f.number: f for f in found}
             facts = list(({f.number: f for f in facts} | changed).values())
+            if any(f.status == "known" for f in found):
+                break  # the next page is only for when this one did not help
         if not changed:
             raise ModelError("nothing_found")
         return list(changed.values())

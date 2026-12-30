@@ -1,5 +1,6 @@
 """Finds facts in the user's files. The model points, and code checks what it points at."""
 
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -12,7 +13,7 @@ from ..files.tables import BadQuery
 from ..live.connectors.page import Page
 from ..models import ModelError
 from . import prompts
-from .numbers import numbers_in, unsupported
+from .numbers import clock_time, numbers_in, unsupported, unsupported_words
 from .schemas import (
     Evidence,
     Fact,
@@ -104,8 +105,35 @@ def _doubt(text: str | None, allowed: set[float]) -> str | None:
     return None if not text or unsupported(text, allowed) else text
 
 
+_MONTHS = (
+    r"jan", r"feb", r"mar(?:ch|s)?\b", r"apr", r"ma[yj]\b", r"jun", r"jul", r"aug", r"sep",
+    r"o[ck]t", r"nov", r"dec",
+)  # fmt: skip
+_TWO_WAYS = {
+    "en": "I do not know if this means hours and minutes or a decimal number.",
+    "sv": "Jag vet inte om det här är timmar och minuter eller ett decimaltal.",
+}
+
+
+def _written_out(day: date, quote: str, written: set[float]) -> bool:
+    """Whether the quote gives the day and the month. A year alone is not the first of January."""
+    if day.strftime("%Y%m%d") in quote or day.strftime("%y%m%d") in quote:
+        return True
+    month = re.search(rf"\b{_MONTHS[day.month - 1]}", quote, re.IGNORECASE)
+    if month:
+        return day.day in written
+    numbers = [float(n) for n in re.findall(r"\d+", quote)]
+    if day.day == day.month:
+        return numbers.count(day.day) >= 2
+    return {day.day, day.month} <= set(numbers)
+
+
 def _checked(
-    found: FoundFact, passages: list[Passage], file: StoredFile, currency: str | None
+    found: FoundFact,
+    passages: list[Passage],
+    file: StoredFile,
+    currency: str | None,
+    language: str = "en",
 ) -> Found | str:
     """The fact, or what is wrong with it."""
     quote = _plain(found.quote).strip("\"'. ")
@@ -114,22 +142,37 @@ def _checked(
         return f'The quote "{found.quote[:80]}" is not in the file word for word'
     written = numbers_in(found.quote)
     certain, value = found.certain and not where.scanned, None
+    doubt = _doubt(found.doubt, written)
     if found.kind == "number":
-        if found.number is None or abs(found.number) not in {abs(n) for n in written}:
+        # The first part of the unit decides, so 5:30 minutes per km is a time too.
+        first = re.split(r"\s*/\s*|\s+per\s+", (found.unit or "").strip())[0]
+        one = amount(1, first)
+        clock = None
+        if found.number is not None and one.dimensions == {"hours": 1}:
+            clock = clock_time(found.number, one.value < 1, found.quote)
+        if clock:
+            value, sure = clock
+            value = round(math.copysign(value, found.number), 4)
+            if not sure:
+                certain, doubt = False, doubt or _TWO_WAYS[language]
+        elif found.number is None or abs(found.number) not in {abs(n) for n in written}:
             return f'"{found.label}": the number must be written in the quote'
-        value = found.number
+        else:
+            value = found.number
     elif found.kind == "date":
         try:
             day = date.fromisoformat(found.date or "")
         except ValueError:
             return f'"{found.label}": date must be a real date as YYYY-MM-DD'
+        if not _written_out(day, found.quote, written):
+            return f'"{found.label}": the quote gives no day and month. Use kind "text" instead'
         # A year that is not written out was guessed.
         certain, value = certain and day.year in written, day.isoformat()
     else:
         value = (found.text or "").strip()
         if not value:
             return f'"{found.label}": text is missing'
-        if made_up := unsupported(value, written):
+        if made_up := unsupported(value, written) + unsupported_words(value, written):
             return f'"{found.label}": the number {made_up[0]} is not in the quote'
     return Found(
         label=found.label,
@@ -143,7 +186,7 @@ def _checked(
             place=where.place,
             where=where.where,
             quote=" ".join(found.quote.split()),
-            doubt=_doubt(found.doubt, written),
+            doubt=doubt,
             scanned=where.scanned,
             certain=certain,
             file_changed_at=file.changed_at,
@@ -318,7 +361,9 @@ def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[F
                 status, conflict = "unsure", target.number
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
-            f.value is not None and agree(f, item) and _similar(f.label, item.label)
+            f.value is not None
+            and agree(f, item)
+            and (_similar(f.label, item.label) or _same_online(f, item))
             for f in all_facts.values()
         ):
             continue
@@ -335,6 +380,19 @@ def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[F
             conflicts_with=conflict,
         )
     return list(changed.values())
+
+
+def _same_online(fact: Fact, found: Found) -> bool:
+    """Two websites use different words for the same thing. The same value and one word in common are
+    enough, but only between two pages: one page can give the same price for two things."""
+    one, other = fact.evidence and fact.evidence.online, found.evidence.online
+    if not one or not other or one.url == other.url or found.input == "text":
+        return False
+
+    def stems(label: str) -> set[str]:
+        return {w[:5] for w in re.findall(r"[^\W\d_]{4,}", label.lower())}
+
+    return bool(stems(fact.label) & stems(found.label))
 
 
 def _similar(a: str, b: str) -> bool:
@@ -437,10 +495,11 @@ class Search:
         currency = currency or ("SEK" if page else self._understanding.currency)
 
         def checked(f: FoundFact) -> Found | str:
-            result = _checked(f, passages, file, currency)
+            result = _checked(f, passages, file, currency, self._language)
             if page and isinstance(result, Found):
                 # The label goes into later prompts, so it must not say more than the page does.
-                if made_up := unsupported(f.label, numbers_in(f.quote)):
+                said = numbers_in(f.quote)
+                if made_up := unsupported(f.label, said) + unsupported_words(f.label, said):
                     return f'"{f.label}": the number {made_up[0]} is not in the quote'
                 if isinstance(result.value, str) and len(result.value) > 200:
                     return f'"{f.label}": text must be one short sentence'

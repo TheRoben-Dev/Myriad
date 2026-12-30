@@ -6,12 +6,16 @@ import pytest
 from test_live import ECB, PAGE
 from test_pipeline import PARSED, case  # noqa: F401
 
+from myriad.db.files import Passage, StoredFile
 from myriad.live.connectors.brave import Brave
 from myriad.live.connectors.ecb import ECB as Bank
 from myriad.live.connectors.page import WebPage
 from myriad.live.connectors.searxng import SearXNG
+from myriad.planning.currencies import compares_without_rate
+from myriad.planning.evidence import _checked
+from myriad.planning.numbers import unsupported_words
 from myriad.planning.privacy import private_details
-from myriad.planning.schemas import Fact
+from myriad.planning.schemas import Fact, FoundFact, Understanding
 
 SEARX = "https://searx.example"
 FEE_PAGE = "https://www.race.example/fee"
@@ -325,3 +329,156 @@ def test_a_private_query_never_leaves(online):
     }
     assert online.run("plan", look_up="again")["lookups"] == []
     assert online.web.sent == []
+
+
+# Times, dates and numbers in words
+
+
+@pytest.mark.parametrize(
+    ("quote", "number", "unit", "value", "sure"),
+    [
+        ("Maxtid: 6.30", 6.3, "hours", 6.5, True),
+        ("Maxtid: 6.30", 6.5, "hours", 6.5, True),
+        ("Time limit 6:30 for everyone", 6, "hours", 6.5, True),
+        ("Maxtid 6.30 timmar", 6.3, "timmar", 6.5, True),
+        ("Time limit 6.30 hours", 6.3, "hours", 6.3, False),
+        ("The record is 2:01:09", 2, "hours", 2.0192, True),
+        ("Run 5:30 per km", 5.3, "minutes per km", 5.5, True),
+        ("It takes 6.5 hours", 6.5, "hours", 6.5, True),
+        ("It takes 7.75 hours", 7.75, "hours", 7.75, True),
+        ("The fee is 6.30", 6.3, "EUR", 6.3, True),
+        ("It opens 6:30 and takes 6 hours", 6, "hours", 6, True),
+    ],
+)
+def test_times_with_minutes(quote, number, unit, value, sure):
+    found = check(quote, kind="number", number=number, unit=unit)
+    assert (found.value, found.evidence.certain) == (pytest.approx(value), sure)
+    assert bool(found.evidence.doubt) == (not sure)
+
+
+def check(quote, **values):
+    found = FoundFact(
+        **(FEE | {"quote": quote, "label": "x", "number": None, "unit": None} | values)
+    )
+    file = StoredFile(id="", name="a", size=0, changed_at="", added_at="", status="ready")
+    return _checked(found, [Passage(place="section", where="", text=quote, scanned=False)], file, "SEK")  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("quote", "day", "fine"),
+    [
+        ("It was succeeded by the next one in 2023", "2023-01-01", False),
+        ("It opens in March 2027", "2027-03-01", False),
+        ("Sista dag 1 mars 2027", "2027-03-01", True),
+        ("Apply by March 1st, 2027", "2027-03-01", True),
+        ("Apply by 2027-01-01", "2027-01-01", True),
+        ("Apply by 14/2 2027", "2027-02-14", True),
+    ],
+)
+def test_a_date_needs_a_day_and_a_month(quote, day, fine):
+    assert isinstance(check(quote, kind="date", date=day), str) != fine
+
+
+def test_numbers_in_words_must_be_in_the_quote():
+    quote = "You need a minimum of four months of running four days a week"
+    assert isinstance(check(quote, kind="text", text="approximately five months before"), str)
+    assert not isinstance(check(quote, kind="text", text="at least four months"), str)
+    assert unsupported_words("twenty-five of two thousand", {25, 2000}) == []
+    assert unsupported_words("one half, fem", {2}) == ["fem"]
+
+
+# Two currencies
+
+
+def in_dollars(online, **settings):
+    use(online, search=None, **settings)
+    price = {"label": "price", "value": 500, "unit": "USD", "quote": "500 dollars", "role": "other"}
+    with online.store.db.connect() as conn:
+        conn.execute("UPDATE projects SET goal = 'Save 100 000 kr and buy it for 500 dollars'")
+    online.script.answers["parse_goal"] = PARSED | {
+        "numbers": [PARSED["numbers"][0], price],
+        "deadline": {"kind": "none", "date": None, "amount": None, "unit": None},
+    }
+    online.run("understand")
+
+
+def test_plan_with_what_is_known_still_offers_the_rate_once(online):
+    in_dollars(online)
+    seen = online.run("plan", look_up="no")
+    assert (seen["stage"], [x["kind"] for x in seen["lookups"]]) == ("lookups", ["rate"])
+    assert online.web.sent == []
+    choose(online, {"number": 1, "approve": False})
+    seen = online.run("plan")
+    assert seen["stage"] == "planned" and len(seen["lookups"]) == 1 and online.web.sent == []
+    # Without a rate nothing can be said about the money.
+    verdict = seen["latest"]["plan"]["verdict"]
+    assert (verdict["code"], verdict["missing"][0]) == (
+        "undetermined", "exchange rate from USD to SEK",
+    )  # fmt: skip
+    assert "<no_exchange_rate>\n- USD and SEK" in asked(online, "generate_plan")[0][1]["content"]
+
+
+def test_a_rate_settles_it(online):
+    in_dollars(online, network="automatic")
+    seen = online.run("plan", look_up="no")
+    assert seen["stage"] == "planned" and seen["facts"][2]["value"] == 8.8
+    assert seen["latest"]["plan"]["verdict"]["code"] != "undetermined"
+    assert "no_exchange_rate" not in asked(online, "generate_plan")[0][1]["content"]
+
+
+def test_plan_with_what_is_known_offers_a_link_in_the_goal(online):
+    with online.store.db.connect() as conn:
+        conn.execute("UPDATE projects SET goal = goal || ' (see https://www.race.example/fee).'")
+    online.run("understand")
+    seen = online.run("plan", look_up="no")
+    assert (seen["stage"], [x["kind"] for x in seen["lookups"]]) == ("lookups", ["page"])
+    choose(online, {"number": 1, "approve": True})
+    assert online.run("plan")["facts"][1]["value"] == 1295
+    assert online.script.count("choose_searches") == 0
+
+
+def test_texts_that_compare_two_currencies():
+    goal = Understanding.model_construct(currency="SEK")
+    own = Fact(number=1, source="goal", status="known", label="budget", value=36000.0, unit="SEK",
+               input="number")  # fmt: skip
+    trip = own.model_copy(update={"number": 2, "label": "trip", "value": 2900.0, "unit": "EUR"})
+    rate = own.model_copy(
+        update={"number": 3, "label": "rate", "value": 11.0, "unit": "SEK per EUR"}
+    )
+    wrong = "Good news. The 36 000 kr covers the 2 900 euro."
+    assert compares_without_rate(wrong, goal, [own, trip])
+    assert compares_without_rate("Pengarna räcker till 2 900 euro.", goal, [own, trip])
+    assert not compares_without_rate(wrong, goal, [own, trip, rate])
+    assert not compares_without_rate(
+        "The trip costs 2 900 euro. Save 36 000 kr.", goal, [own, trip]
+    )
+
+
+# Several pages
+
+
+def test_one_good_page_is_enough_and_the_same_fact_is_kept_once(online):
+    use(online, network="automatic")
+    other = "https://club.example/fee"
+    online.web.pages[other] = PAGE
+    online.web.pages[SEARX] = json.dumps({"results": [
+        {"url": FEE_PAGE, "title": "Fees", "content": "a"}, {"url": other, "title": "Fees", "content": "b"},
+    ]})  # fmt: skip
+    online.script.answers |= {
+        "pick_pages": {"pages": [1, 2]},
+        "find_facts": [
+            {"facts": [FEE | {"certain": False}]},
+            {"facts": [FEE | {"label": "what the club's entry costs"}]},
+        ],
+    }
+    online.run("understand")
+    seen = online.run("plan")
+    # The first was uncertain, so the second was read too, but it says the same.
+    assert len(online.web.sent) == 3 and len(seen["facts"]) == 2
+
+    online.script.answers |= {"find_facts": {"facts": [FEE]}, "pick_pages": {"pages": [1, 2]}}
+    online.web.sent.clear()
+    online.run("understand")
+    online.run("plan")
+    assert [url for url, *_ in online.web.sent if "searx" not in url] == []  # kept from before
+    assert online.script.count("find_facts") == 3

@@ -55,6 +55,14 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.seen.append((self.headers["Host"], self.path, dict(self.headers)))
         host = self.headers["Host"]
+        if self.path in ("/twice", "/mixed"):
+            second = "chunked" if self.path == "/twice" else "gzip"
+            self.wfile.write(
+                b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\n"
+                b"Transfer-Encoding: chunked\r\nContent-Type: text/html\r\n"
+                + f"transfer-encoding: {second}\r\n\r\n5\r\nhello\r\n0\r\n\r\n".encode()
+            )
+            return
         where = {"/home": "http://router.example/", "/number": "http://127.0.0.1/",
                  "/other": "http://b.example/ok", "/loop": "/loop"}  # fmt: skip
         if self.path in where:
@@ -120,6 +128,17 @@ def test_private_addresses_are_never_reached(net, url):
         net.get(url)
     assert error.value.code == "address_blocked"
     assert all(is_public(a) for a in net.connected)
+
+
+def test_a_repeated_header_is_accepted_and_the_guard_stays(net):
+    assert net.get("http://a.example/twice").body == b"hello"
+    assert net.connected == ["93.184.215.14"]
+    with pytest.raises(ModelError) as error:
+        net.get("http://a.example/mixed")
+    assert error.value.code == "site_unreachable"
+    with pytest.raises(ModelError) as error:
+        net.get("http://router.example/twice")
+    assert error.value.code == "address_blocked"
 
 
 def test_a_local_search_service_only_when_it_is_allowed(net):

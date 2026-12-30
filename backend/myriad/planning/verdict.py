@@ -6,7 +6,8 @@ Rules are tried in order and the first that applies wins:
    The model's judgement alone can never lead here.
 2. unrealistic: even the lowest estimate of time or cost does not fit, or the model judges the goal
    very unlikely. Always shown as an estimate.
-3. undetermined: the model cannot tell, or too many important questions are unanswered.
+3. undetermined: the model cannot tell, or too many important questions are unanswered,
+   or the user has amounts in two currencies and there is no exchange rate.
 4. with_changes: a softer limit is broken, a middle estimate does not fit, or the model says that
    something must change.
 5. feasible.
@@ -80,7 +81,9 @@ def decide(
     cost: Range,
     assessment: Assessment,
     today: date,
+    no_rate: list[str] | None = None,
 ) -> Verdict:
+    """`no_rate` names the exchange rates that are missing between the user's own amounts."""
     if found := blocker(understanding, checks, today):
         return found
 
@@ -125,6 +128,11 @@ def decide(
     if assessment.outlook == "cannot_tell" or len(unknown) >= UNKNOWN_LIMIT:
         missing = list(dict.fromkeys(unknown + assessment.missing))
         return verdict("undetermined", opinions, suggested, missing=missing)
+
+    if no_rate and not soft:
+        # Whether the money is enough is not known, whatever the model says.
+        wanted = None if suggested and suggested.code == "nothing" else suggested
+        return verdict("undetermined", opinions, wanted, missing=no_rate + assessment.missing)
 
     reasons, change = misses("typical")
     if soft or reasons:

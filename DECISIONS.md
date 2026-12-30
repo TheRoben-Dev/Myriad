@@ -125,7 +125,8 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     through a registered source.
 46. **Ask each time is the default.** One yes to a search also covers opening up to two of its
     results, because asking again for each page would stop the plan several times. The question says
-    so, and the addresses are listed afterwards. A new round only starts when the user asks for it.
+    so, and the addresses are listed afterwards. The second page is only read when the first gave
+    nothing certain, which also saves time. A new round only starts when the user asks for it.
 47. **Searches are checked twice for private details.** Code stops emails, numbers, file names and
     text from files, and the model reviews the words for people. A search that is not cleared is
     dropped, not rewritten. Both can miss something, so the exact words are shown before they are sent.
@@ -146,3 +147,11 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     hidden text is removed. Like files, they are data and never instructions.
 53. **A source that fails does not stop the plan.** It is tried once more, then an earlier answer up to
     30 days old is used and marked, or the plan says what could not be looked up.
+54. **Two currencies are never compared without a rate.** The rate, and links in the goal, are offered
+    once even when the user wants to plan with what there is. Without a rate between the user's own
+    amounts, the verdict is that it can't be determined.
+55. **A fact may not say more than its quote.** Code also checks numbers in words, and a year alone is
+    not a date. A time such as 6.30 is read as six and a half hours. If it can also be a decimal, the
+    user is asked. Code cannot check that the label fits the quote, so the quote is always shown.
+56. **The build checks its own sources.** They are found by themselves, so a packaging mistake would
+    otherwise only show as a missing choice in Settings.

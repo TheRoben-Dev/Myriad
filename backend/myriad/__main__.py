@@ -27,6 +27,7 @@ from .hardware import detect
 from .inference.llama import LlamaBackend
 from .inference.runtime import Runtime
 from .lifecycle import AlreadyRunning, RunRecord
+from .live.base import connectors
 from .live.gateway import Live
 from .models.catalog import load_catalog
 from .models.library import Library
@@ -45,6 +46,10 @@ def announce(message: dict) -> None:
 def main() -> int:
     if sys.argv[1:2] == ["read-file"]:
         return reading.main(sys.argv[2:])
+    if sys.argv[1:2] == ["sources"]:
+        # The build compares this with the code, because a packaged app can lack a part of it.
+        print(" ".join(sorted(connectors())), flush=True)
+        return 0
     parser = argparse.ArgumentParser(prog="myriad-backend")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--engine-dir", type=Path, required=True)
