@@ -262,9 +262,32 @@ def test_a_choice_from_before_choices_is_read_again(case):
 def test_a_question_in_other_words_is_not_asked_again(case):
     choose(case)
     again = QUESTION | {"question": "How much could somebody give you today?", "known_from": "F2"}
-    case.script.answers["find_gaps"] = [{"questions": [again]}]
+    other = QUESTION | {"question": "How often would you use it?", "unit": "times per month"}
+    # The model gets another try, so that the interview does not end too early.
+    case.script.answers["find_gaps"] = [{"questions": [again]}, {"questions": [other]}]
     before = case.read()["facts"]
-    assert case.run("questions")["facts"] == before
+    after = case.run("questions")["facts"]
+    assert after[:-1] == before and after[-1]["label"] == other["question"]
+
+
+def test_amounts_alone_do_not_end_the_interview_about_a_choice(case):
+    choose(case)
+    facts = [f for f in case.plans.facts(case.id) if f.input == "number"]
+    case.plans.save_facts(case.id, facts)
+    use = QUESTION | {
+        "question": "How often would you use it?", "input": "choice", "options": ["Daily", "Never"], "unit": None,
+    }  # fmt: skip
+    case.script.answers["find_gaps"] = [{"questions": []}, {"questions": [use]}]
+    assert case.run("questions")["facts"][-1]["label"] == use["question"]
+
+
+def test_the_first_question_is_what_matters(case):
+    case.script.answers |= {"parse_goal": CHOICE | {"matters": []}, "find_gaps": {"questions": []}}
+    case.run("understand")
+    facts = case.run("questions")["facts"]
+    assert [f["label"] for f in facts if f["status"] == "asked"] == [
+        "What matters most to you in this choice?"
+    ]
 
 
 def test_two_options_in_one_can_be_read_again(case):
@@ -480,7 +503,8 @@ def test_a_word_does_not_cost_the_plan(case):
 
 
 def test_repeated_questions_end_the_interview(case):
-    case.script.answers["find_gaps"] = [{"questions": [QUESTION]}] * 2
+    # Asked once, and then again in all three tries of the next round.
+    case.script.answers["find_gaps"] = [{"questions": [QUESTION]}] * 4
     case.run("understand")
     case.run("questions")
     case.answer((2, 20000))

@@ -364,13 +364,16 @@ class Pipeline:
         def asked_before(question: Question) -> bool:
             return any(same_question(question.question, f.label) for f in facts)
 
+        def repeated(question: Question) -> bool:
+            return question.known_from in answered or asked_before(question)
+
         first = []
         if understanding.options and not understanding.matters and not asked:
             question, name, why = prompts.WHAT_MATTERS[self.language]
             limit -= 1
             first = [
                 Question(
-                    question=question, name=name, why=why, impact="high", input="text", options=[], unit=None,
+                    question=question, known_from=None, name=name, why=why, impact="high", input="text", options=[], unit=None,
                     role="other",
                 )
             ]  # fmt: skip
@@ -388,12 +391,28 @@ class Pipeline:
                 return f'"{q.question}" needs a unit, such as {currency} or hours per week'
             return None
 
+        def about_money(input_type: str, unit: str | None) -> bool:
+            return input_type == "number" and currency.lower() in (unit or "").lower()
+
+        # Prices alone do not say what someone should do, and the model often stops at them.
+        only_amounts = bool(understanding.options and asked) and all(
+            about_money(f.input, f.unit) or f.label == prompts.WHAT_MATTERS[self.language][0]
+            for f in asked
+        )
+
         def check(answer: Questions) -> list[str]:
             return [text for q in answer.questions if (text := problem(q))]
 
+        def ends_too_early(answer: Questions) -> list[str]:
+            """Worth another try, but if the model has nothing more to ask, that is fine."""
+            new = [q for q in answer.questions if not repeated(q)]
+            if only_amounts and all(about_money(q.input, q.unit) for q in new):
+                return [prompts.ONLY_AMOUNTS]
+            return [prompts.ONLY_REPEATED] if answer.questions and not new else []
+
         def drop_wrong(answer: Questions) -> None:
             """One bad question must not cost the user the good ones."""
-            answer.questions = [q for q in answer.questions if not problem(q)]
+            answer.questions = [q for q in answer.questions if not problem(q) and not repeated(q)]
 
         user = (
             prompts.situation(understanding, facts, self.today)
@@ -416,16 +435,13 @@ class Pipeline:
             understanding.stakes,
             facts,
             check=check,
+            wording=ends_too_early,
             without=drop_wrong,
         )
         rank = {"high": 0, "medium": 1, "low": 2}
         # A question with little influence on the plan is not worth the user's time.
         useful = sorted(
-            (
-                q
-                for q in answer.questions
-                if q.impact != "low" and not asked_before(q) and q.known_from not in answered
-            ),
+            (q for q in answer.questions if q.impact != "low" and not repeated(q)),
             key=lambda q: rank[q.impact],
         )
         start = max((f.number for f in facts), default=0) + 1

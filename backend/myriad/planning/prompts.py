@@ -188,6 +188,17 @@ NEXT_QUESTIONS = """Choose the next questions to ask the user before a plan is m
 - role: "spending_limit" only if the question asks for the most money the user can spend on the
   whole goal, otherwise "other". Savings and income are "other"."""
 
+ONLY_REPEATED = (
+    "All of these have been asked before. Ask about another part of the user's situation, or return an "
+    "empty list if nothing else would change the plan"
+)
+
+ONLY_AMOUNTS = (
+    "Only amounts of money are known so far, and they do not decide this alone. Ask one or two "
+    "questions that are not about money, whatever fits this choice: how much the user would use or "
+    "enjoy the thing, its age and condition, or who else is affected"
+)
+
 SEARCH_WORDS = """The file is too long to read as a whole. Give up to 15 single words that are likely
 to stand near the information we need. Write them in the language of the file."""
 
