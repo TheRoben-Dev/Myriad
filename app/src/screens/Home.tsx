@@ -2,11 +2,20 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Project } from "../api";
 import { Core } from "../components/Core";
+import { Sphere, type Tone } from "../components/Sphere";
+
+const tone = ({ verdict }: Project): Tone => {
+  if (!verdict) return "open";
+  if (verdict === "feasible" || verdict === "with_changes") return "good";
+  return verdict === "undetermined" ? "unclear" : "bad";
+};
 
 export function Home({ onOpen }: { onOpen: (id: string) => void }) {
   const { t, i18n } = useTranslation();
   const [goal, setGoal] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
+  // The goal that is pointed at is the lit one. At first it is the latest.
+  const [lit, setLit] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [problem, setProblem] = useState<"saveFailed" | "deleteFailed" | null>(null);
   const [saving, setSaving] = useState(false);
@@ -79,16 +88,22 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
       {projects?.length === 0 && <p className="quiet">{t("home.empty")}</p>}
       <ul className="goals">
         {projects?.map((project) => (
-          <li key={project.id}>
+          <li
+            key={project.id}
+            className={project.id === (lit ?? projects[0].id) ? "lit" : undefined}
+            onPointerEnter={() => setLit(project.id)}
+            onFocus={() => setLit(project.id)}
+          >
             <button className="goal" onClick={() => onOpen(project.id)}>
-              {project.goal}
+              <span className="title">{project.goal}</span>
               <span className="quiet">
                 {project.verdict
                   ? t(`verdict.short.${project.verdict}`)
                   : t(`home.stage.${project.stage}`)}
+                {" · "}
+                {date.format(new Date(project.updated_at))}
               </span>
             </button>
-            <span className="quiet">{date.format(new Date(project.updated_at))}</span>
             {confirming === project.id ? (
               <span className="confirm">
                 <button autoFocus onClick={() => setConfirming(null)}>
@@ -100,12 +115,16 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
               </span>
             ) : (
               <button
+                className="plain"
                 aria-label={t("home.deleteThis", { goal: project.goal })}
                 onClick={() => setConfirming(project.id)}
               >
                 {t("home.delete")}
               </button>
             )}
+            <button className="world" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(project.id)}>
+              <Sphere tone={tone(project)} open={project.id === (lit ?? projects[0].id)} />
+            </button>
           </li>
         ))}
       </ul>

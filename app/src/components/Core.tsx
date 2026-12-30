@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Astrolabe } from "./Sky";
 
 /**
  * Core, the mascot: a cube of cells with one missing cell as its eye. Its layers turn while Myriad
@@ -186,11 +187,13 @@ export function Core({ mode }: { mode: CoreMode }) {
 
   // The wide drawing makes room for the projected plans.
   return (
-    <svg
-      ref={svg}
-      className="core"
-      viewBox={mode === "planning" ? "0 0 360 210" : "0 25 200 160"}
-      aria-hidden="true"
-    />
+    <div className={`core ${mode}`}>
+      {(mode === "asking" || mode === "still") && <Astrolabe />}
+      <svg
+        ref={svg}
+        viewBox={mode === "planning" ? "0 0 360 210" : "0 25 200 160"}
+        aria-hidden="true"
+      />
+    </div>
   );
 }

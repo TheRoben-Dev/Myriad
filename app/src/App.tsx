@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, isStartError, type Health, type Settings, type StartError } from "./api";
 import { applySettings } from "./i18n";
+import { Sky } from "./components/Sky";
 import { Computer } from "./screens/Computer";
 import { Home } from "./screens/Home";
 import { ModelsScreen } from "./screens/Models";
@@ -10,6 +11,14 @@ import { SettingsScreen } from "./screens/Settings";
 
 const SCREENS = ["home", "models", "computer", "settings"] as const;
 type Screen = (typeof SCREENS)[number];
+
+// Drawn in a 20 by 20 square.
+const ICONS: Record<Screen, string> = {
+  home: "M10 2 12 8 18 10 12 12 10 18 8 12 2 10 8 8Z",
+  models: "M10 2.500 16.500 6.250V13.750L10 17.500 3.500 13.750V6.250ZM3.500 6.250 10 10 16.500 6.250M10 10V17.500",
+  computer: "M3 4.500H17V13H3ZM7 16.500H13M10 13V16.500",
+  settings: "M3 6H9M13 6H17M3 14H7M11 14H17M11 4V8M9 12V16",
+};
 
 type State =
   | { step: "starting" }
@@ -79,6 +88,7 @@ export function App() {
 
   return (
     <div className="shell">
+      <Sky />
       <nav aria-label={t("nav.label")}>
         <span className="wordmark">myriad</span>
         {SCREENS.map((name) => (
@@ -87,6 +97,9 @@ export function App() {
             aria-current={screen === name ? "page" : undefined}
             onClick={() => show(name)}
           >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d={ICONS[name]} />
+            </svg>
             {t(`nav.${name}`)}
           </button>
         ))}
