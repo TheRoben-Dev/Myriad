@@ -27,6 +27,7 @@ from .hardware import detect
 from .inference.llama import LlamaBackend
 from .inference.runtime import Runtime
 from .lifecycle import AlreadyRunning, RunRecord
+from .live.gateway import Live
 from .models.catalog import load_catalog
 from .models.library import Library
 from .planning.planner import Planner
@@ -94,7 +95,8 @@ def main() -> int:
             on_start=record.add_child,
             on_stop=record.remove_child,
         )
-        planner = Planner(PlanStore(db), runtime, shelf, currency=local_currency)
+        live = Live(db, store.settings)
+        planner = Planner(PlanStore(db), runtime, shelf, live, currency=local_currency)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]

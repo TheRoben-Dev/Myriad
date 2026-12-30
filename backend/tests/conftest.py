@@ -10,6 +10,8 @@ import pytest
 
 from myriad.db import Database
 from myriad.db.store import Store
+from myriad.live.net import Response
+from myriad.models import ModelError
 
 
 def write_gguf(path: Path, *, name="Tiny", layers=10, context=65536, extra=(), pad=0) -> Path:
@@ -59,6 +61,40 @@ class FakeEngine:
     def starts(self) -> list[dict]:
         log = self.folder / "starts.jsonl"
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+class FakeKeys:
+    def __init__(self):
+        self.saved = {}
+
+    def get(self, name):
+        return self.saved.get(name)
+
+    def set(self, name, key):
+        self.saved[name] = key
+
+    def remove(self, name):
+        self.saved.pop(name, None)
+
+
+class FakeWeb:
+    """Stands in for the internet. `pages` maps the start of an address to what it answers: a body, a
+    (status, body) or the code of a problem. Everything that is sent is kept in `sent`."""
+
+    def __init__(self):
+        self.pages = {}
+        self.sent = []
+
+    def get(self, url, headers=None, *, allowed=None):
+        self.sent.append((url, headers or {}, allowed))
+        found = next((p for start, p in self.pages.items() if url.startswith(start)), None)
+        if found is None:
+            raise ModelError("site_unreachable")
+        if isinstance(found, str) and " " not in found:
+            raise ModelError(found)
+        status, body = found if isinstance(found, tuple) else (200, found)
+        kind = "text/html" if "<html" in body else "application/json"
+        return Response(url, status, kind, body.encode())
 
 
 @pytest.fixture

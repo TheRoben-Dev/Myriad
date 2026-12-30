@@ -5,7 +5,7 @@ import { useFactValue } from "../format";
 import { change } from "../motion";
 import { AnswerField, useDrafts, type Draft } from "./Answers";
 import { Core } from "./Core";
-import { SourceOf } from "./Files";
+import { isOld, SourceOf } from "./Files";
 
 export type Said = { answers: GivenAnswer[]; decisions: Decision[] };
 
@@ -180,14 +180,15 @@ function Found(props: {
   const { fact, other, current } = props;
   const { evidence } = fact;
   const file = evidence?.file;
+  const online = evidence?.online;
   return (
     <>
-      <p className="quiet">{other ? t("interview.differs") : t("interview.found", { file })}</p>
+      <p className="quiet">{other ? t("interview.differs") : t(online ? "interview.foundOnline" : "interview.found", { file })}</p>
       <p className="found-label">{fact.label}</p>
       {other ? (
         <dl className="both">
           <div>
-            <dt>{t("interview.inFile", { file })}</dt>
+            <dt>{t(online ? "interview.onSite" : "interview.inFile", { file })}</dt>
             <dd className="found-value">{show(fact)}</dd>
           </div>
           <div>
@@ -198,13 +199,13 @@ function Found(props: {
       ) : (
         <p className="found-value">{show(fact)}</p>
       )}
-      {current && evidence?.quote && <p>{t("interview.says", { quote: evidence.quote })}</p>}
+      {current && evidence?.quote && <p>{t(online ? "interview.siteSays" : "interview.says", { quote: evidence.quote })}</p>}
       {current && evidence?.sql && <p>{evidence.how ?? t("interview.calculated")}</p>}
       {current && !other && (
         <p className="quiet">
           {evidence?.doubt
             ? t("interview.because", { doubt: evidence.doubt })
-            : t("interview.unsure")}
+            : t(online ? (isOld(evidence) ? "interview.old" : "interview.unsureOnline") : "interview.unsure")}
         </p>
       )}
       {current && other?.source === "goal" && (

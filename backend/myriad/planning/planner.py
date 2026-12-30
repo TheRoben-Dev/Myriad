@@ -5,16 +5,20 @@ import threading
 import traceback
 from collections.abc import Callable
 from datetime import date
+from typing import Literal
 
+from ..config.live import LINKS_MAX
 from ..db.plans import PlanStore
 from ..files.shelf import Shelf
 from ..files.tables import query
 from ..inference.base import Cancelled
 from ..inference.runtime import Runtime
+from ..live.gateway import Live
 from ..models import ModelError
 from .evidence import Source
+from .online import LookingUp, links_in, rates_needed
 from .pipeline import Pipeline
-from .schemas import Check, Fact, Understanding, Verdict
+from .schemas import Check, Fact, Lookup, Understanding, Verdict
 
 log = logging.getLogger("myriad.planning")
 
@@ -33,6 +37,7 @@ class Planner:
         plans: PlanStore,
         runtime: Runtime,
         shelf: Shelf,
+        live: Live,
         *,
         currency: Callable[[], str | None] = lambda: None,
         today: Callable[[], date] = date.today,
@@ -40,6 +45,7 @@ class Planner:
         self.plans = plans
         self.runtime = runtime
         self.shelf = shelf
+        self.live = live
         self._steps: list[str] = []
         self._currency = currency
         self._today = today
@@ -70,11 +76,21 @@ class Planner:
     def running_project(self) -> str | None:
         return self.project_id if self.state in ("running", "stopping") else None
 
-    def start(self, project_id: str, kind: str, language: str, *, go_on: bool = False) -> None:
+    def start(
+        self,
+        project_id: str,
+        kind: str,
+        language: str,
+        *,
+        go_on: bool = False,
+        look_up: Literal["yes", "again", "no"] = "yes",
+    ) -> None:
+        """`look_up` is about live data for a plan: `again` chooses new things to look up, and `no`
+        only does what the user has approved already."""
         work = {
             "understand": self._understand,
             "questions": self._questions,
-            "plan": lambda p, i: self._plan(p, i, go_on),
+            "plan": lambda p, i: self._plan(p, i, go_on, look_up),
         }[kind]
         with self._lock:
             if self.running_project:
@@ -83,6 +99,8 @@ class Planner:
             understanding = self.plans.understanding(project_id)
             if kind == "plan" and understanding and understanding.options:
                 self._steps = ["weigh_options", "generate_plan", "critique_plan", "explain"]
+            if kind == "plan" and not go_on:
+                self._steps = self._online_steps(project_id, look_up) + self._steps
             if kind != "understand" and self._new_files(project_id):
                 self._steps.insert(0, "read_files")
             self.project_id, self.kind, self.step = project_id, kind, self._steps[0]
@@ -94,7 +112,14 @@ class Planner:
 
         def run() -> None:
             try:
-                pipeline = Pipeline(self.runtime, language, self._today(), self._cancel, progress)
+                pipeline = Pipeline(
+                    self.runtime,
+                    language,
+                    self._today(),
+                    self._cancel,
+                    progress,
+                    online=self._can_search(),
+                )
                 work(pipeline, project_id)
                 state, error = "idle", None
             except Cancelled:
@@ -165,7 +190,7 @@ class Planner:
         self.plans.save_facts(project_id, new)
         self.plans.set_stage(project_id, "interview" if self._waiting(project_id) else "ready")
 
-    def _plan(self, pipeline: Pipeline, project_id: str, go_on: bool) -> None:
+    def _plan(self, pipeline: Pipeline, project_id: str, go_on: bool, look_up: str) -> None:
         understanding, facts = self._known(pipeline, project_id)
         if self._new_files(project_id):
             self._read_files(pipeline, project_id, understanding, facts)
@@ -174,6 +199,16 @@ class Planner:
                 self.plans.set_stage(project_id, "interview")
                 return
             facts = self.plans.facts(project_id)
+        if not go_on:
+            if self._look_up(pipeline, project_id, understanding, facts, look_up):
+                return  # it is the user's turn
+            facts = self.plans.facts(project_id)
+        pipeline.not_found = [
+            text
+            for item in self.plans.lookups(project_id)
+            if item.status == "failed"
+            and (text := item.query or item.url or f"{item.base} {item.quote}")
+        ]
         # An open question that is skipped counts as not known.
         facts = [f.model_copy(update={"status": "unknown"}) if f.status == "asked" else f
                  for f in facts]  # fmt: skip
@@ -189,6 +224,98 @@ class Planner:
         plan = pipeline.plan(understanding, facts, checks)
         self.plans.save_facts(project_id, facts)
         self.plans.add_plan(project_id, self.runtime.model_id or "", plan)
+
+    # Online
+
+    def _can_search(self) -> bool:
+        return self.live.mode != "offline" and self.live.search_name() is not None
+
+    def _online_steps(self, project_id: str, look_up: str) -> list[str]:
+        if self.live.mode == "offline":
+            return []
+        new = self._chooses(project_id, look_up)
+        waiting = any(item.status == "approved" for item in self.plans.lookups(project_id))
+        steps = ["choose_searches"] if new and self._can_search() else []
+        # In automatic mode, or with something approved, it goes on to look things up at once.
+        return steps + (["look_up"] if waiting or (new and self.live.mode == "automatic") else [])
+
+    def _chooses(self, project_id: str, look_up: str) -> bool:
+        return look_up == "again" or (look_up == "yes" and not self.plans.looked_up(project_id))
+
+    def _look_up(
+        self,
+        pipeline: Pipeline,
+        project_id: str,
+        understanding: Understanding,
+        facts: list[Fact],
+        look_up: str,
+    ) -> bool:
+        """Chooses what to look up, asks the user first if that is what they want, and does it. True
+        if the plan has to wait for the user."""
+        if self.live.mode == "offline":
+            return False
+        if self._chooses(project_id, look_up):
+            new = self._choose(pipeline, project_id, understanding, facts)
+            self.plans.save_lookups(project_id, new)
+            self.plans.set_looked_up(project_id)
+        lookups = self.plans.lookups(project_id)
+        ask = self.live.mode == "ask" or look_up == "no"
+        if look_up != "no" and ask and any(item.status == "proposed" for item in lookups):
+            self.plans.set_stage(project_id, "lookups")
+            return True
+        fine = ("approved",) if ask else ("proposed", "approved")
+        approved = [item for item in lookups if item.status in fine]
+        if not approved:
+            return False
+        self.step = "look_up"
+
+        def save(lookup: Lookup, found: list[Fact]) -> list[Fact]:
+            self.plans.save_facts(project_id, found)
+            self.plans.save_lookups(project_id, [lookup])
+            return self.plans.facts(project_id)
+
+        looking = LookingUp(
+            self.live, pipeline, understanding, pipeline.language, self._cancel, save
+        )
+        facts = looking(approved, facts)
+        if any(f.status == "unsure" for f in facts):
+            self.plans.set_stage(project_id, "interview")
+            return True
+        return False
+
+    def _choose(
+        self,
+        pipeline: Pipeline,
+        project_id: str,
+        understanding: Understanding,
+        facts: list[Fact],
+    ) -> list[Lookup]:
+        """Code finds the rates and the links. The model chooses the searches."""
+        before = self.plans.lookups(project_id)
+        # A new round may try again what failed, and offer what the user said no to.
+        old = [item for item in before if item.status in ("done", "approved", "proposed")]
+        texts = [self.plans.goal(project_id) or ""]
+        texts += [f.value for f in facts if f.source == "answer" and isinstance(f.value, str)]
+        known = {item.url for item in old}
+        # A rate is only left out while it waits. One that has become old is fetched again.
+        known |= {(i.base, i.quote) for i in old if i.status != "done"}
+        found = [
+            {"kind": "rate", "base": base, "quote": quote}
+            for base, quote in rates_needed(understanding, facts, self._today())
+            if (base, quote) not in known
+        ]
+        found += [
+            {"kind": "page", "url": url} for url in links_in(texts)[:LINKS_MAX] if url not in known
+        ]
+        if self._can_search():
+            names = [f.name for f in self.shelf.store.files(project_id)]
+            earlier = [item.query for item in before if item.query]
+            found += [
+                {"kind": "search", "query": s.query, "reason": s.reason}
+                for s in pipeline.searches(understanding, facts, earlier, names)
+            ]
+        start = max((item.number for item in before), default=0) + 1
+        return [Lookup(number=n, status="proposed", **item) for n, item in enumerate(found, start)]
 
     # Files
 

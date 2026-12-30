@@ -303,7 +303,7 @@ article { user-select: text; }
 main h1[tabindex] { view-transition-name: title; }
 .words.moving { view-transition-name: title; width: fit-content; display: block; }
 .known { view-transition-name: known; }
-.files { view-transition-name: files; }
+.files:not(.online) { view-transition-name: files; }
 ::view-transition-group(*) { animation-duration: var(--calm); animation-timing-function: var(--ease); }
 ::view-transition-old(*) { animation: leave var(--quick) ease-in both; }
 ::view-transition-new(*) { animation: arrive var(--calm) var(--ease) both; }
@@ -351,3 +351,25 @@ textarea { field-sizing: content; min-height: 3lh; }
 .reread p { max-width: 70ch; }
 .met, .missed { display: block; }
 .missed { color: var(--danger); }
+
+/* Asking to look something up online, and what was looked up. */
+.approval ul { list-style: none; margin: 14px 0 0; padding: 0; }
+.approval .reply { margin: 0 0 12px; display: block; transition: opacity var(--quick), border-color var(--quick); }
+.approval .off { opacity: 0.62; border-color: var(--line); }
+.approval .reply p { margin: 2px 0 0; font-size: 14px; }
+.approval .reply > p { padding-left: 24px; }
+.approval .reply details { margin: 8px 0 0 24px; }
+.approval .reply input.wide { width: 100%; margin: 4px 0 8px; }
+.approval .buttons { margin-top: 18px; }
+.approval strong { overflow-wrap: anywhere; }
+.online { view-transition-name: online; }
+.link { margin-top: 4px; }
+.link .measured, .field .measured { flex-wrap: wrap; }
+.link input { flex: 1 1 150px; min-width: 0; margin-top: 4px; }
+.link button { margin-top: 4px; }
+.address { display: block; margin-top: 2px; color: var(--quiet); }
+.old { color: var(--danger); }
+a { color: var(--accent); text-underline-offset: 3px; }
+.field:has(.measured) { grid-template-columns: 140px minmax(0, 1fr); }
+.field .measured input { flex: 0 1 300px; min-width: 0; }
+.sources a { font-size: 13px; }

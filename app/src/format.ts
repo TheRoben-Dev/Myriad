@@ -70,6 +70,11 @@ export function useFactValue() {
     if (typeof value === "number") {
       // `SEK per month` is written `2 100 kr per month`, as people write it.
       const [, currency, period] = unit?.match(/^([A-Z]{3})(?=$|\s|\/)(.*)$/) ?? [];
+      // An exchange rate, such as `SEK per USD`, is nothing without its decimals.
+      if (currency && / per [A-Z]{3}$/.test(period)) {
+        const rate = new Intl.NumberFormat(i18n.language, { maximumSignificantDigits: 5 });
+        return `${rate.format(value)} ${unit}`;
+      }
       if (currency) return money(value, currency, i18n.language) + period;
       const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
       return [number.format(value), unit].filter(Boolean).join(" ");

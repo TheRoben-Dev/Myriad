@@ -5,6 +5,24 @@ export type Settings = {
   language: "system" | "en" | "sv";
   /** Minutes without use before the model leaves memory. 0 means never. */
   idle_minutes: number;
+  network: "offline" | "ask" | "automatic";
+  search: "searxng" | "brave" | null;
+  searxng_url: string | null;
+  /** The address is on this computer or the home network, and the user has allowed that. */
+  searxng_local: boolean;
+  /** Which services have a key. Only the backend changes this. */
+  keys_saved: string[];
+};
+
+/** A service that Myriad can get live data from. */
+export type LiveSource = {
+  name: string;
+  kind: "search" | "page" | "rate";
+  needs_key: boolean;
+  fresh_seconds: number;
+  may_store: boolean;
+  attribution: string;
+  terms_url: string | null;
 };
 
 export type Stage =
@@ -12,6 +30,7 @@ export type Stage =
   | "understood"
   | "interview"
   | "ready"
+  | "lookups"
   | "blocked"
   | "planned"
   | "declined"
@@ -49,7 +68,7 @@ export type Understanding = {
 
 export type Fact = {
   number: number;
-  source: "goal" | "answer" | "file";
+  source: "goal" | "answer" | "file" | "web";
   /** unsure: found in a file, and waits for the user. unused: another value was chosen. */
   status: "asked" | "known" | "unknown" | "unsure" | "unused";
   label: string;
@@ -67,7 +86,7 @@ export type Fact = {
 export type Evidence = {
   file_id: string;
   file: string;
-  place: "page" | "section" | "sheet" | "text" | "image" | "table";
+  place: "page" | "section" | "sheet" | "text" | "image" | "table" | "rate";
   where: string;
   quote: string | null;
   sql: string | null;
@@ -77,7 +96,33 @@ export type Evidence = {
   scanned: boolean;
   file_changed_at: string;
   found_at: string;
+  /** For facts from the web. `file` is then the name of the website. */
+  online?: {
+    url: string;
+    title: string;
+    observed: string | null;
+    fetched_at: string;
+    old_after: string;
+  } | null;
 };
+
+/** Something to look up online, and what was sent for it. */
+export type Lookup = {
+  number: number;
+  kind: "search" | "page" | "rate";
+  status: "proposed" | "approved" | "skipped" | "done" | "failed";
+  query: string | null;
+  url: string | null;
+  base: string | null;
+  quote: string | null;
+  reason: string | null;
+  sent: { url: string; at: string; cached: boolean; error: string | null }[];
+  found: number;
+  error: string | null;
+  /** Exactly what would be sent. Only as long as it has not been. */
+  request: { url: string; host: string } | null;
+};
+export type LookupChoice = { number: number; approve: boolean; query: string | null };
 
 export type UserFile = {
   id: string;
@@ -181,6 +226,8 @@ export type ProjectDetail = {
   outdated: boolean;
   facts: Fact[];
   files: UserFile[];
+  lookups: Lookup[];
+  online: { mode: Settings["network"]; search: string | null };
   job: {
     kind: JobKind;
     state: "running" | "stopping" | "failed";
@@ -355,8 +402,27 @@ export const api = {
   createProject: (goal: string) => request<Project>("POST", "/projects", { goal }),
   deleteProject: (id: string) => request<void>("DELETE", `/projects/${id}`),
   project: (id: string) => request<ProjectDetail>("GET", `/projects/${id}`),
-  run: (id: string, kind: JobKind, language: string, goOn = false) =>
-    request<void>("POST", `/projects/${id}/run`, { kind, language, go_on: goOn }),
+  run: (
+    id: string,
+    kind: JobKind,
+    language: string,
+    more: { goOn?: boolean; lookUp?: "yes" | "again" | "no" } = {},
+  ) =>
+    request<void>("POST", `/projects/${id}/run`, {
+      kind,
+      language,
+      go_on: more.goOn ?? false,
+      look_up: more.lookUp ?? "yes",
+    }),
+  saveLookups: (id: string, choices: LookupChoice[]) =>
+    request<void>("PUT", `/projects/${id}/lookups`, choices),
+  addLink: (id: string, url: string) => request<void>("POST", `/projects/${id}/links`, { url }),
+  removeLookup: (id: string, number: number) =>
+    request<void>("DELETE", `/projects/${id}/lookups/${number}`),
+  sources: () => request<LiveSource[]>("GET", "/live"),
+  saveKey: (name: string, key: string) => request<void>("PUT", `/live/keys/${name}`, { key }),
+  removeKey: (name: string) => request<void>("DELETE", `/live/keys/${name}`),
+  testSearch: () => request<{ results: number }>("POST", "/live/test"),
   cancelRun: (id: string) => request<void>("POST", `/projects/${id}/cancel`),
   saveUnderstanding: (id: string, understanding: Understanding) =>
     request<void>("PUT", `/projects/${id}/understanding`, understanding),

@@ -5,13 +5,21 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from ..planning.schemas import READER, Fact, Plan, Range, SavedPlan, Understanding
+from ..planning.schemas import READER, Fact, Lookup, Plan, Range, SavedPlan, Understanding
 from . import Database
 
 # new: only the goal text. understood: waiting for the user to confirm. interview: questions are
-# open or all answered. blocked: impossible as stated, before any plan. planned: has a plan.
+# open or all answered. lookups: waits for the user to approve what is sent. blocked: impossible as stated, before any plan. planned: has a plan.
 Stage = Literal[
-    "new", "understood", "interview", "ready", "blocked", "planned", "declined", "support"
+    "new",
+    "understood",
+    "interview",
+    "ready",
+    "lookups",
+    "blocked",
+    "planned",
+    "declined",
+    "support",
 ]
 
 
@@ -152,11 +160,63 @@ class PlanStore:
             )
         self.save_facts(project_id, back)
 
+    def lookups(self, project_id: str) -> list[Lookup]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM lookups WHERE project_id = ? ORDER BY number", (project_id,)
+            ).fetchall()
+        return [
+            Lookup(number=r["number"], status=r["status"], **json.loads(r["content"])) for r in rows
+        ]
+
+    def save_lookups(self, project_id: str, lookups: list[Lookup]) -> None:
+        with self.db.connect() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO lookups (project_id, number, status, content) "
+                "VALUES (?, ?, ?, ?)",
+                [
+                    (
+                        project_id,
+                        item.number,
+                        item.status,
+                        item.model_dump_json(exclude={"number", "status"}),
+                    )
+                    for item in lookups
+                ],
+            )
+
+    def drop_lookup(self, project_id: str, number: int) -> bool:
+        """Only one that has not been used. The others show what has been sent."""
+        with self.db.connect() as conn:
+            return bool(
+                conn.execute(
+                    "DELETE FROM lookups WHERE project_id = ? AND number = ? "
+                    "AND status IN ('proposed', 'approved')",
+                    (project_id, number),
+                ).rowcount
+            )
+
+    def looked_up(self, project_id: str) -> bool:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT looked_up FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+        return bool(row and row[0])
+
+    def set_looked_up(self, project_id: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE projects SET looked_up = ? WHERE id = ?",
+                (datetime.now(UTC).isoformat(), project_id),
+            )
+
     def start_over(self, project_id: str, understanding: Understanding, facts: list[Fact]) -> None:
         """Stores a new reading of the goal. Answers to earlier questions no longer apply."""
         self.save_understanding(project_id, understanding)
         with self.db.connect() as conn:
             conn.execute("DELETE FROM facts WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM lookups WHERE project_id = ?", (project_id,))
+            conn.execute("UPDATE projects SET looked_up = NULL WHERE id = ?", (project_id,))
         self.save_facts(project_id, facts, "understood")
 
     def add_plan(self, project_id: str, model_id: str, plan: Plan) -> SavedPlan:

@@ -3,7 +3,7 @@
 A local-first planning app for Mac. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 4 of 9 (your own files).** Describe a goal, check how Myriad understood it, answer
+**Status: milestone 5 of 9 (live data).** Describe a goal, check how Myriad understood it, answer
 a few questions, and get a verdict and one plan with steps, risks and assumptions. If the goal is to
 choose, such as keeping or selling something, you get the options side by side and a recommendation.
 Change an answer to get a new version.
@@ -19,9 +19,32 @@ Attach files to a goal, and Myriad looks there before it asks you:
 Each fact from a file shows its source. You confirm the uncertain ones, and choose when a file and
 your own words disagree.
 
-Everything runs on this computer. The app only uses the internet to download a model, and only when
-you ask it to. Times, costs and likelihoods are still estimates by the model, and are marked as such.
-Live data and published statistics come in later milestones.
+The AI runs on this computer, and so do your goals and files. Times, costs and likelihoods are still
+estimates by the model, and are marked as such. Published statistics come in a later milestone.
+
+## Live data
+
+Myriad can look up exchange rates, search the web and read web pages before it makes a plan. Each
+fact shows where it came from, the sentence it was found in, and its date. Under Settings you choose:
+
+| Look things up | What happens |
+| --- | --- |
+| Ask me each time (from the start) | Core shows exactly what would be sent, and you approve or remove each item |
+| Automatically | Myriad looks things up by itself, and shows what was sent |
+| Never | Nothing is looked up. Only a model you choose to download uses the internet |
+
+| Source | Setup | What is sent |
+| --- | --- | --- |
+| Exchange rates from the European Central Bank | None | Nothing about you |
+| Web pages you link to in a goal | None | The address of the page |
+| Web search with Brave Search | A key from [brave.com/search/api](https://brave.com/search/api/) | The search words and the key |
+| Web search with your own [SearXNG](https://docs.searxng.org) | Its address | The search words |
+
+Without a search service, exchange rates and your own links still work. SearXNG must allow JSON: add
+`json` under `search: formats:` in its `settings.yml`. A SearXNG on your own computer or network works
+after you allow that one address in Settings.
+
+Keys are kept in the macOS keychain, never in the database, the logs or what the model reads.
 
 ## Open the app
 
@@ -90,6 +113,10 @@ Never commit your own goals, files or the database. The examples in the tests ar
 | Model list, with sources and checksums | `backend/myriad/config/models.json` |
 | Reading files, and the guard around model-written SQL | `backend/myriad/files` |
 | Limits for files | `backend/myriad/config/files.py` |
+| Sources for live data, one file each | `backend/myriad/live/connectors` |
+| The only code that fetches live data, and its address checks | `backend/myriad/live/net.py` |
+| What may not be in a search | `backend/myriad/planning/privacy.py` |
+| Limits for live data | `backend/myriad/config/live.py` |
 | Colours, shapes and timings for movement | `app/src/styles.css`, `app/src/motion.ts` |
 | Limits for memory and loading | `backend/myriad/config/memory.py` |
 | Prompts, one for each step | `backend/myriad/planning/prompts.py` |
@@ -100,5 +127,8 @@ Never commit your own goals, files or the database. The examples in the tests ar
 | Your data | `~/Library/Application Support/dev.roben.myriad` |
 | Downloaded models | `models` in the data folder, unless you choose another |
 | Logs | `~/Library/Logs/dev.roben.myriad` |
+
+To add a source, add a file with a `Connector` class in `backend/myriad/live/connectors`, with tests
+that use saved answers. It is found by itself. Its texts go in `app/src/locales`.
 
 Decisions and their reasons are in [DECISIONS.md](DECISIONS.md).

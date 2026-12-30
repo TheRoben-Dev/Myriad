@@ -7,12 +7,15 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from ..config.live import LINKS_MAX
 from ..db.plans import PlanStore
 from ..files.shelf import Shelf
+from ..live.gateway import Live
+from ..live.net import origin
 from ..models import ModelError
 from ..planning.numbers import numbers_in
 from ..planning.planner import Planner
-from ..planning.schemas import Fact, SavedPlan, Understanding
+from ..planning.schemas import Fact, Lookup, SavedPlan, Understanding
 from ..planning.verdict import blocker
 
 
@@ -20,6 +23,7 @@ class Run(BaseModel):
     kind: Literal["understand", "questions", "plan"]
     language: Literal["en", "sv"]
     go_on: bool = False
+    look_up: Literal["yes", "again", "no"] = "yes"
 
 
 class GivenAnswer(BaseModel):
@@ -32,8 +36,19 @@ class NewFile(BaseModel):
     path: str = Field(max_length=4096)
 
 
+class LookupChoice(BaseModel):
+    number: int
+    approve: bool
+    # The user's own words, if they have changed the query.
+    query: str | None = Field(default=None, max_length=300)
+
+
+class NewLink(BaseModel):
+    url: str = Field(max_length=2000)
+
+
 class Decision(BaseModel):
-    """What the user says about something found in a file. `use` replaces the value it conflicts
+    """What the user says about something found in a file or online. `use` replaces the value it conflicts
     with, `both` keeps the two as different things, and `skip` leaves it out."""
 
     number: int
@@ -94,6 +109,18 @@ def _follow_goal(facts: list[Fact], before: Understanding, after: Understanding)
     return [f.model_copy(update={"status": "unknown", "value": None}) for f in gone]
 
 
+def _shown(item: Lookup, live: Live) -> dict:
+    """With exactly what would be sent, as long as it has not been."""
+    request = None
+    if item.status in ("proposed", "approved"):
+        source = {"rate": "ecb", "page": "page", "search": live.search_name()}[item.kind]
+        try:
+            request = live.preview(source, item.wanted) if source else None
+        except ModelError:
+            request = None
+    return item.model_dump(mode="json") | {"request": request}
+
+
 def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
     routes = APIRouter(prefix="/projects/{project_id}")
 
@@ -129,6 +156,11 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
             "outdated": plans.outdated(project_id),
             "facts": plans.facts(project_id),
             "files": shelf.store.files(project_id),
+            "lookups": [_shown(item, planner.live) for item in plans.lookups(project_id)],
+            "online": {
+                "mode": planner.live.mode,
+                "search": planner.live.search_name(),
+            },
             "job": job,
             "blocker": early,
             "blocker_checks": found[1] if found else [],
@@ -139,7 +171,9 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
     @routes.post("/run", status_code=202)
     def run(project_id: str, choice: Run) -> None:
         must_exist(project_id)
-        planner.start(project_id, choice.kind, choice.language, go_on=choice.go_on)
+        planner.start(
+            project_id, choice.kind, choice.language, go_on=choice.go_on, look_up=choice.look_up
+        )
 
     @routes.post("/cancel", status_code=202)
     def cancel(project_id: str) -> None:
@@ -169,10 +203,59 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
         must_be_still(project_id)
         for decision in decisions:
             facts = {f.number: f for f in plans.facts(project_id)}
-            if decision.number not in facts or facts[decision.number].source != "file":
+            if decision.number not in facts or facts[decision.number].source not in (
+                "file",
+                "web",
+            ):
                 raise HTTPException(404, "Nothing found with this number")
             plans.save_facts(project_id, _decide(facts, decision))
         planner.blockers.pop(project_id, None)
+
+    @routes.put("/lookups", status_code=204)
+    def approve(project_id: str, choices: list[LookupChoice]) -> None:
+        must_be_still(project_id)
+        waiting = {
+            item.number: item
+            for item in plans.lookups(project_id)
+            if item.status in ("proposed", "approved")
+        }
+        if any(c.number not in waiting for c in choices):
+            raise HTTPException(404, "Nothing to look up with this number")
+        changed = []
+        for choice in choices:
+            item = waiting[choice.number]
+            new = {"status": "approved" if choice.approve else "skipped"}
+            query = " ".join((choice.query or "").split())
+            if item.kind == "search" and len(query) >= 2:
+                new["query"] = query
+            changed.append(item.model_copy(update=new))
+        plans.save_lookups(project_id, changed)
+
+    @routes.post("/links", status_code=201)
+    def add_link(project_id: str, new: NewLink) -> dict:
+        """A web page that the user wants Myriad to read. Adding it is the approval."""
+        must_be_still(project_id)
+        url = new.url.strip()
+        if "://" not in url:
+            url = f"https://{url}"
+        origin(url)
+        lookups = plans.lookups(project_id)
+        links = [item for item in lookups if item.kind == "page"]
+        if any(item.url == url and item.status in ("proposed", "approved") for item in links):
+            raise ModelError("link_added_already")
+        if len(links) >= LINKS_MAX:
+            raise ModelError("too_many_links")
+        number = max((item.number for item in lookups), default=0) + 1
+        plans.save_lookups(
+            project_id, [Lookup(number=number, kind="page", status="approved", url=url)]
+        )
+        return {"number": number}
+
+    @routes.delete("/lookups/{number}", status_code=204)
+    def remove_lookup(project_id: str, number: int) -> None:
+        must_be_still(project_id)
+        if not plans.drop_lookup(project_id, number):
+            raise HTTPException(404, "Nothing to remove")
 
     @routes.post("/files", status_code=201)
     def add_file(project_id: str, new: NewFile) -> dict:

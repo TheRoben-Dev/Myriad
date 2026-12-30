@@ -14,6 +14,7 @@ import { Answers } from "../components/Answers";
 import { Conversation, type Said } from "../components/Conversation";
 import { Core } from "../components/Core";
 import { chooseFiles, fileName, Files, SourceOf } from "../components/Files";
+import { Approval, OnlinePanel } from "../components/Online";
 import { asProblem, ProblemText } from "../components/ProblemText";
 import { Checks, VerdictBox } from "../components/Verdict";
 import { useFactValue } from "../format";
@@ -22,7 +23,7 @@ import { PlanView } from "./Plan";
 
 const REFRESH_MS = 1000;
 
-type Props = { start: ProjectDetail; problem?: Problem; onBack: () => void; onModels: () => void };
+type Props = { start: ProjectDetail; problem?: Problem; onBack: () => void; onModels: () => void; onSettings: () => void };
 
 const isWorking = ({ job }: ProjectDetail) =>
   job?.state === "running" || job?.state === "stopping";
@@ -30,10 +31,10 @@ const isWorking = ({ job }: ProjectDetail) =>
 const shapeOf = (data: ProjectDetail) =>
   JSON.stringify([
     data.stage, isWorking(data), data.job?.error?.code, data.versions.length,
-    data.files.map((f) => f.id), data.facts.map((f) => [f.number, f.status]),
+    data.files.map((f) => f.id), data.lookups.map((l) => [l.number, l.status]), data.facts.map((f) => [f.number, f.status]),
   ]);
 
-export function ProjectScreen({ start, problem: before, onBack, onModels }: Props) {
+export function ProjectScreen({ start, problem: before, onBack, onModels, onSettings }: Props) {
   const { t, i18n } = useTranslation();
   const { id } = start;
   const [data, setData] = useState(start);
@@ -86,7 +87,8 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
     }
     await refresh().catch((error) => setProblem(asProblem(error)));
   };
-  const run = (kind: JobKind, goOn = false) => api.run(id, kind, i18n.language, goOn);
+  const run = (kind: JobKind, more?: Parameters<typeof api.run>[3]) =>
+    api.run(id, kind, i18n.language, more);
 
   const { stage, understanding, facts, job, latest } = data;
   const open = [
@@ -95,11 +97,21 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
   ];
   const files = <Files id={id} files={data.files} onChange={refresh} />;
   const currency = understanding?.currency ?? null;
+  const online = (
+    <OnlinePanel
+      id={id}
+      lookups={data.lookups}
+      online={data.online}
+      onChange={refresh}
+      onSettings={onSettings}
+      onAgain={stage === "planned" ? () => act(() => run("plan", { lookUp: "again" })) : undefined}
+    />
+  );
   const saveAndRun = (kind: JobKind, { answers, decisions }: Said) =>
     act(async () => {
       await api.saveDecisions(id, decisions);
       await api.saveAnswers(id, answers);
-      await run(kind);
+      await run(kind, { lookUp: "no" });
       setEditing(false);
     });
   const blocker = data.blocker && (
@@ -169,7 +181,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
                   onClick={() =>
                     act(async () => {
                       await api.saveUnderstanding(id, collect());
-                      await run("plan");
+                      await run("plan", { lookUp: "no" });
                     })
                   }
                 >
@@ -179,6 +191,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
             )}
           </GoalForm>
           {files}
+          {online}
         </>
       );
     }
@@ -206,8 +219,26 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
           <div>
             <Known understanding={understanding} facts={facts} />
             {files}
+            {online}
           </div>
         </div>
+      );
+    }
+    if (stage === "lookups") {
+      return (
+        <>
+          <Approval
+            key={data.lookups.map((l) => l.number).join()}
+            lookups={data.lookups.filter((l) => l.status === "proposed")}
+            onDone={(choices) =>
+              act(async () => {
+                await api.saveLookups(id, choices);
+                await run("plan");
+              })
+            }
+          />
+          <Known understanding={understanding} facts={facts} />
+        </>
       );
     }
     if (stage === "ready" || stage === "interview") {
@@ -223,6 +254,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
           </div>
           <Known understanding={understanding} facts={facts} />
           {files}
+          {online}
         </>
       );
     }
@@ -252,7 +284,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
             <button className="primary" onClick={() => setEditing(true)}>
               {t("project.change")}
             </button>
-            <button onClick={() => act(() => run("plan", true))}>{t("project.goOn")}</button>
+            <button onClick={() => act(() => run("plan", { goOn: true }))}>{t("project.goOn")}</button>
           </div>
           <Known understanding={understanding} facts={facts} />
         </>
@@ -274,6 +306,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
             <button onClick={() => act(() => run("plan"))}>{t("project.again")}</button>
           </div>
           {files}
+          {online}
         </>
       )
     );

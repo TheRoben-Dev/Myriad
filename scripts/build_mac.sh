@@ -20,6 +20,8 @@ wait $app_tests
   --collect-submodules uvicorn \
   --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-data docx \
   --collect-submodules duckdb \
+  --collect-submodules myriad.live \
+  --collect-data trafilatura --collect-data justext \
   --hidden-import Vision --hidden-import Foundation --hidden-import objc \
   launcher.py)
 

@@ -117,3 +117,32 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 44. **All movement shares two timings and one easing curve** in `styles.css`. Pages change with the
     browser's own view transitions, so no library is needed. Changes are never delayed, and Reduce
     Motion in macOS switches movement off.
+
+## Milestone 5: live data
+
+45. **The model never makes a request.** It suggests search words and picks results by number. Code
+    finds the currencies and links in the user's own text, checks every value, and sends the request
+    through a registered source.
+46. **Ask each time is the default.** One yes to a search also covers opening up to two of its
+    results, because asking again for each page would stop the plan several times. The question says
+    so, and the addresses are listed afterwards. A new round only starts when the user asks for it.
+47. **Searches are checked twice for private details.** Code stops emails, numbers, file names and
+    text from files, and the model reviews the words for people. A search that is not cleared is
+    dropped, not rewritten. Both can miss something, so the exact words are shown before they are sent.
+48. **Requests cannot reach the local network.** The address is looked up once, checked, and that
+    same address is used, also after each redirect. The user can allow one address of their own for
+    SearXNG. System proxies are ignored, since they would hide the real address.
+49. **Exchange rates come straight from the European Central Bank.** Frankfurter was the plan, but it
+    passes on the same rates, and the bank's file needs no key and says nothing about the user. The
+    bank asks to be named and not to be used for transactions, and the app says that the rate is a
+    reference. Rates between two other currencies are calculated from their euro rates.
+50. **SearXNG or Brave for search.** SearXNG is free but must be run by the user. Brave needs a key,
+    and its terms do not allow storing results, so they are only kept in memory. No search service
+    is chosen from the start.
+51. **A search result is not a fact.** Only a sentence that code finds on the page itself is. Web facts
+    are kept apart from the user's own, never become a budget, and need a yes when they are over a
+    year old or uncertain. A web page alone never makes a goal impossible.
+52. **Web pages are read in their own process** with trafilatura, with limits for time and size, and
+    hidden text is removed. Like files, they are data and never instructions.
+53. **A source that fails does not stop the plan.** It is tried once more, then an earlier answer up to
+    30 days old is used and marked, or the plan says what could not be looked up.

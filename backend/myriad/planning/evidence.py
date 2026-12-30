@@ -3,11 +3,13 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from ..config.files import SEARCH_CALLS, SEARCH_SIZE
+from ..config.live import PAGE_OLD_DAYS
 from ..db.files import Passage, StoredFile
 from ..files.tables import BadQuery
+from ..live.connectors.page import Page
 from ..models import ModelError
 from . import prompts
 from .numbers import numbers_in, unsupported
@@ -18,11 +20,13 @@ from .schemas import (
     FoundFacts,
     FoundQueries,
     FoundQuery,
+    Online,
     SearchWords,
     Understanding,
 )
 from .units import amount
 
+_KRONA = {"no": "NOK", "dk": "DKK", "is": "ISK"}
 Query = Callable[[str], tuple[list[str], list[tuple]]]
 
 
@@ -279,8 +283,8 @@ def agree(fact: Fact, found: Found) -> bool | None:
     return _plain(str(fact.value)) == _plain(str(found.value))
 
 
-def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
-    """New and changed facts. A file never overrides what is known. If they differ, both are kept
+def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[Fact]:
+    """New and changed facts. A file or a website never overrides what is known. If they differ, both are kept
     until the user has chosen."""
     all_facts = {f.number: f for f in facts}
     changed: dict[int, Fact] = {}
@@ -298,7 +302,7 @@ def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
             if fits:
                 all_facts[target.number] = changed[target.number] = target.model_copy(
                     update={
-                        "source": "file",
+                        "source": source,
                         "status": status,
                         "value": str(item.value) if target.input == "text" else item.value,
                         "unit": item.unit if target.input == "number" else target.unit,
@@ -321,7 +325,7 @@ def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
         number = max(all_facts, default=0) + 1
         all_facts[number] = changed[number] = Fact(
             number=number,
-            source="file",
+            source=source,
             status=status,
             label=item.label,
             input=item.input,
@@ -369,6 +373,38 @@ class Search:
             found = [f for f in found if f.answers in wanted]
         return merge(facts, found), read
 
+    def on_page(
+        self, page: Page, address: str, wanted: str | None, facts: list[Fact], now
+    ) -> list[Fact]:
+        """Facts from a web page. They are not about the user, so they never answer a question about
+        the user without being confirmed."""
+        words = {w.casefold() for text in (wanted, self._understanding.target) if text
+                 for w in re.findall(r"\w+", text)}  # fmt: skip
+        groups = batches(page.passages, words, 1)
+        if not groups:
+            return []
+        observed = date.fromisoformat(page.published) if page.published else None
+        file = StoredFile(
+            id="", name=page.site, size=0, changed_at=page.published or "", added_at="",
+            status="ready",
+        )  # fmt: skip
+        online = Online(
+            source="page", url=address, title=page.title, observed=observed,
+            fetched_at=now.isoformat(),
+            old_after=(observed or now.date()) + timedelta(days=PAGE_OLD_DAYS),
+        )  # fmt: skip
+        found = self._in_text(file, groups[0], facts, None, page=page, wanted=wanted)
+        for item in found:
+            evidence = item.evidence
+            evidence.online = online
+            if online.old_after <= self._today:
+                evidence.certain = False
+            if item.answers:
+                target = next((f for f in facts if f.ref == item.answers), None)
+                if target and target.status in ("asked", "unknown"):
+                    evidence.certain = False
+        return merge(facts, found, "web")
+
     def _words(self, source: Source, questions: list[Fact] | None, calls: int) -> set[str]:
         """Words to look for, in the language of the file. Only needed when it is long."""
         if sum(len(p.text) for p in source.passages) <= calls * SEARCH_SIZE:
@@ -392,26 +428,40 @@ class Search:
             words = []
         return {w.casefold() for text in [*words, *wanted] for w in re.findall(r"\w+", text)}
 
-    def _in_text(self, file, passages, facts, questions) -> list[Found]:
+    def _in_text(
+        self, file, passages, facts, questions, *, page: Page | None = None, wanted=None
+    ) -> list[Found]:
         results: list[Found] = []
-        currency = self._understanding.currency
+        # A Norwegian shop means its own kroner.
+        currency = _KRONA.get(page.site.rpartition(".")[2]) if page else None
+        currency = currency or ("SEK" if page else self._understanding.currency)
+
+        def checked(f: FoundFact) -> Found | str:
+            result = _checked(f, passages, file, currency)
+            if page and isinstance(result, Found):
+                # The label goes into later prompts, so it must not say more than the page does.
+                if made_up := unsupported(f.label, numbers_in(f.quote)):
+                    return f'"{f.label}": the number {made_up[0]} is not in the quote'
+                if isinstance(result.value, str) and len(result.value) > 200:
+                    return f'"{f.label}": text must be one short sentence'
+            return result
 
         def check(answer: FoundFacts) -> list[str]:
             results.clear()
             for f in answer.facts:
                 f.unit = in_language(f.unit, self._language)
-            checked = [_checked(f, passages, file, currency) for f in answer.facts]
-            results.extend(f for f in checked if isinstance(f, Found))
-            return [problem for problem in checked if isinstance(problem, str)]
+            found = [checked(f) for f in answer.facts]
+            results.extend(f for f in found if isinstance(f, Found))
+            return [problem for problem in found if isinstance(problem, str)]
 
         def drop_wrong(answer: FoundFacts) -> None:
-            answer.facts = [
-                f for f in answer.facts if isinstance(_checked(f, passages, file, currency), Found)
-            ]
+            answer.facts = [f for f in answer.facts if isinstance(checked(f), Found)]
 
         return self._run(
-            prompts.file_text(file.name, passages),
-            prompts.FIND_FACTS,
+            prompts.page_text(page, passages, wanted)
+            if page
+            else prompts.file_text(file.name, passages),
+            prompts.FIND_ON_PAGE if page else prompts.FIND_FACTS,
             FoundFacts,
             facts,
             questions,

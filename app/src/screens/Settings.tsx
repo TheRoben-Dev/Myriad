@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Settings } from "../api";
+import { LiveSettings } from "../components/LiveSettings";
 import { duration } from "../format";
 
 const IDLE_MINUTES = [1, 5, 15, 30, 60, 0];
@@ -71,6 +72,7 @@ export function SettingsScreen({ settings, dataDir, onSave }: Props) {
           {t("settings.saveFailed")}
         </p>
       )}
+      <LiveSettings settings={settings} onSave={(update) => onSave({ ...settings, ...update })} />
       <h2>{t("settings.data")}</h2>
       <p className="mono quiet">{dataDir}</p>
     </>

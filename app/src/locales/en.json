@@ -37,7 +37,8 @@
       "blocked": "Impossible as stated",
       "planned": "Has a plan",
       "declined": "Not planned",
-      "support": "Not planned"
+      "support": "Not planned",
+      "lookups": "Asks if it may look things up"
     },
     "attach": "Attach files",
     "open": "Open",
@@ -198,7 +199,33 @@
     "no_text": "No text was found in the pictures.",
     "no_image_reader": "Myriad cannot read text in pictures on this computer yet.",
     "interrupted": "Myriad was closed while it was reading. Add the file again.",
-    "change_goal_instead": "Your goal says something else. Change the goal if the file is right."
+    "change_goal_instead": "Your goal says something else. Change the goal if the file is right.",
+    "offline": "Myriad is set to stay offline. You can change that in Settings.",
+    "address_blocked": "The address leads to this computer or a private network, so Myriad did not open it.",
+    "bad_address": "This is not the address of a web page. It should look like https://example.com.",
+    "bad_request": "The question to the source could not be used.",
+    "unknown_source": "Myriad does not know this source.",
+    "site_slow": "The website took too long to answer.",
+    "site_unreachable": "The website could not be reached. Check your internet connection.",
+    "site_busy": "The service has received too many questions. Try again later.",
+    "site_down": "The service has a problem right now. Try again later.",
+    "site_refused": "The website did not let Myriad in.",
+    "site_bad_answer": "The service answered in a way that Myriad does not understand.",
+    "page_gone": "The page does not exist any more.",
+    "page_too_large": "The page is too large to read.",
+    "page_kind": "This is not a web page or a PDF.",
+    "page_empty": "There was no text on the page that Myriad could read.",
+    "page_unreadable": "The page could not be read.",
+    "key_missing": "The key for the search service is missing. Add it in Settings.",
+    "key_refused": "The search service did not accept the key. Check it in Settings.",
+    "bad_key": "This does not look like a key. It must not contain spaces.",
+    "no_keychain": "The key could not be saved in or read from the keychain of this computer.",
+    "searxng_json_off": "Your SearXNG answers, but does not give results to apps. Add json under search: formats: in its settings.yml and restart it.",
+    "no_search": "Web search is not set up. You can do that in Settings.",
+    "nothing_found": "Nothing useful was found.",
+    "unknown_currency": "The European Central Bank has no rate for this currency.",
+    "link_added_already": "This page has been added already.",
+    "too_many_links": "A goal can have at most 10 pages."
   },
   "project": {
     "back": "All goals",
@@ -270,7 +297,14 @@
     "which": "Which one should I use?",
     "useThis": "{{value}} (from {{file}})",
     "keepOther": "{{value}} (from {{other}})",
-    "goalFixed": "If {{value}} is right, change it in your goal at the top of the page."
+    "goalFixed": "If {{value}} is right, change it in your goal at the top of the page.",
+    "from_web": "From the web",
+    "your_web": "{{file}}",
+    "foundOnline": "On {{file}} I found:",
+    "onSite": "On {{file}}",
+    "siteSays": "The page says: “{{quote}}”",
+    "unsureOnline": "I am asking because I am not sure that this fits your situation.",
+    "old": "I am asking because this is old and may have changed."
   },
   "work": {
     "loading": "Loading the model…",
@@ -293,10 +327,14 @@
       "judge_feasibility": "Judge the goal",
       "explain": "Sum it up",
       "read_files": "Search your files",
-      "weigh_options": "Weigh the options"
+      "weigh_options": "Weigh the options",
+      "choose_searches": "Choose what to look up",
+      "look_up": "Look it up online"
     },
     "read_files": "Looking for answers in your files…",
-    "weigh_options": "Weighing the options…"
+    "weigh_options": "Weighing the options…",
+    "choose_searches": "Thinking about what to look up…",
+    "look_up": "Looking things up online…"
   },
   "verdict": {
     "feasible": "This goal is feasible.",
@@ -439,5 +477,100 @@
     "attached_other": "{{count}} files chosen",
     "choose": "Choose a file",
     "source": "Show source"
+  },
+  "online": {
+    "title": "From the web",
+    "mode_ask": "Myriad asks you before it looks anything up.",
+    "mode_automatic": "Myriad looks things up by itself.",
+    "mode_offline": "Myriad stays offline.",
+    "ask": "May I look this up online before I make the plan?",
+    "askNote": "Nothing is sent until you say yes. For each search, I then open up to two of the pages I find. Those websites can see that someone visits, but not your goal.",
+    "askNoteShort": "Nothing is sent until you say yes.",
+    "search": "Search for “{{query}}”",
+    "rate": "Exchange rate from {{base}} to {{quote}}",
+    "page": "Read the page on {{site}}",
+    "why_rate": "You have an amount in another currency.",
+    "why_page": "You mentioned this page.",
+    "details": "Show details",
+    "words": "Words to search for. You can change them.",
+    "exactly": "This is exactly what is sent to {{host}}:",
+    "sees_search": "The search service sees the words and your network address, but not your goal, your answers or your files.",
+    "sees_page": "The website sees that someone visits from your network address, and nothing more.",
+    "sees_rate": "The same list of rates is fetched for all currencies, so the bank does not see which one you need.",
+    "yes": "Yes, look it up",
+    "no": "No, plan without it",
+    "status_proposed": "Waiting for your answer",
+    "status_approved": "Is read when the plan is made",
+    "status_skipped": "You said no, so nothing was sent",
+    "found_one": "{{count}} fact found",
+    "found_other": "{{count}} facts found",
+    "sent": "What was sent",
+    "sentAt": "sent {{time}}.",
+    "cached": "answered from an earlier visit, {{time}}. Nothing was sent.",
+    "link": "A page you want Myriad to read",
+    "addLink": "Add",
+    "noSearch": "Web search is not set up yet. Exchange rates and your own links work without it.",
+    "again": "Look for more online",
+    "toSettings": "Go to Settings",
+    "old": "Old",
+    "open": "Open the page",
+    "rateNote": "Official reference rate. Banks and card companies charge a little more. Rates between two currencies that are not the euro are calculated from their euro rates.",
+    "rateDay": "Rate for {{date}}. New rates come once every working day.",
+    "published": "The page is dated {{date}}.",
+    "noDate": "The page gives no date.",
+    "fetched": "Fetched {{time}}."
+  },
+  "live": {
+    "title": "Live data from the internet",
+    "mode": "Look things up",
+    "ask": "Ask me each time",
+    "automatic": "Automatically",
+    "offline": "Never, stay offline",
+    "askNote": "You see exactly what would be sent, and decide.",
+    "automaticNote": "Myriad looks things up without asking. You can see afterwards what was sent. Names, your own numbers and text from your files are left out.",
+    "offlineNote": "Plans are made only from what you say and your files. Models can still be downloaded when you ask for it.",
+    "search": "Web search",
+    "noSearch": "Not set up",
+    "searchNote": "Choose a service to let Myriad find prices, rules and statistics on the web. Exchange rates and pages you link to work without it.",
+    "address": "Address",
+    "save": "Save",
+    "local": "The address is on this computer or in my home network",
+    "localNote": "Myriad never opens local addresses on its own. This allows only the address above.",
+    "key": "Key",
+    "keySaved": "Saved",
+    "keyNote": "The key is kept in the keychain of this computer, and is only sent to this service.",
+    "removeKey": "Remove",
+    "test": "Test the search",
+    "testing": "Testing…",
+    "works_one": "It works. {{count}} result.",
+    "works_other": "It works. {{count}} results.",
+    "sources": "Where Myriad gets data from",
+    "sends": "Sends: {{what}}",
+    "notStored": "Its results are not saved on this computer.",
+    "terms": "Terms",
+    "source": {
+      "searxng": {
+        "name": "SearXNG",
+        "about": "A search service that you run yourself.",
+        "sends": "the search words, to your own server, which passes them on to search engines.",
+        "setup": "SearXNG is free and runs on your own computer or server. It must be set to give results as JSON."
+      },
+      "brave": {
+        "name": "Brave Search",
+        "about": "Web search with an index of its own.",
+        "sends": "the search words and your key.",
+        "setup": "Needs a key from brave.com/search/api. In December 2026 it cost 5 dollars per 1,000 searches, with 5 dollars free each month."
+      },
+      "ecb": {
+        "name": "European Central Bank",
+        "about": "Reference rates for 30 currencies, once every working day.",
+        "sends": "nothing about you."
+      },
+      "page": {
+        "name": "Web pages",
+        "about": "Pages from a search, or that you link to.",
+        "sends": "the address of the page."
+      }
+    }
   }
 }

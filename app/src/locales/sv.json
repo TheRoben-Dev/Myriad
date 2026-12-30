@@ -37,7 +37,8 @@
       "blocked": "Omöjligt som det är beskrivet",
       "planned": "Har en plan",
       "declined": "Planeras inte",
-      "support": "Planeras inte"
+      "support": "Planeras inte",
+      "lookups": "Frågar om det får slå upp saker"
     },
     "attach": "Bifoga filer",
     "open": "Öppna",
@@ -198,7 +199,33 @@
     "no_text": "Ingen text hittades i bilderna.",
     "no_image_reader": "Myriad kan inte läsa text i bilder på den här datorn än.",
     "interrupted": "Myriad stängdes medan filen lästes. Lägg till den igen.",
-    "change_goal_instead": "Ditt mål säger något annat. Ändra målet om filen har rätt."
+    "change_goal_instead": "Ditt mål säger något annat. Ändra målet om filen har rätt.",
+    "offline": "Myriad är inställt på att vara offline. Du kan ändra det i Inställningar.",
+    "address_blocked": "Adressen leder till den här datorn eller ett privat nätverk, så Myriad öppnade den inte.",
+    "bad_address": "Det här är ingen adress till en webbsida. Den ska se ut som https://example.com.",
+    "bad_request": "Frågan till källan kunde inte användas.",
+    "unknown_source": "Myriad känner inte till den här källan.",
+    "site_slow": "Webbplatsen tog för lång tid på sig att svara.",
+    "site_unreachable": "Webbplatsen gick inte att nå. Kontrollera din internetanslutning.",
+    "site_busy": "Tjänsten har fått för många frågor. Försök igen senare.",
+    "site_down": "Tjänsten har problem just nu. Försök igen senare.",
+    "site_refused": "Webbplatsen släppte inte in Myriad.",
+    "site_bad_answer": "Tjänsten svarade på ett sätt som Myriad inte förstår.",
+    "page_gone": "Sidan finns inte längre.",
+    "page_too_large": "Sidan är för stor för att läsas.",
+    "page_kind": "Det här är ingen webbsida eller PDF.",
+    "page_empty": "Det fanns ingen text på sidan som Myriad kunde läsa.",
+    "page_unreadable": "Sidan kunde inte läsas.",
+    "key_missing": "Nyckeln till söktjänsten saknas. Lägg till den i Inställningar.",
+    "key_refused": "Söktjänsten godtog inte nyckeln. Kontrollera den i Inställningar.",
+    "bad_key": "Det här ser inte ut som en nyckel. Den får inte innehålla mellanslag.",
+    "no_keychain": "Nyckeln kunde inte sparas i eller läsas från datorns nyckelring.",
+    "searxng_json_off": "Din SearXNG svarar, men ger inte resultat till appar. Lägg till json under search: formats: i dess settings.yml och starta om den.",
+    "no_search": "Webbsökning är inte inställd. Det kan du göra i Inställningar.",
+    "nothing_found": "Inget användbart hittades.",
+    "unknown_currency": "Europeiska centralbanken har ingen kurs för den här valutan.",
+    "link_added_already": "Sidan har redan lagts till.",
+    "too_many_links": "Ett mål kan ha högst 10 sidor."
   },
   "project": {
     "back": "Alla mål",
@@ -270,7 +297,14 @@
     "which": "Vilket ska jag använda?",
     "useThis": "{{value}} (från {{file}})",
     "keepOther": "{{value}} (från {{other}})",
-    "goalFixed": "Om {{value}} stämmer ändrar du det i ditt mål högst upp på sidan."
+    "goalFixed": "Om {{value}} stämmer ändrar du det i ditt mål högst upp på sidan.",
+    "from_web": "Från webben",
+    "your_web": "{{file}}",
+    "foundOnline": "På {{file}} hittade jag:",
+    "onSite": "På {{file}}",
+    "siteSays": "På sidan står det: ”{{quote}}”",
+    "unsureOnline": "Jag frågar eftersom jag inte är säker på att det här passar din situation.",
+    "old": "Jag frågar eftersom det här är gammalt och kan ha ändrats."
   },
   "work": {
     "loading": "Laddar modellen…",
@@ -293,10 +327,14 @@
       "judge_feasibility": "Bedöm målet",
       "explain": "Sammanfatta",
       "read_files": "Sök i dina filer",
-      "weigh_options": "Väg alternativen"
+      "weigh_options": "Väg alternativen",
+      "choose_searches": "Välj vad som ska slås upp",
+      "look_up": "Slå upp det på nätet"
     },
     "read_files": "Letar efter svar i dina filer…",
-    "weigh_options": "Väger alternativen…"
+    "weigh_options": "Väger alternativen…",
+    "choose_searches": "Funderar på vad som behöver slås upp…",
+    "look_up": "Slår upp saker på nätet…"
   },
   "verdict": {
     "feasible": "Målet är genomförbart.",
@@ -439,5 +477,100 @@
     "attached_other": "{{count}} filer valda",
     "choose": "Välj en fil",
     "source": "Visa källan"
+  },
+  "online": {
+    "title": "Från webben",
+    "mode_ask": "Myriad frågar dig innan det slår upp något.",
+    "mode_automatic": "Myriad slår upp saker av sig själv.",
+    "mode_offline": "Myriad håller sig offline.",
+    "ask": "Får jag slå upp det här på nätet innan jag gör planen?",
+    "askNote": "Inget skickas förrän du säger ja. För varje sökning öppnar jag sedan högst två av sidorna jag hittar. De webbplatserna ser att någon besöker dem, men inte ditt mål.",
+    "askNoteShort": "Inget skickas förrän du säger ja.",
+    "search": "Sök efter ”{{query}}”",
+    "rate": "Växelkurs från {{base}} till {{quote}}",
+    "page": "Läs sidan på {{site}}",
+    "why_rate": "Du har ett belopp i en annan valuta.",
+    "why_page": "Du nämnde den här sidan.",
+    "details": "Visa detaljer",
+    "words": "Ord att söka efter. Du kan ändra dem.",
+    "exactly": "Exakt det här skickas till {{host}}:",
+    "sees_search": "Söktjänsten ser orden och din nätverksadress, men inte ditt mål, dina svar eller dina filer.",
+    "sees_page": "Webbplatsen ser att någon besöker den från din nätverksadress, och inget mer.",
+    "sees_rate": "Samma lista med kurser hämtas för alla valutor, så banken ser inte vilken du behöver.",
+    "yes": "Ja, slå upp det",
+    "no": "Nej, planera utan det",
+    "status_proposed": "Väntar på ditt svar",
+    "status_approved": "Läses när planen görs",
+    "status_skipped": "Du sa nej, så inget skickades",
+    "found_one": "{{count}} uppgift hittad",
+    "found_other": "{{count}} uppgifter hittade",
+    "sent": "Det här skickades",
+    "sentAt": "skickades {{time}}.",
+    "cached": "besvarades från ett tidigare besök, {{time}}. Inget skickades.",
+    "link": "En sida som du vill att Myriad läser",
+    "addLink": "Lägg till",
+    "noSearch": "Webbsökning är inte inställd än. Växelkurser och dina egna länkar fungerar utan den.",
+    "again": "Leta efter mer på nätet",
+    "toSettings": "Gå till Inställningar",
+    "old": "Gammal",
+    "open": "Öppna sidan",
+    "rateNote": "Officiell referenskurs. Banker och kortföretag tar lite mer. Kurser mellan två andra valutor än euron räknas ut från deras eurokurser.",
+    "rateDay": "Kurs för {{date}}. Nya kurser kommer en gång varje arbetsdag.",
+    "published": "Sidan är daterad {{date}}.",
+    "noDate": "Sidan har inget datum.",
+    "fetched": "Hämtad {{time}}."
+  },
+  "live": {
+    "title": "Aktuella uppgifter från internet",
+    "mode": "Slå upp saker",
+    "ask": "Fråga mig varje gång",
+    "automatic": "Automatiskt",
+    "offline": "Aldrig, var offline",
+    "askNote": "Du ser exakt vad som skulle skickas, och bestämmer.",
+    "automaticNote": "Myriad slår upp saker utan att fråga. Du kan se efteråt vad som skickades. Namn, dina egna siffror och text från dina filer lämnas utanför.",
+    "offlineNote": "Planer görs bara av det du säger och dina filer. Modeller kan fortfarande laddas ner när du ber om det.",
+    "search": "Webbsökning",
+    "noSearch": "Inte inställd",
+    "searchNote": "Välj en tjänst så att Myriad kan hitta priser, regler och statistik på webben. Växelkurser och sidor du länkar till fungerar utan den.",
+    "address": "Adress",
+    "save": "Spara",
+    "local": "Adressen finns på den här datorn eller i mitt hemnätverk",
+    "localNote": "Myriad öppnar aldrig lokala adresser på egen hand. Det här tillåter bara adressen ovan.",
+    "key": "Nyckel",
+    "keySaved": "Sparad",
+    "keyNote": "Nyckeln finns i datorns nyckelring och skickas bara till den här tjänsten.",
+    "removeKey": "Ta bort",
+    "test": "Testa sökningen",
+    "testing": "Testar…",
+    "works_one": "Det fungerar. {{count}} träff.",
+    "works_other": "Det fungerar. {{count}} träffar.",
+    "sources": "Härifrån hämtar Myriad uppgifter",
+    "sends": "Skickar: {{what}}",
+    "notStored": "Träffarna sparas inte på den här datorn.",
+    "terms": "Villkor",
+    "source": {
+      "searxng": {
+        "name": "SearXNG",
+        "about": "En söktjänst som du kör själv.",
+        "sends": "sökorden, till din egen server, som skickar dem vidare till sökmotorer.",
+        "setup": "SearXNG är gratis och körs på din egen dator eller server. Den måste vara inställd på att ge resultat som JSON."
+      },
+      "brave": {
+        "name": "Brave Search",
+        "about": "Webbsökning med ett eget index.",
+        "sends": "sökorden och din nyckel.",
+        "setup": "Kräver en nyckel från brave.com/search/api. I december 2026 kostade det 5 dollar per 1 000 sökningar, med 5 dollar gratis varje månad."
+      },
+      "ecb": {
+        "name": "Europeiska centralbanken",
+        "about": "Referenskurser för 30 valutor, en gång varje arbetsdag.",
+        "sends": "ingenting om dig."
+      },
+      "page": {
+        "name": "Webbsidor",
+        "about": "Sidor från en sökning, eller som du länkar till.",
+        "sends": "sidans adress."
+      }
+    }
   }
 }

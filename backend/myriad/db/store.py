@@ -17,6 +17,15 @@ class Settings(BaseModel):
     theme: Literal["system", "light", "dark"] = "system"
     language: Literal["system", "en", "sv"] = "system"
     idle_minutes: int = Field(default=IDLE_MINUTES_DEFAULT, ge=0, le=1440)
+    # Live data from the internet. Downloading a model is something the user starts, and not a part.
+    network: Literal["offline", "ask", "automatic"] = "ask"
+    search: Literal["searxng", "brave"] | None = None
+    searxng_url: str | None = Field(default=None, max_length=300)
+    # Local addresses are blocked for everything else.
+    searxng_local: bool = False
+    # Which services have a key in the keychain. The keys themselves are never stored here, and this
+    # list cannot be changed through the settings.
+    keys_saved: list[str] = []
 
 
 Goal = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000)]
@@ -59,13 +68,18 @@ class Store:
         return Settings(**known)
 
     def save_settings(self, settings: Settings) -> Settings:
+        values = settings.model_dump(exclude={"keys_saved"})
         with self.db.connect() as conn:
             conn.executemany(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                [(k, json.dumps(v)) for k, v in settings.model_dump().items()],
+                [(k, json.dumps(v)) for k, v in values.items()],
             )
-        return settings
+        return self.settings()
+
+    def key_saved(self, name: str, saved: bool) -> None:
+        names = set(self.settings().keys_saved) - {name} | ({name} if saved else set())
+        self.set_value("keys_saved", sorted(names))
 
     def projects(self) -> list[Project]:
         with self.db.connect() as conn:
@@ -98,7 +112,11 @@ class Store:
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return json.loads(row["value"]) if row else None
 
-    def set_value(self, key: Literal["models_folder", "active_model"], value: str | None) -> None:
+    def set_value(
+        self,
+        key: Literal["models_folder", "active_model", "keys_saved"],
+        value: str | list[str] | None,
+    ) -> None:
         with self.db.connect() as conn:
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
