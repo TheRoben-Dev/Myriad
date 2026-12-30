@@ -152,6 +152,10 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     amounts, the verdict is that it can't be determined.
 55. **A fact may not say more than its quote.** Code also checks numbers in words, and a year alone is
     not a date. A time such as 6.30 is read as six and a half hours. If it can also be a decimal, the
-    user is asked. Code cannot check that the label fits the quote, so the quote is always shown.
+    user is asked. Code cannot check that the label fits the quote, so the quote is always shown. One
+    end of a range is not accepted as the amount.
 56. **The build checks its own sources.** They are found by themselves, so a packaging mistake would
     otherwise only show as a missing choice in Settings.
+57. **Rules about the web are only sent with something from the web.** In every prompt, they changed the
+    advice for a goal where nothing had been looked up. Without lookups, the rules are the same as in
+    milestone 4.

@@ -202,7 +202,7 @@ class Pipeline:
         return ask(
             self.runtime,
             step,
-            prompts.system(self.language, list(stakes)),
+            prompts.system(self.language, list(stakes), user),
             f"{user}\n\n{instructions}",
             shape,
             cancelled=self._cancelled,

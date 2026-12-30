@@ -116,5 +116,25 @@ def clock_time(number: float, minutes: bool, text: str) -> tuple[float, bool] | 
     return None
 
 
+_A = _NUMBER.pattern
+_CURRENCY = rf"(?:{_SPACE}?(?:[a-zåäö]+|[$€£%]|:-))?"
+_RANGE = re.compile(
+    rf"\b(?:between|from|at least|minimum(?: of)?|mellan|från|minst|lägst)\s+[$€£]?({_A}){_CURRENCY},?\s+"
+    rf"(?:(?:up )?to|and|but|or|(?:upp )?till|och|men)\s+"
+    rf"(?:(?:at most|no more than|a maximum of|maximum|högst|max|maximalt)\s+)?[$€£]?({_A})"
+    rf"|(?<![\d./:–-])({_A}){_SPACE}?[–-]{_SPACE}?({_A})(?![\d/:–-])",
+    re.IGNORECASE,
+)
+
+
+def is_end_of_range(number: float, text: str) -> bool:
+    """Whether the number is only the lowest or the highest of a range, such as `500–900`."""
+    for match in _RANGE.finditer(text):
+        low, high = (_readings(part) for part in match.groups() if part)
+        if min(low) < max(high) and abs(number) in low | high:
+            return True
+    return False
+
+
 def percentages(text: str) -> list[str]:
     return [m[0] for m in _PERCENT.finditer(text)]

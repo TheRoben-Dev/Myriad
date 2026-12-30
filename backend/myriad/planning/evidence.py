@@ -13,7 +13,7 @@ from ..files.tables import BadQuery
 from ..live.connectors.page import Page
 from ..models import ModelError
 from . import prompts
-from .numbers import clock_time, numbers_in, unsupported, unsupported_words
+from .numbers import clock_time, is_end_of_range, numbers_in, unsupported, unsupported_words
 from .schemas import (
     Evidence,
     Fact,
@@ -157,6 +157,11 @@ def _checked(
                 certain, doubt = False, doubt or _TWO_WAYS[language]
         elif found.number is None or abs(found.number) not in {abs(n) for n in written}:
             return f'"{found.label}": the number must be written in the quote'
+        elif is_end_of_range(found.number, found.quote):
+            return (
+                f'"{found.label}": the quote gives a range, so one number is wrong. '
+                'Use kind "text" with both ends'
+            )
         else:
             value = found.number
     elif found.kind == "date":

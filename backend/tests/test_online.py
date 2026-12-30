@@ -387,6 +387,43 @@ def test_numbers_in_words_must_be_in_the_quote():
     assert unsupported_words("one half, fem", {2}) == ["fem"]
 
 
+@pytest.mark.parametrize(
+    ("quote", "number", "fine"),
+    [
+        ("Avgiften är minst 2 500 och högst 75 000 kronor", 2500, False),
+        ("The fee is at least 2,500 SEK and at most 75,000 SEK", 75000, False),
+        ("It costs 500–900 kr", 500, False),
+        ("From 500 to 900 kr", 900, False),
+        ("Between 2023 and 2026 it cost 700 kr", 700, True),
+        ("At least 500 kr is needed", 500, True),
+        ("Now from 900 to 500 kr", 500, True),
+        ("On 2027-05-02 it cost 27 kr", 27, True),
+    ],
+)
+def test_one_end_of_a_range_is_not_the_amount(quote, number, fine):
+    assert isinstance(check(quote, kind="number", number=number, unit="SEK"), str) != fine
+
+
+def test_a_range_is_kept_as_text():
+    quote = "Avgiften är minst 2 500 och högst 75 000 kronor"
+    assert check(quote, kind="text", text="2 500 till 75 000 kronor").value
+
+
+def test_the_web_is_only_mentioned_when_something_was_looked_up(online):
+    """The rules about it changed what the model recommended for goals without any."""
+    online.run("understand")
+    online.run("questions")
+    use(online, network="offline")
+    online.run("plan")
+    assert online.script.asked
+    for _, [system, *_rest] in online.script.asked:
+        assert not any(word in system["content"] for word in ("online", "website", "<page>"))
+    use(online, network="automatic")
+    online.run("plan")
+    assert "<found_online>" in asked(online, "generate_plan")[-1][0]["content"]
+    assert "<page>" not in asked(online, "generate_plan")[-1][0]["content"]
+
+
 # Two currencies
 
 
