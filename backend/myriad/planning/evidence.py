@@ -1,16 +1,19 @@
 """Finds facts in the user's files. The model points, and code checks what it points at."""
 
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from ..config.files import SEARCH_CALLS, SEARCH_SIZE
+from ..config.live import PAGE_OLD_DAYS
 from ..db.files import Passage, StoredFile
 from ..files.tables import BadQuery
+from ..live.connectors.page import Page
 from ..models import ModelError
 from . import prompts
-from .numbers import numbers_in, unsupported
+from .numbers import clock_time, is_end_of_range, numbers_in, unsupported, unsupported_words
 from .schemas import (
     Evidence,
     Fact,
@@ -18,11 +21,13 @@ from .schemas import (
     FoundFacts,
     FoundQueries,
     FoundQuery,
+    Online,
     SearchWords,
     Understanding,
 )
 from .units import amount
 
+_KRONA = {"no": "NOK", "dk": "DKK", "is": "ISK"}
 Query = Callable[[str], tuple[list[str], list[tuple]]]
 
 
@@ -100,8 +105,35 @@ def _doubt(text: str | None, allowed: set[float]) -> str | None:
     return None if not text or unsupported(text, allowed) else text
 
 
+_MONTHS = (
+    r"jan", r"feb", r"mar(?:ch|s)?\b", r"apr", r"ma[yj]\b", r"jun", r"jul", r"aug", r"sep",
+    r"o[ck]t", r"nov", r"dec",
+)  # fmt: skip
+_TWO_WAYS = {
+    "en": "I do not know if this means hours and minutes or a decimal number.",
+    "sv": "Jag vet inte om det här är timmar och minuter eller ett decimaltal.",
+}
+
+
+def _written_out(day: date, quote: str, written: set[float]) -> bool:
+    """Whether the quote gives the day and the month. A year alone is not the first of January."""
+    if day.strftime("%Y%m%d") in quote or day.strftime("%y%m%d") in quote:
+        return True
+    month = re.search(rf"\b{_MONTHS[day.month - 1]}", quote, re.IGNORECASE)
+    if month:
+        return day.day in written
+    numbers = [float(n) for n in re.findall(r"\d+", quote)]
+    if day.day == day.month:
+        return numbers.count(day.day) >= 2
+    return {day.day, day.month} <= set(numbers)
+
+
 def _checked(
-    found: FoundFact, passages: list[Passage], file: StoredFile, currency: str | None
+    found: FoundFact,
+    passages: list[Passage],
+    file: StoredFile,
+    currency: str | None,
+    language: str = "en",
 ) -> Found | str:
     """The fact, or what is wrong with it."""
     quote = _plain(found.quote).strip("\"'. ")
@@ -110,22 +142,42 @@ def _checked(
         return f'The quote "{found.quote[:80]}" is not in the file word for word'
     written = numbers_in(found.quote)
     certain, value = found.certain and not where.scanned, None
+    doubt = _doubt(found.doubt, written)
     if found.kind == "number":
-        if found.number is None or abs(found.number) not in {abs(n) for n in written}:
+        # The first part of the unit decides, so 5:30 minutes per km is a time too.
+        first = re.split(r"\s*/\s*|\s+per\s+", (found.unit or "").strip())[0]
+        one = amount(1, first)
+        clock = None
+        if found.number is not None and one.dimensions == {"hours": 1}:
+            clock = clock_time(found.number, one.value < 1, found.quote)
+        if clock:
+            value, sure = clock
+            value = round(math.copysign(value, found.number), 4)
+            if not sure:
+                certain, doubt = False, doubt or _TWO_WAYS[language]
+        elif found.number is None or abs(found.number) not in {abs(n) for n in written}:
             return f'"{found.label}": the number must be written in the quote'
-        value = found.number
+        elif is_end_of_range(found.number, found.quote):
+            return (
+                f'"{found.label}": the quote gives a range, so one number is wrong. '
+                'Use kind "text" with both ends'
+            )
+        else:
+            value = found.number
     elif found.kind == "date":
         try:
             day = date.fromisoformat(found.date or "")
         except ValueError:
             return f'"{found.label}": date must be a real date as YYYY-MM-DD'
+        if not _written_out(day, found.quote, written):
+            return f'"{found.label}": the quote gives no day and month. Use kind "text" instead'
         # A year that is not written out was guessed.
         certain, value = certain and day.year in written, day.isoformat()
     else:
         value = (found.text or "").strip()
         if not value:
             return f'"{found.label}": text is missing'
-        if made_up := unsupported(value, written):
+        if made_up := unsupported(value, written) + unsupported_words(value, written):
             return f'"{found.label}": the number {made_up[0]} is not in the quote'
     return Found(
         label=found.label,
@@ -139,7 +191,7 @@ def _checked(
             place=where.place,
             where=where.where,
             quote=" ".join(found.quote.split()),
-            doubt=_doubt(found.doubt, written),
+            doubt=doubt,
             scanned=where.scanned,
             certain=certain,
             file_changed_at=file.changed_at,
@@ -279,8 +331,8 @@ def agree(fact: Fact, found: Found) -> bool | None:
     return _plain(str(fact.value)) == _plain(str(found.value))
 
 
-def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
-    """New and changed facts. A file never overrides what is known. If they differ, both are kept
+def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[Fact]:
+    """New and changed facts. A file or a website never overrides what is known. If they differ, both are kept
     until the user has chosen."""
     all_facts = {f.number: f for f in facts}
     changed: dict[int, Fact] = {}
@@ -298,7 +350,7 @@ def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
             if fits:
                 all_facts[target.number] = changed[target.number] = target.model_copy(
                     update={
-                        "source": "file",
+                        "source": source,
                         "status": status,
                         "value": str(item.value) if target.input == "text" else item.value,
                         "unit": item.unit if target.input == "number" else target.unit,
@@ -314,14 +366,16 @@ def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
                 status, conflict = "unsure", target.number
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
-            f.value is not None and agree(f, item) and _similar(f.label, item.label)
+            f.value is not None
+            and agree(f, item)
+            and (_similar(f.label, item.label) or _same_online(f, item))
             for f in all_facts.values()
         ):
             continue
         number = max(all_facts, default=0) + 1
         all_facts[number] = changed[number] = Fact(
             number=number,
-            source="file",
+            source=source,
             status=status,
             label=item.label,
             input=item.input,
@@ -331,6 +385,19 @@ def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
             conflicts_with=conflict,
         )
     return list(changed.values())
+
+
+def _same_online(fact: Fact, found: Found) -> bool:
+    """Two websites use different words for the same thing. The same value and one word in common are
+    enough, but only between two pages: one page can give the same price for two things."""
+    one, other = fact.evidence and fact.evidence.online, found.evidence.online
+    if not one or not other or one.url == other.url or found.input == "text":
+        return False
+
+    def stems(label: str) -> set[str]:
+        return {w[:5] for w in re.findall(r"[^\W\d_]{4,}", label.lower())}
+
+    return bool(stems(fact.label) & stems(found.label))
 
 
 def _similar(a: str, b: str) -> bool:
@@ -369,6 +436,38 @@ class Search:
             found = [f for f in found if f.answers in wanted]
         return merge(facts, found), read
 
+    def on_page(
+        self, page: Page, address: str, wanted: str | None, facts: list[Fact], now
+    ) -> list[Fact]:
+        """Facts from a web page. They are not about the user, so they never answer a question about
+        the user without being confirmed."""
+        words = {w.casefold() for text in (wanted, self._understanding.target) if text
+                 for w in re.findall(r"\w+", text)}  # fmt: skip
+        groups = batches(page.passages, words, 1)
+        if not groups:
+            return []
+        observed = date.fromisoformat(page.published) if page.published else None
+        file = StoredFile(
+            id="", name=page.site, size=0, changed_at=page.published or "", added_at="",
+            status="ready",
+        )  # fmt: skip
+        online = Online(
+            source="page", url=address, title=page.title, observed=observed,
+            fetched_at=now.isoformat(),
+            old_after=(observed or now.date()) + timedelta(days=PAGE_OLD_DAYS),
+        )  # fmt: skip
+        found = self._in_text(file, groups[0], facts, None, page=page, wanted=wanted)
+        for item in found:
+            evidence = item.evidence
+            evidence.online = online
+            if online.old_after <= self._today:
+                evidence.certain = False
+            if item.answers:
+                target = next((f for f in facts if f.ref == item.answers), None)
+                if target and target.status in ("asked", "unknown"):
+                    evidence.certain = False
+        return merge(facts, found, "web")
+
     def _words(self, source: Source, questions: list[Fact] | None, calls: int) -> set[str]:
         """Words to look for, in the language of the file. Only needed when it is long."""
         if sum(len(p.text) for p in source.passages) <= calls * SEARCH_SIZE:
@@ -392,26 +491,41 @@ class Search:
             words = []
         return {w.casefold() for text in [*words, *wanted] for w in re.findall(r"\w+", text)}
 
-    def _in_text(self, file, passages, facts, questions) -> list[Found]:
+    def _in_text(
+        self, file, passages, facts, questions, *, page: Page | None = None, wanted=None
+    ) -> list[Found]:
         results: list[Found] = []
-        currency = self._understanding.currency
+        # A Norwegian shop means its own kroner.
+        currency = _KRONA.get(page.site.rpartition(".")[2]) if page else None
+        currency = currency or ("SEK" if page else self._understanding.currency)
+
+        def checked(f: FoundFact) -> Found | str:
+            result = _checked(f, passages, file, currency, self._language)
+            if page and isinstance(result, Found):
+                # The label goes into later prompts, so it must not say more than the page does.
+                said = numbers_in(f.quote)
+                if made_up := unsupported(f.label, said) + unsupported_words(f.label, said):
+                    return f'"{f.label}": the number {made_up[0]} is not in the quote'
+                if isinstance(result.value, str) and len(result.value) > 200:
+                    return f'"{f.label}": text must be one short sentence'
+            return result
 
         def check(answer: FoundFacts) -> list[str]:
             results.clear()
             for f in answer.facts:
                 f.unit = in_language(f.unit, self._language)
-            checked = [_checked(f, passages, file, currency) for f in answer.facts]
-            results.extend(f for f in checked if isinstance(f, Found))
-            return [problem for problem in checked if isinstance(problem, str)]
+            found = [checked(f) for f in answer.facts]
+            results.extend(f for f in found if isinstance(f, Found))
+            return [problem for problem in found if isinstance(problem, str)]
 
         def drop_wrong(answer: FoundFacts) -> None:
-            answer.facts = [
-                f for f in answer.facts if isinstance(_checked(f, passages, file, currency), Found)
-            ]
+            answer.facts = [f for f in answer.facts if isinstance(checked(f), Found)]
 
         return self._run(
-            prompts.file_text(file.name, passages),
-            prompts.FIND_FACTS,
+            prompts.page_text(page, passages, wanted)
+            if page
+            else prompts.file_text(file.name, passages),
+            prompts.FIND_ON_PAGE if page else prompts.FIND_FACTS,
             FoundFacts,
             facts,
             questions,

@@ -6,7 +6,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from conftest import wait_for
+from conftest import FakeKeys, FakeWeb, wait_for
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -17,6 +17,7 @@ from myriad.db.plans import PlanStore
 from myriad.db.store import NewProject
 from myriad.files.shelf import Shelf
 from myriad.inference.base import Cancelled
+from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.planner import Planner
 
@@ -73,6 +74,7 @@ STEP_OF = {
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
+    "searches": "choose_searches", "queries.private": "review_queries", "pages": "pick_pages",
     "facts": "find_facts", "queries": "find_in_tables", "words": "search_words",
 }  # fmt: skip
 
@@ -89,11 +91,18 @@ class Script:
         self.block = False
 
     def chat(self, messages, *, schema, cancelled, **_):
-        name = next(n for field, n in STEP_OF.items() if field in schema["properties"])
+        fields = {*schema["properties"]}
+        if "PrivateQuery" in schema.get("$defs", {}):
+            fields = {"queries.private"}  # a table's queries have the same name
+        name = next(n for field, n in STEP_OF.items() if field in fields)
         self.asked.append((name, messages))
         if self.block:
             cancelled.wait(5)
             raise Cancelled
+        if name == "review_queries" and name not in self.answers:
+            count = messages[1]["content"].split("</queries>")[0].count("\n") - 1
+            answers = [{"number": n + 1, "private": False} for n in range(count)]
+            return SimpleNamespace(text=json.dumps({"queries": answers}), finished=True)
         if name == "split" and name not in self.answers:
             raise ModelError("bad_answer", name)
         answer = self.answers[name]
@@ -114,8 +123,15 @@ class Case:
     def __init__(self, store):
         self.script, self.plans, self.store = Script(), PlanStore(store.db), store
         self.shelf = Shelf(FileStore(store.db), store.db.path.parent / "files")
+        self.web = FakeWeb()
+        self.live = Live(store.db, store.settings, FakeKeys(), self.web)
         self.planner = Planner(
-            self.plans, self.script, self.shelf, currency=lambda: "EUR", today=lambda: TODAY
+            self.plans,
+            self.script,
+            self.shelf,
+            self.live,
+            currency=lambda: "EUR",
+            today=lambda: TODAY,
         )
         self.id = str(store.create_project(NewProject(goal="Save 100 000 kr in 6 months")).id)
         app = FastAPI()

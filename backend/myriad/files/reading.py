@@ -8,11 +8,12 @@ import csv
 import io
 import json
 import re
+import signal
 import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from ..config.files import OCR_PAGES_MAX, PASSAGE_SIZE, SHEETS_MAX, TEXT_MAX
+from ..config.files import OCR_PAGES_MAX, PASSAGE_SIZE, READ_SECONDS, SHEETS_MAX, TEXT_MAX
 from .ocr import NoReader, read_image
 from .tables import literal, load, table_name
 
@@ -31,6 +32,7 @@ class Content:
     def __init__(self, kind: str):
         self.kind, self.passages, self.tables, self.notes = kind, [], [], []
         self.size = 0
+        self.about: dict[str, str] = {}  # for web pages
 
     def add(self, place: str, where, text: str, *, scanned: bool = False) -> None:
         """`place` and `where` say where the text is, such as page 3."""
@@ -211,7 +213,11 @@ def read_text(path: Path, _: Path, content: Content) -> None:
     if path.suffix.lower() == ".txt":
         content.add("text", "", text)
         return
-    # In Markdown, each heading starts a section. Not inside a code block.
+    add_markdown(text, content)
+
+
+def add_markdown(text: str, content: Content) -> None:
+    """Each heading starts a section. Not inside a code block."""
     section, lines, code = "", [], False
     for line in text.splitlines():
         if line.startswith("```"):
@@ -221,6 +227,35 @@ def read_text(path: Path, _: Path, content: Content) -> None:
             section, lines = heading[1].strip()[:120], []
         lines.append(line)
     content.add("section", section, "\n".join(lines))
+
+
+def read_page(path: Path, _: Path, content: Content) -> None:
+    """The main text of a web page, without menus, advertising and text that is not shown."""
+    import trafilatura
+    from lxml import html
+
+    page = trafilatura.load_html(path.read_bytes())
+    if page is None:
+        raise Unreadable("file_empty")
+    for hidden in page.xpath(
+        "//*[@hidden or @aria-hidden='true' or contains(translate(@style, ' ', ''), 'display:none')"
+        " or contains(translate(@style, ' ', ''), 'visibility:hidden')]"
+    ):
+        if hidden.getparent() is not None:
+            hidden.drop_tree()
+    source = html.tostring(page, encoding="unicode")
+    about = trafilatura.extract_metadata(source, extensive=False)
+    published = about.date if about else None
+    if published and published <= date.today().isoformat():
+        content.about["published"] = published
+    if about and about.title:
+        content.about["title"] = " ".join(about.title.split())
+    text = trafilatura.extract(
+        source, output_format="markdown", include_comments=False, include_tables=True,
+        include_formatting=True, favor_recall=True,
+    )  # fmt: skip
+    # Marks for bold text would keep a quote from matching what the page says.
+    add_markdown(re.sub(r"\*\*|__", "", text or ""), content)
 
 
 def read_picture(path: Path, _: Path, content: Content) -> None:
@@ -236,13 +271,13 @@ READERS = {
     ".csv": read_csv, ".tsv": read_csv, ".xlsx": read_excel, ".json": read_json,
     ".parquet": read_parquet, ".pdf": read_pdf, ".docx": read_word, ".txt": read_text,
     ".md": read_text, ".markdown": read_text, ".png": read_picture, ".jpg": read_picture,
-    ".jpeg": read_picture,
+    ".jpeg": read_picture, ".html": read_page,
 }  # fmt: skip
 
 
 def read(path: Path, out: Path) -> dict:
     kind = path.suffix.lower()
-    content = Content(KINDS[kind])
+    content = Content(KINDS.get(kind, "document"))  # web pages are only read by Myriad itself
     try:
         READERS[kind](path, out, content)
     except Unreadable as error:
@@ -256,10 +291,13 @@ def read(path: Path, out: Path) -> dict:
         "passages": content.passages,
         "tables": content.tables,
         "notes": content.notes,
+        "about": content.about,
     }
 
 
 def main(arguments: list[str]) -> int:
+    if hasattr(signal, "alarm"):
+        signal.alarm(READ_SECONDS + 5)  # ends this process even if Myriad is gone
     path, out = map(Path, arguments)
     (out / "content.json").write_text(json.dumps(read(path, out)), encoding="utf-8")
     return 0

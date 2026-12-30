@@ -27,6 +27,8 @@ from .hardware import detect
 from .inference.llama import LlamaBackend
 from .inference.runtime import Runtime
 from .lifecycle import AlreadyRunning, RunRecord
+from .live.base import connectors
+from .live.gateway import Live
 from .models.catalog import load_catalog
 from .models.library import Library
 from .planning.planner import Planner
@@ -44,6 +46,10 @@ def announce(message: dict) -> None:
 def main() -> int:
     if sys.argv[1:2] == ["read-file"]:
         return reading.main(sys.argv[2:])
+    if sys.argv[1:2] == ["sources"]:
+        # The build compares this with the code, because a packaged app can lack a part of it.
+        print(" ".join(sorted(connectors())), flush=True)
+        return 0
     parser = argparse.ArgumentParser(prog="myriad-backend")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--engine-dir", type=Path, required=True)
@@ -94,7 +100,8 @@ def main() -> int:
             on_start=record.add_child,
             on_stop=record.remove_child,
         )
-        planner = Planner(PlanStore(db), runtime, shelf, currency=local_currency)
+        live = Live(db, store.settings)
+        planner = Planner(PlanStore(db), runtime, shelf, live, currency=local_currency)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]

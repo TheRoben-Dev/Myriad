@@ -1,5 +1,5 @@
 import pytest
-from conftest import wait_for, write_gguf
+from conftest import FakeKeys, FakeWeb, wait_for, write_gguf
 from fastapi.testclient import TestClient
 
 from myriad.api.app import APP_ORIGIN, DEV_ORIGIN, create_app
@@ -8,6 +8,7 @@ from myriad.db.plans import PlanStore
 from myriad.files.shelf import Shelf
 from myriad.inference.llama import LlamaBackend
 from myriad.inference.runtime import Runtime
+from myriad.live.gateway import Live
 from myriad.models.catalog import load_catalog
 from myriad.models.library import Library
 from myriad.planning.planner import Planner
@@ -30,7 +31,12 @@ def client(tmp_path, store, fake_engine):
         "127.0.0.1:5000",
         library,
         runtime,
-        Planner(PlanStore(store.db), runtime, shelf),
+        Planner(
+            PlanStore(store.db),
+            runtime,
+            shelf,
+            Live(store.db, store.settings, FakeKeys(), FakeWeb()),
+        ),
         shelf,
     )
     yield TestClient(app, base_url="http://127.0.0.1:5000")
@@ -112,3 +118,32 @@ def test_model_errors_have_codes(client):
     )
     bad = client.post("/models/qwen3.5-4b/load", json={"context": 5}, headers=AUTH)
     assert bad.status_code == 422
+
+
+def test_keys_for_live_data_are_never_given_back(client, store):
+    listed = client.get("/live", headers=AUTH).json()
+    assert {s["name"]: s["needs_key"] for s in listed} == {
+        "brave": True, "ecb": False, "page": False, "searxng": False,
+    }  # fmt: skip
+    wrong = client.put("/live/keys/brave", json={"key": "short"}, headers=AUTH)
+    assert wrong.status_code == 422
+    assert client.put("/live/keys/ecb", json={"key": "k" * 20}, headers=AUTH).status_code == 404
+    spaces = client.put("/live/keys/brave", json={"key": "two words here"}, headers=AUTH)
+    assert spaces.json()["error"]["code"] == "bad_key"
+    saved = client.put("/live/keys/brave", json={"key": "k" * 20}, headers=AUTH)
+    assert saved.status_code == 204
+    settings = client.get("/settings", headers=AUTH)
+    assert settings.json()["keys_saved"] == ["brave"] and "k" * 20 not in settings.text
+    assert client.delete("/live/keys/brave", headers=AUTH).status_code == 204
+    assert client.get("/settings", headers=AUTH).json()["keys_saved"] == []
+
+
+def test_the_search_service_can_be_tested(client):
+    refused = client.post("/live/test", headers=AUTH).json()
+    assert refused["error"]["code"] == "no_search"
+    bad = client.put("/settings", json={"searxng_url": "file:///x"}, headers=AUTH)
+    assert bad.json()["error"]["code"] == "bad_address"
+    chosen = {"search": "searxng", "searxng_url": "https://searx.example"}
+    assert client.put("/settings", json=chosen, headers=AUTH).status_code == 200
+    down = client.post("/live/test", headers=AUTH).json()
+    assert down["error"]["code"] == "site_unreachable"

@@ -3,10 +3,13 @@
 import re
 import threading
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import date, datetime
 
 from ..config.estimates import QUESTIONS_MAX, QUESTIONS_PER_ROUND
+from ..config.live import PAGES_PER_SEARCH, RESULTS_SHOWN, SEARCHES_MAX
 from ..inference.runtime import Runtime
+from ..live.connectors.page import Page
+from ..live.search import Result
 from ..models import ModelError
 from . import prompts
 from .ask import ask
@@ -20,8 +23,10 @@ from .calculate import (
     total_days,
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
+from .currencies import RATE_LABEL, compares_without_rate, rates_missing
 from .evidence import Search
 from .numbers import numbers_in, percentages, unsupported
+from .privacy import private_details
 from .schemas import (
     READER,
     Answer,
@@ -37,18 +42,22 @@ from .schemas import (
     GoalNumber,
     HarmReview,
     ParsedGoal,
+    PickedPages,
     Plan,
     ProposedAmounts,
     ProposedChecks,
+    QueryReview,
     Question,
     Questions,
     Reason,
     Role,
+    Searches,
     SplitOptions,
     Understanding,
     Verdict,
     Weighing,
 )
+from .schemas import Search as WebSearch
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -122,6 +131,9 @@ _CURRENCY = re.compile(
     r"yen|jpy|zloty|pln|rupees?|inr|cad|aud)\b)"
 )
 _MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
+_NO_RATE = (
+    "There is no exchange rate, so do not say if an amount in one currency covers one in another"
+)
 _IMPOSSIBLE = re.compile(r"\b(?:impossible|omöjlig\w*)\b", re.IGNORECASE)
 _VERDICT = re.compile(
     r"\b(?:(?:im|un)?possible|(?:un)?realistic|(?:in|un)?feasible|(?:o)?möjligt?|(?:o)?realistiskt?"
@@ -168,19 +180,29 @@ class Pipeline:
         today: date,
         cancelled: threading.Event,
         progress: Callable[[str], None],
+        *,
+        online: bool = False,
     ):
+        """`online` says that things can be looked up on the web after the questions."""
         self.runtime = runtime
         self.language = language
         self.today = today
         self._cancelled = cancelled
         self._progress = progress
+        self._online = online
+        # What could not be looked up, so that the plan does not take it for known.
+        self.not_found: list[str] = []
+
+    def _situation(self, understanding: Understanding, facts: list[Fact]) -> str:
+        missing = rates_missing(understanding, facts)
+        return prompts.situation(understanding, facts, self.today, self.not_found, missing)
 
     def _ask(self, step: str, user: str, instructions: str, shape, stakes=(), facts=(), **options):
         """`facts` are written out where the model used their names, such as F2."""
         return ask(
             self.runtime,
             step,
-            prompts.system(self.language, list(stakes)),
+            prompts.system(self.language, list(stakes), user),
             f"{user}\n\n{instructions}",
             shape,
             cancelled=self._cancelled,
@@ -425,7 +447,11 @@ class Pipeline:
         answer = self._ask(
             "find_gaps",
             user,
-            prompts.NEXT_QUESTIONS.format(limit=limit, currency=currency)
+            prompts.NEXT_QUESTIONS.format(
+                limit=limit,
+                currency=currency,
+                online=prompts.FOUND_ONLINE_LATER if self._online else "",
+            )
             + (
                 prompts.CHOOSE_QUESTIONS.format(language=prompts.LANGUAGES[self.language])
                 if understanding.options
@@ -470,6 +496,105 @@ class Pipeline:
         unit = amount(1, with_period(question.unit, question.question))
         return "spending_limit" if "days" not in unit.dimensions else "other"
 
+    # Online
+
+    def searches(
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        earlier: Iterable[str],
+        files: Iterable[str],
+    ) -> list[WebSearch]:
+        """What to search for on the web. Queries with private details never leave this function."""
+        self._progress("choose_searches")
+        earlier, files = list(earlier), list(files)
+
+        def problems(query: str) -> list[str]:
+            found = private_details(query, facts, self.today.year, files)
+            if any(same_question(query, e) for e in earlier):
+                found.append("One of the queries has been searched for already")
+            return found
+
+        def check(answer: Searches) -> list[str]:
+            return [p for s in answer.searches for p in problems(s.query)]
+
+        def drop_wrong(answer: Searches) -> None:
+            answer.searches = [s for s in answer.searches if not problems(s.query)]
+
+        user = (
+            prompts.situation(understanding, facts, self.today)
+            + "\n<searched_already>\n"
+            + ("\n".join(f"- {query}" for query in earlier) or "- none")
+            + "\n</searched_already>"
+        )
+        try:
+            answer = self._ask(
+                "choose_searches",
+                user,
+                prompts.CHOOSE_SEARCHES.format(limit=SEARCHES_MAX),
+                Searches,
+                check=check,
+                without=drop_wrong,
+            )
+            chosen = list({s.query.casefold(): s for s in answer.searches}.values())[:SEARCHES_MAX]
+            if not chosen:
+                return []
+            # Asked separately and without the situation. A name can only be recognised by reading.
+            review = self._ask(
+                "choose_searches",
+                "<queries>\n"
+                + "\n".join(f"{n}. {s.query}" for n, s in enumerate(chosen, 1))
+                + "\n</queries>",
+                prompts.REVIEW_QUERIES,
+                QueryReview,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return []  # the plan can be made without
+        # A query that the answer leaves out has not been cleared.
+        fine = {q.number for q in review.queries if not q.private}
+        fine -= {q.number for q in review.queries if q.private}
+        return [s for n, s in enumerate(chosen, 1) if n in fine]
+
+    def pick_pages(self, query: str, reason: str | None, results: list[Result]) -> list[Result]:
+        """The model only chooses numbers, so it cannot come up with an address of its own."""
+        shown = results[:RESULTS_SHOWN]
+
+        def check(answer: PickedPages) -> list[str]:
+            wrong = any(not 1 <= n <= len(shown) for n in answer.pages)
+            return [f"pages may only contain numbers from 1 to {len(shown)}"] if wrong else []
+
+        def drop_wrong(answer: PickedPages) -> None:
+            answer.pages = [n for n in answer.pages if 1 <= n <= len(shown)]
+
+        try:
+            answer = self._ask(
+                "look_up",
+                prompts.results_text(query, reason, shown),
+                prompts.PICK_PAGES.format(limit=PAGES_PER_SEARCH),
+                PickedPages,
+                check=check,
+                without=drop_wrong,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return []
+        return [shown[n - 1] for n in dict.fromkeys(answer.pages)][:PAGES_PER_SEARCH]
+
+    def read_page(
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        page: Page,
+        address: str,
+        wanted: str | None,
+        now: datetime,
+    ) -> list[Fact]:
+        search = Search(self._ask, understanding, self.today, self.language)
+        return search.on_page(page, address, wanted, facts, now)
+
     # Plan
 
     def checks(self, understanding: Understanding, facts: list[Fact]) -> list[Check]:
@@ -482,8 +607,12 @@ class Pipeline:
         if len(values) < 2:
             return []
         self._progress("check_numbers")
-        situation = prompts.situation(understanding, facts, self.today)
+        situation = self._situation(understanding, facts)
         names = ", ".join(values)
+        # What a website says is not enough to call a goal impossible. A central bank's rate is.
+        from_pages = {
+            f.ref for f in facts if f.source == "web" and f.evidence and f.evidence.place != "rate"
+        }
         results: list[Check] = []
 
         def check(answer: ProposedChecks) -> list[str]:
@@ -517,7 +646,9 @@ class Pipeline:
                 if not review.calculation_right:
                     continue
                 around = (review.way_around or "").strip().lower()
-                result = result.model_copy(update={"hard": around in ("", "null", "none")})
+                used = set(re.findall(r"F\d+", result.needed_formula + result.available_formula))
+                hard = around in ("", "null", "none") and not used & from_pages
+                result = result.model_copy(update={"hard": hard})
             confirmed.append(result)
         return confirmed
 
@@ -526,9 +657,7 @@ class Pipeline:
 
     def plan(self, understanding: Understanding, facts: list[Fact], checks: list[Check]) -> Plan:
         stakes = understanding.stakes
-        situation = (
-            prompts.situation(understanding, facts, self.today) + "\n" + prompts.checks_text(checks)
-        )
+        situation = self._situation(understanding, facts) + "\n" + prompts.checks_text(checks)
         allowed = supported_numbers(understanding, facts, self.today)
         for c in checks:
             for value in (c.needed, c.available):
@@ -550,7 +679,10 @@ class Pipeline:
             carry_out = prompts.PLAN_CHOICE if chosen else prompts.PLAN_UNDECIDED
 
         def meaning(answer: Answer) -> list[str]:
-            """A gain that is called a loss, or a target that is not reached after all."""
+            """A gain that is called a loss, or a target that is not reached after all. Also amounts in
+            two currencies that are compared without a rate."""
+            if any(compares_without_rate(t, understanding, facts) for t in _texts(answer)):
+                return [_NO_RATE]
             if not weighing:
                 return []
             about = (amounts, comparisons, facts)
@@ -793,13 +925,26 @@ class Pipeline:
             understanding.stakes,
             facts,
             check=assessment_problems,
-            wording=lambda a: claims(a, _IMPOSSIBLE),
+            wording=lambda a: (
+                claims(a, _IMPOSSIBLE)
+                + [_NO_RATE for t in _texts(a) if compares_without_rate(t, understanding, facts)][
+                    :1
+                ]
+            ),
             without=drop_reasons,
         )
         # A reason must not contradict the verdict, as long as another one is left.
         fitting = [r for r in assessment.reasons if not _IMPOSSIBLE.search(r)]
-        assessment.reasons = fitting or assessment.reasons
-        verdict = decide(understanding, facts, checks, days, cost, assessment, self.today)
+        assessment.reasons = [
+            r
+            for r in fitting or assessment.reasons
+            if not compares_without_rate(r, understanding, facts)
+        ]
+        missing = [
+            RATE_LABEL[self.language].format(base=base, quote=quote)
+            for base, quote in rates_missing(understanding, facts, only_users=True)
+        ]
+        verdict = decide(understanding, facts, checks, days, cost, assessment, self.today, missing)
         return verdict, assessment.urgent_safety
 
     def _plan_problems(
@@ -846,7 +991,7 @@ class Pipeline:
             shown |= {float(v) for v in reason.values.values() if isinstance(v, int | float)}
             shown |= numbers_in(reason.text or "")
         user = (
-            prompts.situation(plan.understanding, plan.facts, self.today)
+            self._situation(plan.understanding, plan.facts)
             + "\n"
             + prompts.result_text(plan.verdict, plan, critique)
             + (

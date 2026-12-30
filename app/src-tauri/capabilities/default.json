@@ -1,6 +1,13 @@
 {
   "identifier": "default",
-  "description": "The window may only use core features and Myriad's own commands, and ask for a file or folder",
+  "description": "The window may only use core features and Myriad's own commands, ask for a file or folder, and open web pages in the browser",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+    }
+  ]
 }

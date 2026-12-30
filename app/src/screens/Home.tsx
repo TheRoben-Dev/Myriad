@@ -14,7 +14,7 @@ const tone = ({ verdict }: Project): Tone => {
 };
 /** How much of the cube is filled: understood, asked about, ready, planned. */
 const FILLED: Record<Project["stage"], number> = {
-  new: 0, declined: 0, support: 0, understood: 2, interview: 4, ready: 8, blocked: 8, planned: 12,
+  new: 0, declined: 0, support: 0, understood: 2, interview: 4, ready: 8, lookups: 8, blocked: 8, planned: 12,
 };
 
 export function Home(props: {

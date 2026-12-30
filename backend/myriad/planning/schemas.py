@@ -129,6 +129,31 @@ class FoundQueries(Answer):
     queries: list[FoundQuery] = Field(max_length=5)
 
 
+# Live data
+
+
+class Search(Answer):
+    query: Text
+    reason: Text
+
+
+class Searches(Answer):
+    searches: list[Search] = Field(max_length=3)
+
+
+class PrivateQuery(Answer):
+    number: int
+    private: bool
+
+
+class QueryReview(Answer):
+    queries: list[PrivateQuery] = Field(max_length=3)
+
+
+class PickedPages(Answer):
+    pages: list[int] = Field(max_length=2)
+
+
 # 3. propose_checks
 
 
@@ -283,12 +308,25 @@ class Understanding(BaseModel):
     reader: int = 1
 
 
+class Online(BaseModel):
+    """Where on the internet a fact comes from, and when it was true."""
+
+    source: str  # the connector
+    url: str
+    title: str
+    # When the source says that it was published or observed. None if it does not say.
+    observed: date | None
+    fetched_at: str
+    old_after: date  # from then on it is shown as old
+
+
 class Evidence(BaseModel):
-    """Where in a file a fact was found. Either a quote or a query, both checked by code."""
+    """Where in a file or online a fact was found. Quotes and queries are checked by code. For a
+    website, `file` is its name."""
 
     file_id: str
     file: str
-    place: Literal["page", "section", "sheet", "text", "image", "table"]
+    place: Literal["page", "section", "sheet", "text", "image", "table", "rate"]
     where: str
     quote: str | None = None
     sql: str | None = None
@@ -299,11 +337,12 @@ class Evidence(BaseModel):
     certain: bool
     file_changed_at: str
     found_at: str
+    online: Online | None = None
 
 
 class Fact(BaseModel):
     number: int
-    source: Literal["goal", "answer", "file"]
+    source: Literal["goal", "answer", "file", "web"]
     # unsure: found in a file, and waits for the user. unused: another value was chosen.
     status: Literal["asked", "known", "unknown", "unsure", "unused"]
     label: str
@@ -321,6 +360,41 @@ class Fact(BaseModel):
     @property
     def ref(self) -> str:
         return f"F{self.number}"
+
+
+class Sent(BaseModel):
+    """One request that has left the computer, or that was answered from an earlier one."""
+
+    url: str
+    at: str
+    cached: bool
+    error: str | None = None
+
+
+class Lookup(BaseModel):
+    """Something to find online."""
+
+    number: int
+    kind: Literal["search", "page", "rate"]
+    # skipped: the user said no.
+    status: Literal["proposed", "approved", "skipped", "done", "failed"]
+    query: str | None = None
+    url: str | None = None
+    base: str | None = None
+    quote: str | None = None
+    reason: str | None = None  # written by the model, for a search
+    sent: list[Sent] = []
+    found: int = 0  # facts
+    error: str | None = None
+
+    @property
+    def wanted(self) -> dict:
+        """The input of its connector."""
+        return {
+            "search": {"query": self.query},
+            "page": {"url": self.url},
+            "rate": {"base": self.base, "quote": self.quote},
+        }[self.kind]
 
 
 class Range(BaseModel):

@@ -13,9 +13,11 @@ from ..db.store import NewProject, Project, Settings, Store
 from ..files.shelf import Shelf
 from ..hardware import Hardware, detect
 from ..inference.runtime import Runtime
+from ..live.net import origin
 from ..models import ModelError
 from ..models.library import Library
 from ..planning.planner import Planner
+from .live import live_routes
 from .models import model_routes
 from .plans import plan_routes
 
@@ -70,6 +72,7 @@ def create_app(
 
     app.include_router(model_routes(library, runtime))
     app.include_router(plan_routes(planner.plans, planner, shelf))
+    app.include_router(live_routes(planner.live, store))
 
     @app.get("/health")
     def health() -> Health:
@@ -90,6 +93,8 @@ def create_app(
 
     @app.put("/settings")
     def put_settings(settings: Settings) -> Settings:
+        if settings.searxng_url:
+            origin(settings.searxng_url)
         return store.save_settings(settings)
 
     @app.get("/projects")

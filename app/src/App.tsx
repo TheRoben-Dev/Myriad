@@ -146,6 +146,7 @@ export function App() {
               problem={project.problem}
               onBack={() => show("home")}
               onModels={() => show("models")}
+              onSettings={() => show("settings")}
             />
           ) : (
             <Home start={projects} left={left} onOpen={open} />

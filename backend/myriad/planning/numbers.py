@@ -65,5 +65,99 @@ def unsupported(text: str, allowed: Iterable[float]) -> list[str]:
     ]
 
 
+def unsupported_words(text: str, allowed: Iterable[float]) -> list[str]:
+    """Numbers in words, such as `five months`, that are not among the allowed ones. One and half are
+    left out, because they are ordinary words in most sentences."""
+    allowed, wrong = set(allowed), []
+    words = re.findall(r"[a-zåäö]+", text.lower())
+    n = 0
+    while n < len(words):
+        value, first = _WORDS.get(words[n], 0), words[n]
+        after = _WORDS.get(words[n + 1], 0) if n + 1 < len(words) else 0
+        n += 1
+        if value <= 1:
+            continue
+        meant = {value}
+        if 20 <= value <= 90 and 1 <= after <= 9:
+            meant, n = {value + after}, n + 1  # twenty-five
+        if n < len(words) and words[n] in _SCALES and len(words[n]) > 2:
+            meant, n = {m * _SCALES[words[n]] for m in meant}, n + 1
+        if not meant & allowed:
+            wrong.append(first)
+    return wrong
+
+
+# 6:30 or 6.30, with seconds or without
+_CLOCK = re.compile(r"(?<![\d.,:])(\d{1,3})([.:])([0-5]\d)(?:\2([0-5]\d))?(?![.,:]?\d)")
+_WORK_WORD = re.compile(r"\s*(tim(?:mar|me|mes)?\b)|\s*(?:h|hours?|hrs?|min\w*)\b", re.IGNORECASE)
+
+
+def clock_time(number: float, minutes: bool, text: str) -> tuple[float, bool] | None:
+    """What a duration such as `6.30` is in hours, or in minutes if the unit is minutes, and whether
+    that is certain. None if `number` is not written like that in the text."""
+    elsewhere = numbers_in(_CLOCK.sub(" ", text))
+    for match in _CLOCK.finditer(text):
+        big, mark, small, last = match[1], match[2], match[3], match[4]
+        value = int(big) + int(small) / 60 + int(last or 0) / 3600
+        if last and minutes:
+            value *= 60
+        readings = {float(big), float(f"{big}.{small}"), value}
+        if not any(abs(abs(number) - r) < 0.006 for r in readings) or abs(number) in elsewhere:
+            continue
+        if mark == "." and not last:
+            if not int(big):
+                return None  # 0.30 is a decimal
+            unit = _WORK_WORD.match(text, match.end())
+            if unit and not unit[1]:
+                # "6.30 hours" can be either. Swedish writes decimals with a comma, so there it is a
+                # clock.
+                return float(f"{big}.{small}"), False
+        return value, True
+    return None
+
+
+_N = _NUMBER.pattern
+_AFTER = rf"(?:{_SPACE}?([a-zåäö]+|[$€£%]|:-))?"
+_ABOUT = r"(?:(?:about|around|roughly|ungefär|cirka|ca\.?|runt)\s+)?[$€£]?"
+_GAP = r"[^\d.!?;]{0,40}?"  # a few words in the same sentence
+_RANGES = [
+    # from 500 to 900, between about 500 and 900
+    re.compile(
+        rf"\b(?:between|from|mellan|från)\s+{_ABOUT}({_N}){_AFTER},?\s+"
+        rf"(?:(?:up )?to|and|(?:upp )?till|och)\s+{_ABOUT}({_N}){_AFTER}",
+        re.IGNORECASE,
+    ),
+    # at least 500 and at most 900, "som minst bli 500 kr och som högst 900 kr"
+    re.compile(
+        rf"\b(?:at least|no less than|minimum|minst|lägst)\b{_GAP}({_N}){_AFTER}{_GAP}"
+        rf"\b(?:at most|no more than|up to|max\w*|högst|upp till)\b{_GAP}({_N}){_AFTER}",
+        re.IGNORECASE,
+    ),
+    # 500–900
+    re.compile(rf"(?<![\d./:–-])({_N})()\s?[–-]\s?({_N})(?![\d/:–-])()"),
+]
+_LINKS = {"and", "but", "to", "or", "och", "men", "till", "eller", "som", "up", "upp", "at"}
+_KRONOR = {"kr", "krona", "kronor", "sek"}
+
+
+def _same_unit(one: str | None, other: str | None) -> bool:
+    """At least 4 weeks and at most 900 kr are two things. Units that are left out can be the same."""
+    a, b = ((unit or "").lower() for unit in (one, other))
+    if not a or not b or a in _LINKS or b in _LINKS:
+        return True
+    return a[:4] == b[:4] or {a, b} <= _KRONOR
+
+
+def is_end_of_range(number: float, text: str) -> bool:
+    """Whether the number is only the lowest or the highest of a range, such as `500–900`."""
+    for pattern in _RANGES:
+        for match in pattern.finditer(text):
+            low, high = _readings(match[1]), _readings(match[3])
+            fits = min(low) < max(high) and _same_unit(match[2], match[4])
+            if fits and abs(number) in low | high:
+                return True
+    return False
+
+
 def percentages(text: str) -> list[str]:
     return [m[0] for m in _PERCENT.finditer(text)]
