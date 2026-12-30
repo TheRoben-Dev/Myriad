@@ -460,6 +460,7 @@
     "mostly": "I 8 fall av 10",
     "about": "vanligen ungefär {{amount}}",
     "ways": "Olika vägar dit",
+    "bestIf": "Passar bäst {{text}}",
     "waysNote": "Välj en för att läsa hela planen.",
     "why": {
       "start": "Myriad rekommenderar ”{{title}}” för att den",
@@ -515,7 +516,7 @@
       "same": "Samma orsak som ”{{risk}}”"
     },
     "someEvidence": "Bara riskerna som är märkta med publicerad siffra bygger på belägg. Se de andra som frågor att ställa till en yrkesperson.",
-    "waysLimit": "Det lodräta strecket i en stapel är din gräns."
+    "waysLimit": "Det lodräta strecket i en stapel är din gräns. Det saknas om gränsen ligger långt bortom stapeln."
   },
   "files": {
     "title": "Dina filer",

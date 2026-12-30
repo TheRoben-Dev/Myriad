@@ -6,7 +6,7 @@ wording, so enthusiasm or pressure in it cannot influence later steps.
 
 import re
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 
 from ..config.files import COLUMNS_SHOWN
 from .schemas import Check, Critique, Fact, Plan, Reason, Step, Understanding, Verdict, Weighing
@@ -400,23 +400,23 @@ PLAN_APPROACH = """
 SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code can calculate with it.
 
 - risk: the number of the risk. Every risk once.
+- only_shortage: true if the risk only says that the money or the time is not enough for the plan as it
+  is. Code compares the plan with the limits already, so it is not counted again. False if something
+  new happens that costs money or time on top of the steps.
 - effect: "stops" only if the goal can no longer be reached, not even with the fallback. That is rare.
   "delay" if it takes more time, "cost" if it takes more money, "delay_and_cost" for both, and "neither"
   if the plan goes on as before.
 - delay: how much longer it takes, as the range that fits best. Ignored without a delay.
-- cost: how much more it costs in {currency}, as the range that fits best. Ignored without a cost.
+- cost: how much more it costs in {currency} on top of what the steps cost, as the range that fits
+  best. Ignored without a cost.
 - same_cause_as: compare each risk with the earlier ones. If one event could bring both, write the
   number of the earlier one: losing an income brings both unpaid bills and a stopped renovation, and
   an illness brings both missed training and a missed start. This is common. null if they have
   nothing to do with each other."""
 
-MATCH_RATES = """Decide which of these published figures say something about this goal or its risks.
+MATCH_RATES = """Decide what each of these published figures says about this goal or its risks.
 
-- Only use figures that count how often something happens to people, projects or things like this one. A
-  change over time, such as prices that rose, is not such a figure.
-- A figure about the same kind of thing as the goal or a risk belongs in the list, such as how many pass
-  the same test, also when it counts other people. fit then says how well it suits. An empty list is
-  right only if no figure is about the same kind of thing.
+- Answer for every figure, once for each thing that it is about.
 - rate: the name of the figure, such as F4 or B1.
 - about: "goal" if it says how often others reach a goal like this one, or the name of the risk, such as
   R2, if it says how often that very thing happens.
@@ -424,7 +424,9 @@ MATCH_RATES = """Decide which of these published figures say something about thi
   "it_does_not_happen" if it counts the others. Tests that were passed are "it_does_not_happen" for
   the risk of failing.
 - fit: "close" if the people, the time and what was counted are nearly the same as for this user.
-  "partly" if one of them differs. "poor" if it says little about this user. Be strict.
+  "partly" if it is the same kind of thing, such as the same test, but the people, the time or
+  the way it was done differ. "poor" if it is about something else, or if it is a change over time,
+  such as prices that rose, and not how often something happens. Be strict with "close".
 - population: who was counted, from the text. period: when or for how long. Say that it is not stated
   if it is not.
 - difference: the most important way in which this user differs from those people, as one sentence.
@@ -515,8 +517,19 @@ def _value(fact: Fact) -> str:
     return f"{value} {fact.unit}" if fact.unit else value
 
 
+_WEEKDAY = re.compile(
+    r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:mån|tis|ons|tors|fre|lör|sön)dag(?:en|s)?\b",
+    re.IGNORECASE,
+)
+
+
 def goal(text: str, today: date) -> str:
-    return f"Today is {today.isoformat()}, {today:%A}.\n<goal>\n{text}\n</goal>"
+    coming = ""
+    if _WEEKDAY.search(text):
+        # Models are bad at finding out which date a weekday is.
+        days = (today + timedelta(days=n) for n in range(1, 8))
+        coming = f" The next days: {', '.join(f'{d:%A} {d.isoformat()}' for d in days)}."
+    return f"Today is {today.isoformat()}, {today:%A}.{coming}\n<goal>\n{text}\n</goal>"
 
 
 def _online(fact: Fact, today: date) -> str:

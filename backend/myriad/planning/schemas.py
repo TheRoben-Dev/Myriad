@@ -278,6 +278,7 @@ class Critique(Answer):
 
 class RiskSize(Answer):
     risk: int
+    only_shortage: bool
     effect: Literal["stops", "delay", "cost", "delay_and_cost", "neither"]
     delay: Duration
     cost: Cost
@@ -299,7 +300,7 @@ class RateMatch(Answer):
 
 
 class RateMatches(Answer):
-    matches: list[RateMatch] = Field(max_length=6)
+    matches: list[RateMatch] = Field(max_length=12)
 
 
 # 6. assess_goal

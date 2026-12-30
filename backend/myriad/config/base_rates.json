@@ -3,7 +3,7 @@
   "rates": [
     {
       "id": "business-1-year", "low": 0.82, "high": 0.82,
-      "words": [["start", "open", "launch", "found", "run", "öppna", "driva"], ["business", "company", "café", "cafe", "restaurant", "shop", "store", "firm", "startup", "bakery", "företag", "bolag", "butik", "restaurang", "bageri", "firma"]],
+      "words": [["start", "open", "launch", "found", "run", "öppna", "driva"], ["business", "company", "café", "cafe", "kafé", "kafe", "restaurant", "shop", "store", "firm", "startup", "bakery", "företag", "bolag", "butik", "restaurang", "bageri", "firma"]],
       "what": {"en": "New businesses that still existed one year later", "sv": "Nya företag som fanns kvar ett år senare"},
       "population": {"en": "Businesses in the EU, all industries", "sv": "Företag i EU, alla branscher"},
       "period": {"en": "Started in 2018, followed until 2019", "sv": "Startade 2018, följda till 2019"},
@@ -12,7 +12,7 @@
     },
     {
       "id": "business-5-years", "low": 0.45, "high": 0.45,
-      "words": [["start", "open", "launch", "found", "run", "öppna", "driva"], ["business", "company", "café", "cafe", "restaurant", "shop", "store", "firm", "startup", "bakery", "företag", "bolag", "butik", "restaurang", "bageri", "firma"]],
+      "words": [["start", "open", "launch", "found", "run", "öppna", "driva"], ["business", "company", "café", "cafe", "kafé", "kafe", "restaurant", "shop", "store", "firm", "startup", "bakery", "företag", "bolag", "butik", "restaurang", "bageri", "firma"]],
       "what": {"en": "New businesses that still existed five years later", "sv": "Nya företag som fanns kvar fem år senare"},
       "population": {"en": "Businesses in the EU, all industries", "sv": "Företag i EU, alla branscher"},
       "period": {"en": "Started in 2014, followed until 2019", "sv": "Startade 2014, följda till 2019"},

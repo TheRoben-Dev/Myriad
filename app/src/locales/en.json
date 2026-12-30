@@ -460,6 +460,7 @@
     "mostly": "In 8 of 10 cases",
     "about": "usually about {{amount}}",
     "ways": "Different ways to get there",
+    "bestIf": "Best {{text}}",
     "waysNote": "Choose one to read the whole plan.",
     "why": {
       "start": "Myriad recommends “{{title}}” because it",
@@ -515,7 +516,7 @@
       "same": "Same cause as “{{risk}}”"
     },
     "someEvidence": "Only the risks marked as published figures rest on evidence. Treat the others as questions to ask a professional.",
-    "waysLimit": "The upright line in a bar is your limit."
+    "waysLimit": "The upright line in a bar is your limit. It is left out if it is far beyond the bar."
   },
   "files": {
     "title": "Your files",

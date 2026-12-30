@@ -67,7 +67,9 @@ def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]
     result = []
     for n, risk in enumerate(risks, 1):
         chosen = found.get(n)
-        what = chosen.effect if chosen else "neither"
+        # Too little time or money shows when the plan is compared with the limits. A cost of its own
+        # would count it twice.
+        what = chosen.effect if chosen and not chosen.only_shortage else "neither"
         low, high = LIKELIHOODS[risk.likelihood]
         chance = Likelihood(low=low, high=high, source="estimate")
         result.append(

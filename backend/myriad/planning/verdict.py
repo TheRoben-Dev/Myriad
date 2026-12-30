@@ -16,6 +16,7 @@ Rules are tried in order and the first that applies wins:
 Time and cost come from the simulation of the recommended plan: `low` is what nine of ten runs exceed.
 """
 
+import math
 from datetime import date
 
 from ..config.estimates import LEVELS, UNKNOWN_LIMIT
@@ -43,6 +44,13 @@ def _broken(check: Check) -> Reason:
         "unit": check.unit,
     }
     return Reason(code="check_broken", values=values)
+
+
+def _about(value: float, above: float = 0) -> int:
+    """Two digits, because an estimate is not known to the krona. Stays above the limit it broke."""
+    step = 10 ** max(0, math.floor(math.log10(value)) - 1) if value >= 1 else 1
+    rounded = round(value / step) * step
+    return rounded if rounded > above else math.ceil(value)
 
 
 def blocker(understanding: Understanding, checks: list[Check], today: date) -> Verdict | None:
@@ -119,13 +127,15 @@ def decide(
     def misses(part: str) -> tuple[list[Reason], Reason | None]:
         reasons, change = [], None
         if left is not None and (needed := getattr(days, part)) > left:
-            values = {"needed": round(needed), "available": left}
+            values = {"needed": _about(needed, left), "available": left}
             reasons.append(Reason(code=f"time_{part}", values=values))
-            change = Reason(code="more_days", values={"days": round(needed - left)})
+            # Always up to the middle outcome. What only the luckiest outcomes need is bad advice.
+            change = Reason(code="more_days", values={"days": _about(days.typical - left)})
         if budget is not None and (needed := getattr(cost, part)) > budget:
-            values = {"needed": round(needed), "available": budget}
+            values = {"needed": _about(needed, budget), "available": budget}
             reasons.append(Reason(code=f"cost_{part}", values=values))
-            change = change or Reason(code="more_money", values={"amount": round(needed - budget)})
+            more = {"amount": _about(cost.typical - budget)}
+            change = change or Reason(code="more_money", values=more)
         return reasons, change
 
     def verdict(code: str, reasons: list[Reason], change: Reason | None = None, **more) -> Verdict:

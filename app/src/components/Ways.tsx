@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { BaseRate, Chance, Level, Plan, Range, Way } from "../api";
+import type { BaseRate, Chance, Driver, Level, Plan, Range, Way } from "../api";
 import { money, percent, timeRange } from "../format";
 import { WebLink } from "./Files";
 
@@ -72,7 +72,8 @@ export function Span({ range, max, limit }: { range: Range; max: number; limit: 
         style={{ left: at(range.low), width: `max(6px, calc(${at(range.high)} - ${at(range.low)}))` }}
       />
       <span className="middle" style={{ left: at(range.typical) }} />
-      {limit !== null && limit >= 0 && <span className="limit" style={{ left: at(limit) }} />}
+      {/* At the end of the scale, a limit far away would look close. */}
+      {limit !== null && limit >= 0 && limit <= max && <span className="limit" style={{ left: at(limit) }} />}
     </span>
   );
 }
@@ -86,6 +87,11 @@ export function scales(ways: Way[], plan: Plan) {
     days: top(ways.map((w) => w.total_days.high), plan.days_left),
     cost: top(ways.map((w) => w.total_cost.high), plan.budget),
   };
+}
+
+/** "If you are in a hurry." reads as half a sentence on its own. */
+export function bestIf(text: string, t: (key: string, values: { text: string }) => string): string {
+  return /^(if|om)\s/i.test(text) ? t("plan.bestIf", { text: text[0].toLowerCase() + text.slice(1) }) : text;
 }
 
 /** The ways side by side. Choosing one shows its plan below. */
@@ -125,7 +131,7 @@ export function Ways(props: {
             {index === 0 && (
               <span className="tag">{t(against ? "plan.closest" : "plan.recommended")}</span>
             )}
-            {way.best_if && <span className="best">{way.best_if}</span>}
+            {way.best_if && <span className="best">{bestIf(way.best_if, t)}</span>}
             <span className="measure">
               <span className="quiet">{t("plan.time")}</span>
               {days(way.total_days.low, way.total_days.high)}
@@ -235,13 +241,16 @@ export function Rates({ rates }: { rates: BaseRate[] }) {
 export function Drivers({ way, currency }: { way: Way; currency: string | null }) {
   const { t } = useTranslation();
   const { days, roughCost } = useAmounts(currency);
+  const write = (d: Driver, value: number) => (d.moves === "cost" ? roughCost : days)(value);
+  // Two outcomes that are written the same way tell the user nothing.
+  const shown = way.drivers!.filter((d) => d.moves === "stops" || write(d, d.low) !== write(d, d.high));
+  if (!shown.length) return null;
   return (
     <>
       <h2>{t("plan.drivers")}</h2>
       <p>{t("plan.driversNote")}</p>
       <ul className="drivers">
-        {way.drivers!.map((d) => {
-          const write = d.moves === "cost" ? roughCost : days;
+        {shown.map((d) => {
           const text = d.kind === "risk" ? `risk_${d.moves}` : d.kind;
           return (
             <li key={`${d.kind} ${d.number}`}>
@@ -250,7 +259,7 @@ export function Drivers({ way, currency }: { way: Way; currency: string | null }
                   ? way.risks[d.number - 1].description
                   : t("plan.driver.step", { number: d.number, text: way.steps[d.number - 1].action })}
               </h3>
-              <p>{t(`plan.driver.${text}`, { low: write(d.low), high: write(d.high) })}</p>
+              <p>{t(`plan.driver.${text}`, { low: write(d, d.low), high: write(d, d.high) })}</p>
             </li>
           );
         })}

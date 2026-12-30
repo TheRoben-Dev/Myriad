@@ -42,6 +42,7 @@ from .schemas import (
     CheckReview,
     Comparison,
     Critique,
+    Deadline,
     Explanation,
     Fact,
     GeneratedPlan,
@@ -241,14 +242,19 @@ class Pipeline:
             f"{user}\n\n{instructions}",
             shape,
             cancelled=self._cancelled,
-            names={
-                f.ref: f"{prompts.number_text(f.value)} {f.unit or ''}".strip()
-                if f.status == "known" and isinstance(f.value, int | float)
-                else f"“{f.label}”"
-                for f in facts
-            },
+            names={f.ref: self._written(f) for f in facts},
             **options,
         )
+
+    @staticmethod
+    def _written(fact: Fact) -> str:
+        """What stands in a text instead of a name such as F2: the answer, if it is short."""
+        about = fact.name or fact.label
+        if fact.status == "known" and isinstance(fact.value, int | float):
+            return f"{prompts.number_text(fact.value)} {fact.unit or ''}".strip()
+        if fact.status == "known" and fact.value and len(str(fact.value)) <= 60:
+            return f"“{about}: {fact.value}”" if fact.name else f"“{fact.value}”"
+        return f"“{about}”"
 
     # Understand
 
@@ -256,12 +262,33 @@ class Pipeline:
         self._progress("parse_goal")
         in_goal = numbers_in(text)
 
+        def passed(parsed: ParsedGoal) -> date | None:
+            """A deadline before today, unless the user wrote that year."""
+            try:
+                day = deadline_date(parsed.deadline, self.today)
+            except (ValueError, OverflowError):
+                return None
+            return day if day and day < self.today and str(day.year) not in text else None
+
+        def move_on(parsed: ParsedGoal) -> None:
+            """The same day the next time it comes. The user sees the date and can change it."""
+            if day := passed(parsed):
+                years = self.today.year - day.year or 1
+                again = Deadline(kind="from_now", date=None, amount=years, unit="years")
+                if deadline_date(again, day) < self.today:
+                    again.amount = years + 1
+                parsed.deadline.date = deadline_date(again, day).isoformat()
+
         def check(parsed: ParsedGoal) -> list[str]:
             problems = []
             try:
                 deadline_date(parsed.deadline, self.today)
             except (ValueError, OverflowError):
                 problems.append("deadline.date must be a real date as YYYY-MM-DD")
+            if day := passed(parsed):
+                problems.append(
+                    f"deadline.date {day} has passed. Today is {self.today}. Write the next one"
+                )
             if parsed.deadline.kind == "date" and not parsed.deadline.date:
                 problems.append("deadline.date is missing")
             if parsed.deadline.kind == "from_now":
@@ -297,6 +324,7 @@ class Pipeline:
             prompts.PARSE_GOAL,
             ParsedGoal,
             check=check,
+            without=move_on,
         )
         if parsed.harm != "none":
             # One word in a long answer is easily wrong, and declining is a serious step.
@@ -1044,6 +1072,13 @@ class Pipeline:
                 problems.append(f'about must be "goal" or the name of a risk, not {match.about}')
             return problems
 
+        def left_out(answer: RateMatches) -> list[str]:
+            """From a real run: the pass rates for a driving test were passed over in silence."""
+            missing = known.keys() - {m.rate for m in answer.matches}
+            return [
+                f'{name} is missing. If it does not fit, fit is "poor"' for name in sorted(missing)
+            ]
+
         def drop_wrong(answer: RateMatches) -> None:
             answer.matches = [m for m in answer.matches if not wrong(m)]
 
@@ -1056,6 +1091,7 @@ class Pipeline:
                 prompts.MATCH_RATES,
                 RateMatches,
                 check=lambda a: [p for m in a.matches for p in wrong(m)],
+                wording=left_out,
                 without=drop_wrong,
             )
         except ModelError as error:

@@ -23,6 +23,7 @@ from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.periods import too_short
 from myriad.planning.planner import Planner
+from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Understanding
 
 TODAY = date(2026, 12, 30)
@@ -74,7 +75,7 @@ OTHER_WAY = {
 }
 OUTLINES = {"size": "project", "plans": [WAY], "nothing_changes": True, "do_nothing": None}
 SIZE = {
-    "risk": 1, "effect": "neither", "delay": "days", "cost": "10-100", "same_cause_as": None,
+    "risk": 1, "only_shortage": False, "effect": "neither", "delay": "days", "cost": "10-100", "same_cause_as": None,
 }  # fmt: skip
 GOOD = {
     "outline_plans": OUTLINES,
@@ -491,7 +492,7 @@ def test_the_name_of_an_answer_in_words_is_written_out(case):
     case.run("questions")
     case.answer((2, "Peace of mind"))
     steps = case.run("plan")["latest"]["plan"]["steps"]
-    assert steps[0]["reason"] == "It follows “What matters most?”"
+    assert steps[0]["reason"] == "It follows “monthly saving: Peace of mind”"
 
 
 def test_a_step_can_use_a_cost_that_the_user_gave(case):
@@ -752,6 +753,40 @@ def test_one_way_is_planned_as_before(case):
     case.run("plan")
     asked = next(m for n, m in case.script.asked if n == "generate_plan")[1]["content"]
     assert "this_way" not in asked and "The other ways" not in asked
+
+
+def dated(day):
+    return PARSED | {
+        "deadline": {"kind": "date", "date": day, "amount": None, "unit": None},
+        "numbers": PARSED["numbers"][:1],
+    }  # fmt: skip
+
+
+def test_a_deadline_without_a_year_is_never_in_the_past(case):
+    # From a real run: "on Saturday" became a Saturday a year ago, and the goal impossible.
+    case.script.answers["parse_goal"] = [dated("2026-01-03"), dated("2027-01-02")]
+    assert case.run("understand")["understanding"]["deadline"] == "2027-01-02"
+    case.script.answers["parse_goal"] = dated("2026-12-01")
+    assert case.run("understand")["understanding"]["deadline"] == "2027-12-01"
+    case.script.answers["parse_goal"] = dated("2025-12-31")
+    assert case.run("understand")["understanding"]["deadline"] == "2026-12-31"
+
+
+def test_weekdays_come_with_their_dates():
+    assert "Saturday 2027-01-02" in goal_text("Köp en present på lördag", TODAY)
+    assert "The next days" not in goal_text("Buy a present", TODAY)
+
+
+def test_a_figure_that_is_passed_over_is_asked_about(case):
+    of_goal = MATCH | {"about": "goal", "share_of": "it_happens"}
+    case.script.answers |= {
+        "parse_goal": PARSED | {"target": "Pass the driving test"},
+        "check_numbers": {"checks": []},
+        "match_rates": [{"matches": []}, {"matches": [of_goal, MATCH | {"rate": "B2"}]}],
+    }  # fmt: skip
+    case.run("understand")
+    assert len(case.run("plan")["latest"]["plan"]["rates"]) == 1
+    assert "B1 is missing" in str(case.script.asked) and case.script.count("match_rates") == 2
 
 
 def test_an_errand_gets_one_plan(case):

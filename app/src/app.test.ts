@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { bestIf } from "./components/Ways";
 import { gigabytes, money, percent, timeRange } from "./format";
 import { pickLanguage } from "./i18n";
 import en from "./locales/en.json";
@@ -38,6 +39,13 @@ test("time ranges share a unit when both ends fit it", () => {
   expect(timeRange(1, 1, "en", "to")).toBe("1 day");
   expect(timeRange(0.004, 0.16, "en", "to")).toBe("6 minutes to 4 hours");
   expect(timeRange(2, 60, "sv", "till")).toBe("2 dygn till 2 månader");
+});
+
+test("when a plan suits best is a whole sentence", () => {
+  const t = (_: string, { text }: { text: string }) => `Best ${text}`;
+  expect(bestIf("If you are in a hurry.", t)).toBe("Best if you are in a hurry.");
+  expect(bestIf("Om du har bråttom.", t)).toBe("Best om du har bråttom.");
+  expect(bestIf("You are in a hurry.", t)).toBe("You are in a hurry.");
 });
 
 test("money works without a known currency", () => {

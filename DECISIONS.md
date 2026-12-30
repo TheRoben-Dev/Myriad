@@ -197,3 +197,10 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     hour. Code asks once more, and only once, because the period can also be the length of a lease.
 72. **A question is asked in the user's currency** unless the user has mentioned another. A price in
     dollars could not be used as a cost in kronor, so the plan guessed a price that the user had given.
+73. **The change that would help covers the middle outcome.** The gap to the luckiest outcomes is too little
+    money or time for most. Estimates in the verdict are rounded to two digits.
+74. **A shortage is counted once.** A risk that only says that the money or time is too little adds nothing
+    of its own, since the plan is compared with the limits anyway.
+75. **A deadline without a year is never in the past.** Code gives the model the dates of the next seven
+    days when the goal names a weekday, asks again about a date that has passed, and moves it to the next
+    year if that does not help. The model must also answer for every published figure it is shown.

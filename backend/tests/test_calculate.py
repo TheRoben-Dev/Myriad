@@ -154,6 +154,18 @@ def test_every_verdict(expected, source, case):
     assert verdict.reasons
 
 
+def test_the_change_that_helps_is_enough_for_a_normal_outcome():
+    # From a real run: "19 795 kr more" for a plan that usually costs six times the budget.
+    facts = [number(1, 60000, "SEK", role="spending_limit")]
+    cost = span(79795, 343210, 900000)
+    verdict = decide(goal(), facts, [], SHORT, cost, judged("most"), TODAY)
+    assert verdict.reasons[0].values == {"needed": 80000, "available": 60000}
+    assert verdict.change.values == {"amount": 280000}
+    # Rounding never hides that the limit is broken.
+    close = decide(goal(), facts, [], SHORT, span(60300, 60400, 61000), judged("most"), TODAY)
+    assert close.reasons[0].values["needed"] == 60300 and close.change.values == {"amount": 400}
+
+
 def test_judgement_alone_is_never_impossible():
     for outlook in ("most", "if_changed", "almost_none", "cannot_tell"):
         verdict = decide(goal(), [], [], SHORT, FREE, judged(outlook, "other", ["x"]), TODAY)
