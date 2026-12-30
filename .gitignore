@@ -10,3 +10,14 @@ __pycache__/
 .DS_Store
 app/src-tauri/gen/
 vendor/
+
+# Never published: goals, models, keys and logs
+*.db
+*.db-*
+*.duckdb
+*.gguf
+*.part
+*.log
+*.pem
+*.key
+.env*

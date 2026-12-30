@@ -63,6 +63,23 @@ cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application S
 Close the app first. The model also plays the user, from the descriptions in `evals/cases.json`. No
 goals are saved.
 
+## Working without a Mac
+
+GitHub runs the tests on Linux and macOS for every change, with a stand-in for the AI model. It also
+builds the Mac app, which is under Actions, in the latest run, for 7 days. It is not signed by a known
+developer, so macOS asks for approval the first time.
+
+| Works anywhere | Needs a Mac |
+| --- | --- |
+| Backend and interface code, with their tests | Reading text in images |
+| Prompts and rules, checked with the stand-in | Building and trying the app itself (GitHub can build it) |
+| The interface in a browser, with a running backend | Checking answers with the real model: Apple silicon and about 24 GB of memory for Gemma |
+
+On Linux, set up and test the backend with `cd backend && uv sync && uv run pytest`, and the interface
+with `cd app && npm ci && npm test`. The app itself is not made for Linux yet.
+
+Never commit your own goals, files or the database. The examples in the tests are made up.
+
 ## Where things are
 
 | What | Where |
