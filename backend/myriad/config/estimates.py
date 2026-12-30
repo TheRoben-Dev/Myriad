@@ -28,6 +28,9 @@ COSTS: dict[str, tuple[float, float]] = {
     "over 1000000": (1_000_000, 10_000_000),
 }
 
+# What is left when the deadline is today, in days. The rest of the day, whatever the hour is.
+REST_OF_TODAY = 0.5
+
 # With this many important questions answered "I don't know", no verdict is given.
 UNKNOWN_LIMIT = 3
 

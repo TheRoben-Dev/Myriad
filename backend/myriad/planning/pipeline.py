@@ -20,9 +20,11 @@ from .calculate import (
     deadline_date,
     effects,
     numeric_values,
+    only_repeats_deadline,
     plenty_of_time,
     run_check,
     steps_with_ranges,
+    time_left,
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
@@ -678,6 +680,7 @@ class Pipeline:
         it can make the goal impossible."""
         if understanding.options:
             return []  # there is no target to fall short of
+        # A pace per week says nothing about the rest of today, so then there is no TIME_LEFT.
         left = (understanding.deadline - self.today).days if understanding.deadline else None
         values = numeric_values(facts, left)
         if len(values) < 2:
@@ -777,6 +780,14 @@ class Pipeline:
                 understanding, facts, situation, allowed, draft, meaning,
                 (lambda t: misnamed(t, amounts, comparisons, facts)) if weighing else None,
             )  # fmt: skip
+            if (deadline := understanding.deadline) and plenty_of_time(
+                draft.steps, time_left(deadline, self.today)
+            ):
+                draft.critique.risks = [
+                    r
+                    for r in draft.critique.risks
+                    if not only_repeats_deadline(r, deadline, self.today)
+                ]
             return draft
 
         drafts = self._each("critique_plan", drafts, challenge)
@@ -785,10 +796,9 @@ class Pipeline:
             draft.sizes = self._size_risks(understanding, situation, draft)
         rates, of_risks = self._match_rates(understanding, facts, allowed, drafts)
 
-        left = (understanding.deadline - self.today).days if understanding.deadline else None
         budget = budget_of(facts)
         variants = [
-            self._variant(draft, of_risks.get(n, {}), left, budget)
+            self._variant(draft, of_risks.get(n, {}), understanding.deadline, budget)
             for n, draft in enumerate(drafts)
         ]
         best, picked_for = pick(variants)
@@ -806,7 +816,9 @@ class Pipeline:
             verdict=verdict,
             summary=None,
             urgent_safety=(urgent or "").strip() or None,
-            days_left=left,
+            days_left=(understanding.deadline - self.today).days
+            if understanding.deadline
+            else None,
             budget=budget,
             checks=checks,
             options=options,
@@ -1005,6 +1017,8 @@ class Pipeline:
         """What the risks do to time and cost. Asked on its own, so that finding the risks is not mixed
         with measuring them."""
         risks = draft.critique.risks
+        if not risks:
+            return []
 
         def tidy(answer: RiskSizes) -> None:
             first = {s.risk: s for s in reversed(answer.sizes) if 1 <= s.risk <= len(risks)}
@@ -1149,20 +1163,23 @@ class Pipeline:
                 for_risks.setdefault(n, {}).setdefault(risk + 1, base_rate(match, rate, False))
         return [*for_goal.values()], for_risks
 
-    @staticmethod
     def _variant(
-        draft: Draft, rates: dict[int, BaseRate], left: int | None, budget: float | None
+        self,
+        draft: Draft,
+        rates: dict[int, BaseRate],
+        deadline: date | None,
+        budget: float | None,
     ) -> Variant:
         generated, critique = draft.generated, draft.critique
         risks = [
             PlanRisk(**risk.model_dump(), effect=effect)
             for risk, effect in zip(
                 critique.risks,
-                effects(draft.sizes, critique.risks, rates, plenty_of_time(draft.steps, left)),
+                effects(draft.sizes, critique.risks, rates, deadline, self.today),
                 strict=True,
             )
         ]
-        outcome = simulate(draft.steps, risks, left, budget)
+        outcome = simulate(draft.steps, risks, time_left(deadline, self.today), budget)
         return Variant(
             # The names of the ways are made to tell them apart, so they are kept.
             title=draft.name,

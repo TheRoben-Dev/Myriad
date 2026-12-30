@@ -22,6 +22,7 @@ import re
 from datetime import date
 
 from ..config.estimates import LEVELS, UNKNOWN_LIMIT
+from .calculate import time_left
 from .compare import LOSS
 from .rates import applied
 from .schemas import (
@@ -137,7 +138,7 @@ def decide(
     if found := blocker(understanding, checks, today):
         return found
 
-    left = (understanding.deadline - today).days if understanding.deadline else None
+    left = time_left(understanding.deadline, today)
     budget = budget_of(facts)
     opinions = [Reason(code="judgement", text=text) for text in assessment.reasons]
     suggested = (
@@ -152,9 +153,12 @@ def decide(
         reasons, change = [], None
         if left is not None and (needed := getattr(days, part)) > left:
             values = {"needed": _about(needed, left), "available": left}
-            reasons.append(Reason(code=f"time_{part}", values=values))
+            code = f"time_{part}"
+            if understanding.deadline == today:
+                code, values = f"{code}_today", {"needed": values["needed"]}
+            reasons.append(Reason(code=code, values=values))
             # Always up to the middle outcome. What only the luckiest outcomes need is bad advice.
-            change = Reason(code="more_days", values={"days": _about(days.typical - left)})
+            change = Reason(code="more_days", values={"days": _about(max(1, days.typical - left))})
         if budget is not None and (needed := getattr(cost, part)) > budget:
             values = {"needed": _about(needed, budget), "available": budget}
             reasons.append(Reason(code=f"cost_{part}", values=values))

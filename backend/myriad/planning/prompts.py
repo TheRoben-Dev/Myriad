@@ -578,6 +578,8 @@ def situation(
     if understanding.deadline:
         left = (understanding.deadline - today).days
         deadline = f"{understanding.deadline.isoformat()}, {left} days from today"
+        if not left:
+            deadline = f"{understanding.deadline.isoformat()}, today. The rest of the day is left"
     choice = ""
     if understanding.options:
         choice = f"""To choose between:

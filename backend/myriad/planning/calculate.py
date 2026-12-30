@@ -6,7 +6,7 @@ import math
 import re
 from datetime import date, timedelta
 
-from ..config.estimates import CONVERSIONS, COSTS, DURATIONS, LIKELIHOODS
+from ..config.estimates import CONVERSIONS, COSTS, DURATIONS, LIKELIHOODS, REST_OF_TODAY
 from .rates import likelihood
 from .schemas import (
     BaseRate,
@@ -40,6 +40,13 @@ def deadline_date(deadline: Deadline, today: date) -> date | None:
         last = calendar.monthrange(year, month + 1)[1]
         return date(year, month + 1, min(today.day, last))
     return None
+
+
+def time_left(deadline: date | None, today: date) -> float | None:
+    """Days until the end of the deadline. A deadline today still leaves the rest of the day."""
+    if not deadline:
+        return None
+    return (deadline - today).days or REST_OF_TODAY
 
 
 # Ranges
@@ -82,10 +89,39 @@ _LATE = re.compile(
     r"\b(?:is missed|is not met|passes|missas|överskrids|passeras|hålls inte|spricker)\b",
     re.IGNORECASE,
 )
+_WEEKDAYS = ("monday|måndag", "tuesday|tisdag", "wednesday|onsdag", "thursday|torsdag",
+             "friday|fredag", "saturday|lördag", "sunday|söndag")  # fmt: skip
+_MONTHS = ("january|januari", "february|februari", "march|mars", "april", "may|maj", "june|juni",
+           "july|juli", "august|augusti", "september", "october|oktober", "november", "december")  # fmt: skip
 
 
-def misses_deadline(text: str) -> bool:
-    return bool(_LATE.search(text))
+def _names_of(deadline: date, today: date) -> str:
+    """The words that mean the day of the deadline, seen from today."""
+    month = f"(?:{_MONTHS[deadline.month - 1]})"
+    names = [rf"{deadline.day}(?:st|nd|rd|th|:?e)?(?: of)? {month}", rf"{month} {deadline.day}"]
+    left = (deadline - today).days
+    if 0 <= left <= 7:
+        # Further away, a weekday can be any week's.
+        names.append(rf"(?:{_WEEKDAYS[deadline.weekday()]})(?:en|s)?")
+    if left == 0:
+        names.append(r"today|tonight|closing time|i ?dag|i ?kväll|stängning\w*|stängningsdags")
+    if left == 1:
+        names.append(r"tomorrow|i ?morgon")
+    return "|".join(names)
+
+
+def misses_deadline(text: str, deadline: date | None = None, today: date | None = None) -> bool:
+    """Whether a risk says that the deadline is missed. With the dates, "before Saturday" counts too, if
+    that is the deadline."""
+    if _LATE.search(text):
+        return True
+    if not deadline or not today:
+        return False
+    before = r"\b(?:before|by|until|till|in time for|innan|före|senast|tills)\b(?: \w+)?"
+    when = rf"{before} (?:{_names_of(deadline, today)})\b"
+    if deadline == today:
+        when += r"|\b(?:today|tonight|i ?dag|i ?kväll)\b"  # "you do not get there today"
+    return bool(re.search(rf"{_FAILS}[^.!?]{{0,90}}?(?:{when})", text, re.IGNORECASE))
 
 
 def _repeats_budget(risk: Risk) -> bool:
@@ -96,18 +132,40 @@ def _repeats_budget(risk: Risk) -> bool:
 
 
 _YOU = re.compile(r"\s*(?:you|du)\b", re.IGNORECASE)
+_BECAUSE = re.compile(
+    r"\b(?:because|due to|since|as the|owing to|på grund av|eftersom|för att|då)\b", re.IGNORECASE
+)
+_NO_TIME = re.compile(
+    r"\bhinner (?:\w+ )?(?:inte|ej)\b|\b(?:tiden|tid) räcker inte\b|\bhar inte tid\b|"
+    r"\brun(?:s|ning)? out of time\b|\b(?:no|not (?:have )?enough) time\b|"
+    r"\b(?:do not|don't|cannot|can't) (?:make it|manage)\b",
+    re.IGNORECASE,
+)
 
 
-def plenty_of_time(steps: list[Step], days_left: int | None) -> bool:
+def only_repeats_deadline(risk: Risk, deadline: date, today: date) -> bool:
+    """ "You do not buy the present before Saturday" names no cause, only that the time runs out. When the
+    steps take far less than the time that is left, they have answered that already."""
+    text = risk.description
+    if not _YOU.match(text) or _BECAUSE.search(text):
+        return False
+    return bool(_NO_TIME.search(text)) or misses_deadline(text, deadline, today)
+
+
+def plenty_of_time(steps: list[Step], days_left: float | None) -> bool:
     """Even one after another and at their slowest, the steps take less than a quarter of the time."""
     return days_left is not None and sum(s.days.high for s in steps) < days_left / 4
 
 
 def effects(
-    sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate], plenty: bool = False
+    sizes: list[RiskSize],
+    risks: list[Risk],
+    rates: dict[int, BaseRate],
+    deadline: date | None = None,
+    today: date | None = None,
 ) -> list[Effect]:
     """What each risk does to the plan, in the order of the risks. `rates` are published ones, by the
-    number of the risk. `plenty` says that the steps are far shorter than the time left."""
+    number of the risk."""
     found = {s.risk: s for s in sizes}
     result = []
     for n, risk in enumerate(risks, 1):
@@ -122,11 +180,7 @@ def effects(
                 if what in ("cost", "stops")
                 else what
             )
-        late = misses_deadline(risk.description)
-        if late and plenty and _YOU.match(risk.description):
-            # "You do not buy the present before Saturday" names no cause, only the deadline, and the
-            # times of the steps have answered that already.
-            late, what = False, "cost" if what in ("cost", "delay_and_cost") else "neither"
+        late = misses_deadline(risk.description, deadline, today)
         delay = DURATIONS[chosen.delay] if what in ("delay", "delay_and_cost") else None
         if late and delay and delay[0] < DURATIONS["days"][0]:
             delay = DURATIONS["days"]  # nobody misses a deadline by some minutes
@@ -215,7 +269,7 @@ def evaluate(formula: str, values: dict[str, Amount]) -> Amount:
     return result
 
 
-def numeric_values(facts: list[Fact], days_left: int | None) -> dict[str, Amount]:
+def numeric_values(facts: list[Fact], days_left: float | None) -> dict[str, Amount]:
     values = {
         f.ref: amount(float(f.value), f.unit)
         for f in facts

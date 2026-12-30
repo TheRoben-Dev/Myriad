@@ -155,7 +155,7 @@ def _span(values: np.ndarray, source: Source) -> Range:
 def simulate(
     steps: list[Step],
     risks: list[PlanRisk],
-    days_left: int | None,
+    days_left: float | None,
     budget: float | None,
     seed: int = SEED,
 ) -> Outcome:

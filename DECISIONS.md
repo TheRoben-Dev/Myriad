@@ -219,3 +219,11 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     says that you do not make it and the steps need less than a quarter of the time left.
 81. **The summary only hears about the recommended plan.** With the others in view, it once described the
     wrong one as recommended. The page says why the plan was picked, with a fixed text.
+
+## Milestone 7: more sources and watched values
+
+82. **A deadline today leaves the rest of the day,** counted as half a day. With zero days left, "buy milk
+    today" was unrealistic. The hour is not used, because the same goal would get another verdict at night.
+83. **A risk that only says that the time runs out is left out** when the steps need less than a quarter of
+    the time. It stood as a high risk beside a high chance. It is kept if it names a cause. This replaces the
+    exception in 80, and the day of the deadline is now recognised by its other names, such as "Saturday".

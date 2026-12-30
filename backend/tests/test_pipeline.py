@@ -1043,6 +1043,23 @@ def test_plans_from_before_can_still_be_read(case):
     assert (plan["others"], plan["chance"], plan["risks"][0]["effect"]) == ([], None, None)
 
 
+def test_an_errand_today_is_feasible_without_a_risk_that_repeats_the_deadline(case):
+    risk = CRITIQUE["risks"][0] | {"description": "Du hinner inte genomföra köpet"}
+    step = STEP | {"action": "Buy it", "done_when": "Bought", "duration": "up to an hour"}
+    case.script.answers |= {
+        "parse_goal": dated("2026-12-30") | {"numbers": []}, "check_numbers": {"checks": []},
+        "outline_plans": OUTLINES | {"size": "errand"},
+        "generate_plan": PLAN | {"steps": [step]}, "critique_plan": CRITIQUE | {"risks": [risk]},
+    }  # fmt: skip
+    case.run("understand")
+    plan = case.run("plan")["latest"]["plan"]
+    assert (plan["verdict"]["code"], plan["days_left"], plan["risks"]) == ("feasible", 0, [])
+    assert plan["chance"]["level_low"] == "high"
+    prompts = [m[1]["content"] for n, m in case.script.asked if n in ("generate_plan", "explain")]
+    assert all("2026-12-30, today. The rest of the day is left" in p for p in prompts)
+    assert "Du hinner inte" not in prompts[-1]
+
+
 def test_unexpected_errors_are_shown(case):
     case.script.answers.pop("parse_goal")
     assert case.run("understand")["job"]["error"]["code"] == "planning_failed"
