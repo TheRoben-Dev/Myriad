@@ -1,0 +1,33 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Myriad",
+  "version": "0.1.0",
+  "identifier": "dev.roben.myriad",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "title": "Myriad", "width": 1080, "height": 760, "minWidth": 640, "minHeight": 480 }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost http://127.0.0.1:*",
+        "img-src": "'self' data:",
+        "object-src": "'none'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "Productivity",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns"],
+    "resources": { "../../backend/dist/myriad-backend/": "backend/" },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "13.0" }
+  }
+}

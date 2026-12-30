@@ -1,0 +1,96 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, isStartError, type Health, type Settings, type StartError } from "./api";
+import { applySettings } from "./i18n";
+import { Computer } from "./screens/Computer";
+import { Home } from "./screens/Home";
+import { SettingsScreen } from "./screens/Settings";
+
+const SCREENS = ["home", "computer", "settings"] as const;
+type Screen = (typeof SCREENS)[number];
+
+type State =
+  | { step: "starting" }
+  | { step: "failed"; error: StartError }
+  | { step: "ready"; health: Health; settings: Settings };
+
+export function App() {
+  const { t } = useTranslation();
+  const [state, setState] = useState<State>({ step: "starting" });
+  const [screen, setScreen] = useState<Screen>("home");
+
+  const start = useCallback(async () => {
+    setState({ step: "starting" });
+    try {
+      const [health, settings] = await Promise.all([api.health(), api.settings()]);
+      applySettings(settings);
+      setState({ step: "ready", health, settings });
+    } catch (error) {
+      setState({
+        step: "failed",
+        error: isStartError(error) ? error : { code: "other", detail: String(error), log: "" },
+      });
+    }
+  }, []);
+
+  useEffect(() => void start(), [start]);
+
+  if (state.step === "starting") {
+    return (
+      <main className="center">
+        <p role="status">{t("start.starting")}</p>
+      </main>
+    );
+  }
+
+  if (state.step === "failed") {
+    const { code, detail, log } = state.error;
+    return (
+      <main className="center">
+        <div className="failure" role="alert">
+          <h1>{t("start.failed")}</h1>
+          <p>{t([`start.${code}`, "start.other"])}</p>
+          <p className="mono quiet">{detail}</p>
+          {log && (
+            <p className="quiet">
+              {t("start.log")}: <span className="mono">{log}</span>
+            </p>
+          )}
+          <button className="primary" onClick={start}>
+            {t("start.retry")}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const save = async (settings: Settings) => {
+    const saved = await api.saveSettings(settings);
+    applySettings(saved);
+    setState({ ...state, settings: saved });
+  };
+
+  return (
+    <div className="shell">
+      <nav aria-label={t("nav.label")}>
+        <span className="wordmark mono">myriad</span>
+        {SCREENS.map((name) => (
+          <button
+            key={name}
+            aria-current={screen === name ? "page" : undefined}
+            onClick={() => setScreen(name)}
+          >
+            {t(`nav.${name}`)}
+          </button>
+        ))}
+      </nav>
+      <main>
+        {screen === "home" && <Home />}
+        {screen === "computer" && <Computer />}
+        {screen === "settings" && (
+          <SettingsScreen settings={state.settings} dataDir={state.health.data_dir} onSave={save} />
+        )}
+      </main>
+    </div>
+  );
+}

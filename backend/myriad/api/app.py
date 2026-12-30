@@ -1,0 +1,85 @@
+"""Local HTTP API. Every request needs the token created for this launch."""
+
+import secrets
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from ..db import Database
+from ..db.store import NewProject, Project, Settings, Store
+from ..hardware import Hardware, detect
+
+APP_ORIGIN = "tauri://localhost"
+DEV_ORIGIN = "http://localhost:1420"
+
+
+class Health(BaseModel):
+    status: str
+    database_version: int
+    data_dir: str
+    leftovers_stopped: int
+
+
+def create_app(
+    db: Database, token: str, host: str, *, dev: bool = False, leftovers_stopped: int = 0
+) -> FastAPI:
+    app = FastAPI(title="Myriad", docs_url=None, redoc_url=None, openapi_url=None)
+    store = Store(db)
+    expected = f"Bearer {token}".encode()
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        # The Host check stops a website from reaching us through DNS rebinding.
+        if request.headers.get("host") != host:
+            return JSONResponse({"detail": "Wrong host"}, status_code=403)
+        given = request.headers.get("authorization", "").encode("utf-8", "replace")
+        if not secrets.compare_digest(given, expected):
+            return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
+        return await call_next(request)
+
+    # Added last, so it runs first and answers preflight requests.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[APP_ORIGIN, DEV_ORIGIN] if dev else [APP_ORIGIN],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.get("/health")
+    def health() -> Health:
+        return Health(
+            status="ok",
+            database_version=db.version(),
+            data_dir=str(Path(db.path).parent),
+            leftovers_stopped=leftovers_stopped,
+        )
+
+    @app.get("/hardware")
+    def hardware() -> Hardware:
+        return detect(Path(db.path).parent)
+
+    @app.get("/settings")
+    def get_settings() -> Settings:
+        return store.settings()
+
+    @app.put("/settings")
+    def put_settings(settings: Settings) -> Settings:
+        return store.save_settings(settings)
+
+    @app.get("/projects")
+    def list_projects() -> list[Project]:
+        return store.projects()
+
+    @app.post("/projects", status_code=201)
+    def create_project(new: NewProject) -> Project:
+        return store.create_project(new)
+
+    @app.delete("/projects/{project_id}", status_code=204)
+    def delete_project(project_id: str) -> None:
+        if not store.delete_project(project_id):
+            raise HTTPException(404, "No such project")
+
+    return app

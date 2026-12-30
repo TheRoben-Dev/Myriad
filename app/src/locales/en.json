@@ -1,0 +1,54 @@
+{
+  "nav": { "label": "Main menu", "home": "Home", "computer": "This computer", "settings": "Settings" },
+  "start": {
+    "starting": "Starting Myriad…",
+    "failed": "Myriad could not start",
+    "retry": "Try again",
+    "log": "Log file",
+    "already_running": "Myriad is already open. Switch to the other window, or close it and try again.",
+    "database_too_new": "Your data was saved by a newer version of Myriad. Install the latest version to open it. Nothing has been changed.",
+    "timeout": "The background service did not answer in time.",
+    "other": "The background service stopped unexpectedly."
+  },
+  "home": {
+    "title": "What do you want to achieve?",
+    "placeholder": "For example: run a marathon in under four hours next autumn",
+    "save": "Save goal",
+    "notice": "Planning is not built yet. You can save goals now, and Myriad will be able to plan them from milestone 3.",
+    "recent": "Saved goals",
+    "empty": "No saved goals yet.",
+    "delete": "Delete",
+    "deleteThis": "Delete goal: {{goal}}",
+    "confirm": "Delete permanently",
+    "cancel": "Cancel",
+    "saveFailed": "The goal could not be saved. Your text is still here.",
+    "deleteFailed": "The goal could not be deleted."
+  },
+  "computer": {
+    "title": "This computer",
+    "intro": "What Myriad found. Model downloads and recommendations come in milestone 2.",
+    "system": "System",
+    "processor": "Processor",
+    "cores_one": "{{count}} core",
+    "cores_other": "{{count}} cores",
+    "graphics": "Graphics",
+    "memory": "Memory",
+    "shared": "Shared by processor and graphics",
+    "available": "{{free}} of {{total}} available",
+    "storage": "Storage",
+    "free": "{{free}} of {{total}} free",
+    "unknown": "Could not be detected",
+    "refresh": "Refresh",
+    "failed": "The hardware could not be read."
+  },
+  "settings": {
+    "title": "Settings",
+    "theme": "Theme",
+    "language": "Language",
+    "system": "Same as system",
+    "light": "Light",
+    "dark": "Dark",
+    "data": "Your data is stored on this computer",
+    "saveFailed": "The setting could not be saved."
+  }
+}

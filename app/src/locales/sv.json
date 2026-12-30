@@ -1,0 +1,54 @@
+{
+  "nav": { "label": "Huvudmeny", "home": "Hem", "computer": "Den här datorn", "settings": "Inställningar" },
+  "start": {
+    "starting": "Startar Myriad…",
+    "failed": "Myriad kunde inte starta",
+    "retry": "Försök igen",
+    "log": "Loggfil",
+    "already_running": "Myriad är redan öppet. Byt till det andra fönstret, eller stäng det och försök igen.",
+    "database_too_new": "Dina data sparades av en nyare version av Myriad. Installera den senaste versionen för att öppna dem. Inget har ändrats.",
+    "timeout": "Bakgrundstjänsten svarade inte i tid.",
+    "other": "Bakgrundstjänsten avslutades oväntat."
+  },
+  "home": {
+    "title": "Vad vill du uppnå?",
+    "placeholder": "Till exempel: springa ett maraton på under fyra timmar nästa höst",
+    "save": "Spara mål",
+    "notice": "Planeringen är inte byggd än. Du kan spara mål nu, och Myriad kommer att kunna planera dem från milstolpe 3.",
+    "recent": "Sparade mål",
+    "empty": "Inga sparade mål än.",
+    "delete": "Ta bort",
+    "deleteThis": "Ta bort mål: {{goal}}",
+    "confirm": "Ta bort permanent",
+    "cancel": "Avbryt",
+    "saveFailed": "Målet kunde inte sparas. Din text finns kvar här.",
+    "deleteFailed": "Målet kunde inte tas bort."
+  },
+  "computer": {
+    "title": "Den här datorn",
+    "intro": "Det här hittade Myriad. Nedladdning och rekommendation av modeller kommer i milstolpe 2.",
+    "system": "System",
+    "processor": "Processor",
+    "cores_one": "{{count}} kärna",
+    "cores_other": "{{count}} kärnor",
+    "graphics": "Grafik",
+    "memory": "Minne",
+    "shared": "Delas av processor och grafik",
+    "available": "{{free}} av {{total}} tillgängligt",
+    "storage": "Lagring",
+    "free": "{{free}} av {{total}} ledigt",
+    "unknown": "Kunde inte identifieras",
+    "refresh": "Uppdatera",
+    "failed": "Hårdvaran kunde inte läsas av."
+  },
+  "settings": {
+    "title": "Inställningar",
+    "theme": "Tema",
+    "language": "Språk",
+    "system": "Samma som systemet",
+    "light": "Ljust",
+    "dark": "Mörkt",
+    "data": "Dina data lagras på den här datorn",
+    "saveFailed": "Inställningen kunde inte sparas."
+  }
+}
