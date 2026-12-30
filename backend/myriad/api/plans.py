@@ -1,0 +1,138 @@
+"""Routes for the interview and the plan."""
+
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from ..db.plans import PlanStore
+from ..models import ModelError
+from ..planning.numbers import numbers_in
+from ..planning.planner import Planner
+from ..planning.schemas import Fact, SavedPlan, Understanding
+from ..planning.verdict import blocker
+
+
+class Run(BaseModel):
+    kind: Literal["understand", "questions", "plan"]
+    language: Literal["en", "sv"]
+    go_on: bool = False
+
+
+class GivenAnswer(BaseModel):
+    number: int
+    # None means "I don't know".
+    value: str | float | None = Field(default=None)
+
+
+def _checked(fact: Fact, value: str | float | None) -> Fact:
+    if isinstance(value, str):
+        value = value.strip()[:2000]
+    if value in (None, ""):
+        return fact.model_copy(update={"status": "unknown", "value": None})
+    try:
+        if fact.input == "number":
+            value = float(value)
+            if not abs(value) < 1e15:
+                raise ValueError
+        elif fact.input == "date":
+            value = date.fromisoformat(str(value)).isoformat()
+        elif not isinstance(value, str):
+            raise ValueError
+    except ValueError as error:
+        raise ModelError("wrong_answer", fact.label) from error
+    return fact.model_copy(update={"status": "known", "value": value})
+
+
+def _follow_goal(facts: list[Fact], before: Understanding, after: Understanding) -> list[Fact]:
+    """Keeps the numbers from the goal in step with its text when the user corrects it."""
+
+    def numbers(goal: Understanding) -> set[float]:
+        return numbers_in(" \n ".join([goal.target, *goal.success, *goal.constraints]))
+
+    old, new = numbers(before), numbers(after)
+    gone = [f for f in facts if f.source == "goal" and f.value in old - new]
+    added = new - old
+    if len(gone) == len(added) == 1:
+        return [gone[0].model_copy(update={"value": added.pop()})]
+    # It is not clear which number replaced which, so none of them is used.
+    return [f.model_copy(update={"status": "unknown", "value": None}) for f in gone]
+
+
+def plan_routes(plans: PlanStore, planner: Planner) -> APIRouter:
+    routes = APIRouter(prefix="/projects/{project_id}")
+
+    def must_exist(project_id: str) -> None:
+        if plans.goal(project_id) is None:
+            raise HTTPException(404, "No such project")
+
+    def must_be_still(project_id: str) -> None:
+        """Facts must not change while a plan is made from them."""
+        must_exist(project_id)
+        if planner.running_project == project_id:
+            raise ModelError("already_planning")
+        planner.dismiss(project_id)
+
+    @routes.get("")
+    def project(project_id: str) -> dict:
+        must_exist(project_id)
+        # The job is read first. If it ends in between, the next poll shows the result.
+        job = planner.job(project_id)
+        versions = plans.versions(project_id)
+        latest = plans.plan(project_id, versions[0]["version"]) if versions else None
+        understanding = plans.understanding(project_id)
+        found = planner.blockers.get(project_id)
+        early = found[0] if found else None
+        if not early and understanding:
+            # A date that has passed needs no model, so the user is told at once.
+            early = blocker(understanding, [], date.today())
+        return {
+            "id": project_id,
+            "goal": plans.goal(project_id),
+            "stage": plans.stage(project_id),
+            "understanding": understanding,
+            "facts": plans.facts(project_id),
+            "job": job,
+            "blocker": early,
+            "blocker_checks": found[1] if found else [],
+            "versions": versions,
+            "latest": latest,
+        }
+
+    @routes.post("/run", status_code=202)
+    def run(project_id: str, choice: Run) -> None:
+        must_exist(project_id)
+        planner.start(project_id, choice.kind, choice.language, go_on=choice.go_on)
+
+    @routes.post("/cancel", status_code=202)
+    def cancel(project_id: str) -> None:
+        planner.cancel(project_id)
+
+    @routes.put("/understanding", status_code=204)
+    def correct(project_id: str, understanding: Understanding) -> None:
+        must_be_still(project_id)
+        before = plans.understanding(project_id)
+        if before:
+            facts = _follow_goal(plans.facts(project_id), before, understanding)
+            plans.save_facts(project_id, facts)
+        plans.save_understanding(project_id, understanding)
+        planner.blockers.pop(project_id, None)
+
+    @routes.put("/answers", status_code=204)
+    def answer(project_id: str, answers: list[GivenAnswer]) -> None:
+        must_be_still(project_id)
+        facts = {f.number: f for f in plans.facts(project_id)}
+        if any(a.number not in facts for a in answers):
+            raise HTTPException(404, "No such question")
+        plans.save_facts(project_id, [_checked(facts[a.number], a.value) for a in answers])
+        planner.blockers.pop(project_id, None)
+
+    @routes.get("/plans/{version}")
+    def plan(project_id: str, version: int) -> SavedPlan:
+        found = plans.plan(project_id, version)
+        if not found:
+            raise HTTPException(404, "No such plan")
+        return found
+
+    return routes

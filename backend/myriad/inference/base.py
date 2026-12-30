@@ -1,5 +1,6 @@
 """What Myriad needs from an inference engine. llama.cpp is the only one for now."""
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -50,6 +51,10 @@ class OutOfMemory(EngineError):
     pass
 
 
+class Cancelled(Exception):
+    """The user stopped the answer."""
+
+
 class Session(Protocol):
     """One loaded model."""
 
@@ -57,7 +62,15 @@ class Session(Protocol):
 
     def alive(self) -> bool: ...
 
-    def chat(self, messages: list[dict], *, max_tokens: int, schema: dict | None) -> Reply: ...
+    def chat(
+        self,
+        messages: list[dict],
+        *,
+        max_tokens: int,
+        schema: dict | None,
+        temperature: float | None,
+        cancelled: threading.Event | None,
+    ) -> Reply: ...
 
     def close(self) -> None: ...
 

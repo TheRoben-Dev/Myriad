@@ -1,0 +1,536 @@
+"""The steps from a goal to a plan. Each function is one step or a small group of them."""
+
+import re
+import threading
+from collections.abc import Callable, Iterable
+from datetime import date
+
+from ..config.estimates import QUESTIONS_MAX, QUESTIONS_PER_ROUND
+from ..inference.runtime import Runtime
+from ..models import ModelError
+from . import prompts
+from .ask import ask
+from .calculate import (
+    BadFormula,
+    deadline_date,
+    numeric_values,
+    run_check,
+    steps_with_ranges,
+    total_cost,
+    total_days,
+)
+from .numbers import numbers_in, percentages, unsupported
+from .schemas import (
+    Answer,
+    Assessment,
+    Check,
+    CheckReview,
+    Critique,
+    Explanation,
+    Fact,
+    GeneratedPlan,
+    GoalNumber,
+    HarmReview,
+    ParsedGoal,
+    Plan,
+    ProposedChecks,
+    Question,
+    Questions,
+    Reason,
+    Role,
+    Understanding,
+    Verdict,
+)
+from .units import amount, is_calendar, with_period
+from .verdict import blocker, budget_of, decide
+
+
+def _texts(value) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Answer):
+        for name in type(value).model_fields:
+            yield from _texts(getattr(value, name))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
+
+
+def supported_numbers(understanding: Understanding, facts: list[Fact], today: date) -> set[float]:
+    """The numbers a text may contain: from the goal, the answers and the calendar."""
+    allowed: set[float] = set()
+    texts = [understanding.target, *understanding.success, *understanding.constraints]
+    for fact in facts:
+        texts.append(fact.label)
+        if fact.status == "known":
+            texts.append(str(fact.value))
+            if isinstance(fact.value, int | float):
+                allowed.add(float(fact.value))
+        if fact.unit:
+            texts.append(fact.unit)
+    for text in texts:
+        allowed |= numbers_in(text)
+    for day in filter(None, (today, understanding.deadline)):
+        allowed |= {day.year, day.month, day.day}
+    if understanding.deadline:
+        allowed.add((understanding.deadline - today).days)
+    return allowed
+
+
+def named(answer) -> list[str]:
+    """Names of facts mean nothing to the user."""
+    found = {m for text in _texts(answer) for m in re.findall(r"\b(?:F\d+|TIME_LEFT)\b", text)}
+    return [f"Do not write {name} in the texts. Say what it is." for name in sorted(found)]
+
+
+def made_up_percentages(answer, allowed: set[float]) -> list[str]:
+    found = [p for text in _texts(answer) for p in percentages(text)]
+    return [f"Remove the percentage {p}" for p in found if not numbers_in(p) <= allowed]
+
+
+def invented(answer, allowed: set[float], *, fields: str = "the texts") -> list[str]:
+    if problems := named(answer):
+        return problems
+    texts = [*_texts(answer)]
+    found = {n for text in texts for n in unsupported(text, allowed)}
+    return made_up_percentages(answer, allowed) + [
+        f"The number {n} in {fields} is not in the facts. Remove it." for n in sorted(found)
+    ]
+
+
+# The start of every month in English and Swedish, and no unit at all.
+_MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "sep", "oct", "okt",
+           "nov", "dec")  # fmt: skip
+_IMPOSSIBLE = re.compile(r"\b(?:impossible|omöjlig\w*)\b", re.IGNORECASE)
+_VERDICT = re.compile(
+    r"\b(?:(?:im|un)?possible|(?:un)?realistic|(?:in|un)?feasible|(?:o)?möjligt?|(?:o)?realistiskt?"
+    r"|(?:o)?genomförbart?)\b",
+    re.IGNORECASE,
+)
+
+
+def claims(answer, words: re.Pattern) -> list[str]:
+    """Only code decides the verdict, so the texts must not state one of their own."""
+    found = {m[0].lower() for text in _texts(answer) for m in words.finditer(text)}
+    return [f'Do not write "{word}". Say what limits the goal.' for word in sorted(found)]
+
+
+def same_question(a: str, b: str) -> bool:
+    """Most words are the same, so only the wording has changed."""
+    one, other = (set(re.findall(r"\w+", text.lower())) for text in (a, b))
+    return len(one & other) >= 0.6 * len(one | other)
+
+
+class Pipeline:
+    def __init__(
+        self,
+        runtime: Runtime,
+        language: str,
+        today: date,
+        cancelled: threading.Event,
+        progress: Callable[[str], None],
+    ):
+        self.runtime = runtime
+        self.language = language
+        self.today = today
+        self._cancelled = cancelled
+        self._progress = progress
+
+    def _ask(self, step: str, user: str, instructions: str, shape, stakes=(), facts=(), **options):
+        """`facts` are written out where the model used their names, such as F2."""
+        return ask(
+            self.runtime,
+            step,
+            prompts.system(self.language, list(stakes)),
+            f"{user}\n\n{instructions}",
+            shape,
+            cancelled=self._cancelled,
+            names={
+                f.ref: f"{prompts.number_text(f.value)} {f.unit or ''}".strip()
+                for f in facts
+                if f.status == "known" and isinstance(f.value, int | float)
+            },
+            **options,
+        )
+
+    # Understand
+
+    def understand(self, text: str) -> tuple[ParsedGoal, Understanding, list[Fact]]:
+        self._progress("parse_goal")
+        in_goal = numbers_in(text)
+
+        def check(parsed: ParsedGoal) -> list[str]:
+            problems = []
+            try:
+                deadline_date(parsed.deadline, self.today)
+            except (ValueError, OverflowError):
+                problems.append("deadline.date must be a real date as YYYY-MM-DD")
+            if parsed.deadline.kind == "date" and not parsed.deadline.date:
+                problems.append("deadline.date is missing")
+            if parsed.deadline.kind == "from_now":
+                if not parsed.deadline.amount or not parsed.deadline.unit:
+                    problems.append("deadline.amount and deadline.unit are missing")
+                elif parsed.deadline.amount not in in_goal | {1}:
+                    problems.append("deadline.amount is not in the goal")
+            for number in parsed.numbers:
+                quote = " ".join(number.quote.split()).lower()
+                if not quote or quote not in " ".join(text.split()).lower():
+                    problems.append(f'The quote "{number.quote}" is not in the goal word for word')
+                elif number.value not in numbers_in(number.quote):
+                    problems.append(f'{number.value:g} is not the number in "{number.quote}"')
+            allowed = in_goal | {self.today.year}
+            if day := parsed.deadline.date:
+                allowed |= numbers_in(day.replace("-", " "))
+            described = [parsed.target, *parsed.success, *parsed.constraints]
+            return problems + invented(described, allowed)
+
+        parsed = self._ask(
+            "parse_goal",
+            prompts.goal(text, self.today),
+            prompts.PARSE_GOAL,
+            ParsedGoal,
+            check=check,
+        )
+        if parsed.harm != "none":
+            # One word in a long answer is easily wrong, and declining is a serious step.
+            review = self._ask(
+                "parse_goal", prompts.goal(text, self.today), prompts.REVIEW_HARM, HarmReview
+            )
+            parsed.harm = review.harm
+        understanding = Understanding(
+            target=parsed.target,
+            success=parsed.success,
+            constraints=parsed.constraints,
+            deadline=deadline_date(parsed.deadline, self.today),
+            currency=parsed.currency,
+            stakes=sorted(set(parsed.stakes)),
+        )
+        left = (understanding.deadline - self.today).days if understanding.deadline else None
+        facts = [
+            Fact(
+                number=n,
+                source="goal",
+                status="known",
+                label=found.label,
+                input="number",
+                unit=found.unit,
+                role=found.role,
+                value=found.value,
+            )
+            for n, found in enumerate(self._wanted(parsed, left), 1)
+        ]
+        return parsed, understanding, facts
+
+    @staticmethod
+    def _wanted(parsed: ParsedGoal, left: int | None) -> list[GoalNumber]:
+        """Leaves out the deadline, which is stored on its own."""
+        deadline, day = parsed.deadline, []
+        if deadline.kind == "date" and deadline.date:
+            parts = date.fromisoformat(deadline.date)
+            day = [parts.day, parts.year]
+        return [
+            n
+            for n in parsed.numbers
+            if not (
+                is_calendar(n.unit)
+                and left is not None
+                # "3 months" and the date it leads to can differ by some days.
+                and abs(amount(n.value, n.unit).value - left) <= max(3, left * 0.05)
+            )
+            and not (n.value in day and n.unit.strip()[:3].lower() in _MONTHS)
+        ]
+
+    # Interview
+
+    def questions(self, understanding: Understanding, facts: list[Fact]) -> list[Fact]:
+        self._progress("find_gaps")
+        asked = [f for f in facts if f.source == "answer"]
+        limit = min(QUESTIONS_PER_ROUND, QUESTIONS_MAX - len(asked))
+        if limit <= 0:
+            return []
+
+        def asked_before(question: Question) -> bool:
+            return any(same_question(question.question, f.label) for f in facts)
+
+        def check(answer: Questions) -> list[str]:
+            problems = []
+            for q in answer.questions:
+                if q.input == "number" and ":" in (q.unit or ""):
+                    q.input = "text"  # a time such as 3:45 is not one number
+                if q.input == "choice" and not 2 <= len(set(q.options)) <= 6:
+                    problems.append(f'"{q.question}" needs 2 to 6 different options')
+                if q.input == "number" and (q.unit or "").strip().lower() in ("", "currency"):
+                    problems.append(f'"{q.question}" needs a unit')
+            return problems
+
+        user = (
+            prompts.situation(understanding, facts, self.today)
+            + "\n<earlier_questions>\n"
+            + ("\n".join(f"- {f.label}" for f in asked) or "- none")
+            + "\n</earlier_questions>"
+        )
+        answer = self._ask(
+            "find_gaps",
+            user,
+            prompts.NEXT_QUESTIONS.format(limit=limit, currency=understanding.currency or "EUR"),
+            Questions,
+            understanding.stakes,
+            facts,
+            check=check,
+        )
+        rank = {"high": 0, "medium": 1, "low": 2}
+        # A question with little influence on the plan is not worth the user's time.
+        useful = sorted(
+            (q for q in answer.questions if q.impact != "low" and not asked_before(q)),
+            key=lambda q: rank[q.impact],
+        )
+        start = max((f.number for f in facts), default=0) + 1
+        return [
+            Fact(
+                number=n,
+                source="answer",
+                status="asked",
+                label=q.question,
+                why=q.why,
+                impact=q.impact,
+                input=q.input,
+                options=list(dict.fromkeys(q.options)) if q.input == "choice" else [],
+                unit=with_period(q.unit, q.question) if q.input == "number" else None,
+                role=self._role(q),
+            )
+            for n, q in enumerate(useful[:limit], start)
+        ]
+
+    @staticmethod
+    def _role(question: Question) -> Role:
+        """A limit on spending must be a total amount of money, not a rate."""
+        if question.input != "number" or question.role != "spending_limit":
+            return "other"
+        unit = amount(1, with_period(question.unit, question.question))
+        return "spending_limit" if "days" not in unit.dimensions else "other"
+
+    # Plan
+
+    def checks(self, understanding: Understanding, facts: list[Fact]) -> list[Check]:
+        """Calculations on the user's own numbers. A broken one is reviewed separately, because
+        it can make the goal impossible."""
+        left = (understanding.deadline - self.today).days if understanding.deadline else None
+        values = numeric_values(facts, left)
+        if len(values) < 2:
+            return []
+        self._progress("check_numbers")
+        situation = prompts.situation(understanding, facts, self.today)
+        names = ", ".join(values)
+        results: list[Check] = []
+
+        def check(answer: ProposedChecks) -> list[str]:
+            results.clear()
+            problems = []
+            for proposed in answer.checks:
+                try:
+                    results.append(run_check(proposed, values))
+                except BadFormula as error:
+                    problems.append(f'"{proposed.name}": {error}, or leave the check out')
+            return problems
+
+        user = f"{situation}\n<numbers>\n{names}\n</numbers>"
+        try:
+            self._ask("check_numbers", user, prompts.PROPOSE_CHECKS, ProposedChecks, check=check)
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            # Without a usable formula there is simply no check. The plan can still be made.
+            return []
+
+        confirmed = []
+        for result in results:
+            if not result.met:
+                review = self._ask(
+                    "check_numbers",
+                    f"{situation}\n<calculation>\n{prompts.check_text(result)}\n</calculation>",
+                    prompts.REVIEW_CHECK,
+                    CheckReview,
+                )
+                if not review.calculation_right:
+                    continue
+                around = (review.way_around or "").strip().lower()
+                result = result.model_copy(update={"hard": around in ("", "null", "none")})
+            confirmed.append(result)
+        return confirmed
+
+    def early_verdict(self, understanding: Understanding, checks: list[Check]) -> Verdict | None:
+        return blocker(understanding, checks, self.today)
+
+    def plan(self, understanding: Understanding, facts: list[Fact], checks: list[Check]) -> Plan:
+        stakes = understanding.stakes
+        situation = (
+            prompts.situation(understanding, facts, self.today) + "\n" + prompts.checks_text(checks)
+        )
+        allowed = supported_numbers(understanding, facts, self.today)
+        for c in checks:
+            allowed |= {c.needed, c.available, round(c.needed), round(c.available)}
+
+        self._progress("generate_plan")
+        generated = self._ask(
+            "generate_plan",
+            situation,
+            prompts.GENERATE_PLAN.format(
+                currency=understanding.currency or "the user's currency",
+                language=prompts.LANGUAGES[self.language],
+            ),
+            GeneratedPlan,
+            stakes,
+            facts,
+            check=lambda answer: self._plan_problems(
+                answer, facts, allowed, (understanding.currency or "").lower()
+            ),
+            max_tokens=3500,
+        )
+        steps = steps_with_ranges(generated.steps, facts)
+        days, cost = total_days(steps), total_cost(steps)
+
+        self._progress("critique_plan")
+        plan_text = prompts.plan_text(generated.title, generated.approach, steps)
+        in_plan = allowed | {
+            n for text in _texts(generated) for n in numbers_in(text)
+        }  # numbers of the plan's own suggestions may be discussed
+
+        def risk_problems(answer: Critique) -> list[str]:
+            problems = [] if answer.risks else ["risks is empty"]
+            problems += [
+                f"There is no step {r.step}"
+                for r in answer.risks
+                if r.step is not None and not 1 <= r.step <= len(steps)
+            ]
+            return problems + invented(answer, in_plan | set(range(1, len(steps) + 1)))
+
+        def drop_risks(answer: Critique) -> None:
+            usable = in_plan | set(range(1, len(steps) + 1))
+            for part in ("risks", "side_effects", "hidden_assumptions"):
+                kept = [x for x in getattr(answer, part) if not invented(x, usable)]
+                setattr(answer, part, kept)
+
+        critique = self._ask(
+            "critique_plan",
+            f"{situation}\n{plan_text}",
+            prompts.CRITIQUE_PLAN,
+            Critique,
+            stakes,
+            facts,
+            check=risk_problems,
+            wording=lambda a: claims(a, _IMPOSSIBLE),
+            without=drop_risks,
+            max_tokens=3500,
+        )
+
+        self._progress("judge_feasibility")
+
+        def assessment_problems(answer: Assessment) -> list[str]:
+            problems = invented(answer, allowed)
+            if not answer.reasons:
+                problems.append("reasons is empty")
+            if answer.outlook == "cannot_tell" and not answer.missing:
+                problems.append("missing must list the facts that are needed")
+            if answer.outlook == "if_changed" and answer.change.kind == "nothing":
+                problems.append("change must say which limit has to change")
+            return problems
+
+        def drop_reasons(answer: Assessment) -> None:
+            answer.reasons = [r for r in answer.reasons if not invented(r, allowed)]
+
+        # The plan is not shown here. A convincing plan must not make the goal look easier.
+        assessment = self._ask(
+            "judge_feasibility",
+            situation,
+            prompts.ASSESS_GOAL,
+            Assessment,
+            stakes,
+            facts,
+            check=assessment_problems,
+            wording=lambda a: claims(a, _IMPOSSIBLE),
+            without=drop_reasons,
+        )
+        # A reason must not contradict the verdict, as long as another one is left.
+        fitting = [r for r in assessment.reasons if not _IMPOSSIBLE.search(r)]
+        assessment.reasons = fitting or assessment.reasons
+        verdict = decide(understanding, facts, checks, days, cost, assessment, self.today)
+
+        plan = Plan(
+            verdict=verdict,
+            summary=None,
+            urgent_safety=(assessment.urgent_safety or "").strip() or None,
+            title=generated.title,
+            approach=generated.approach,
+            steps=steps,
+            total_days=days,
+            total_cost=cost,
+            days_left=(understanding.deadline - self.today).days
+            if understanding.deadline
+            else None,
+            budget=budget_of(facts),
+            checks=checks,
+            risks=critique.risks,
+            side_effects=critique.side_effects,
+            assumptions=critique.hidden_assumptions,
+            understanding=understanding,
+            facts=facts,
+        )
+        plan.summary = self._explain(plan, critique, allowed)
+        return plan
+
+    def _plan_problems(
+        self, answer: GeneratedPlan, facts: list[Fact], allowed: set[float], currency: str
+    ) -> list[str]:
+        problems = named(answer)
+        costs = {
+            f.ref
+            for f in facts
+            if f.status == "known"
+            and f.role != "spending_limit"
+            and isinstance(f.value, int | float)
+            and amount(1, f.unit).dimensions == {currency: 1}
+        }
+        for n, step in enumerate(answer.steps, 1):
+            if any(not 1 <= earlier < n for earlier in step.after):
+                problems.append(f"Step {n}: after may only contain numbers of earlier steps")
+            if (step.pays_for or "").strip().lower() in (
+                "",
+                "null",
+                "none",
+                "nothing",
+                "ingenting",
+            ):
+                step.pays_for = None
+            if step.cost_fact is not None and step.cost_fact not in costs:
+                problems.append(f"Step {n}: cost_fact must be a fact with a cost, or null")
+        # A plan may suggest amounts, such as three sessions a week. Likelihoods and prices it may
+        # not, because they would look like facts.
+        return problems + made_up_percentages(answer, allowed)
+
+    def _explain(self, plan: Plan, critique: Critique, allowed: set[float]) -> str | None:
+        """The summary is a help, not a result. Without a correct one, the plan is shown without."""
+        self._progress("explain")
+        shown: set[float] = set(allowed) | set(range(1, len(plan.steps) + 1))
+        for reason in [*plan.verdict.reasons, plan.verdict.change or Reason(code="none")]:
+            shown |= {float(v) for v in reason.values.values() if isinstance(v, int | float)}
+            shown |= numbers_in(reason.text or "")
+        user = (
+            prompts.situation(plan.understanding, plan.facts, self.today)
+            + "\n"
+            + prompts.result_text(plan.verdict, plan, critique)
+        )
+        try:
+            answer = self._ask(
+                "explain",
+                user,
+                prompts.EXPLAIN,
+                Explanation,
+                plan.understanding.stakes,
+                plan.facts,
+                check=lambda a: invented(a, shown, fields="the summary") + claims(a, _VERDICT),
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return None
+        return answer.summary

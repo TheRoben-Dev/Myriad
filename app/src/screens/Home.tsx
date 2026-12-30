@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Project } from "../api";
 
-export function Home() {
+export function Home({ onOpen }: { onOpen: (id: string) => void }) {
   const { t, i18n } = useTranslation();
   const [goal, setGoal] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -21,11 +21,11 @@ export function Home() {
     setProblem(null);
     try {
       const project = await api.createProject(goal);
-      setProjects((all) => [project, ...(all ?? [])]);
-      setGoal("");
+      // If this fails, the goal is saved and its page offers to start again.
+      await api.run(project.id, "understand", i18n.language).catch(() => {});
+      onOpen(project.id);
     } catch {
       setProblem("saveFailed");
-    } finally {
       setSaving(false);
     }
   };
@@ -76,8 +76,15 @@ export function Home() {
       <ul className="goals">
         {projects?.map((project) => (
           <li key={project.id}>
-            <span className="goal">{project.goal}</span>
-            <span className="quiet">{date.format(new Date(project.created_at))}</span>
+            <button className="goal" onClick={() => onOpen(project.id)}>
+              {project.goal}
+              <span className="quiet">
+                {project.verdict
+                  ? t(`verdict.short.${project.verdict}`)
+                  : t(`home.stage.${project.stage}`)}
+              </span>
+            </button>
+            <span className="quiet">{date.format(new Date(project.updated_at))}</span>
             {confirming === project.id ? (
               <span className="confirm">
                 <button autoFocus onClick={() => setConfirming(null)}>

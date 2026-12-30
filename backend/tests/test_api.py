@@ -3,10 +3,12 @@ from conftest import wait_for, write_gguf
 from fastapi.testclient import TestClient
 
 from myriad.api.app import APP_ORIGIN, DEV_ORIGIN, create_app
+from myriad.db.plans import PlanStore
 from myriad.inference.llama import LlamaBackend
 from myriad.inference.runtime import Runtime
 from myriad.models.catalog import load_catalog
 from myriad.models.library import Library
+from myriad.planning.planner import Planner
 
 TOKEN = "t" * 64
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -19,7 +21,9 @@ def client(tmp_path, store, fake_engine):
         LlamaBackend(fake_engine.folder), library, load_catalog(),
         unified=lambda: True, idle_seconds=lambda: 300,
     )  # fmt: skip
-    app = create_app(store.db, TOKEN, "127.0.0.1:5000", library, runtime)
+    app = create_app(
+        store.db, TOKEN, "127.0.0.1:5000", library, runtime, Planner(PlanStore(store.db), runtime)
+    )
     yield TestClient(app, base_url="http://127.0.0.1:5000")
     runtime.close()
 

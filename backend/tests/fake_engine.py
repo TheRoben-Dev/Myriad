@@ -79,19 +79,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(500, {"error": {"message": "Compute error."}})
         if now.get("refuse"):
             return self.answer(400, {"error": {"message": "the prompt is too long"}})
-        self.answer(
-            200,
-            {
-                "choices": [
-                    {
-                        "message": {"content": "echo: " + body["messages"][-1]["content"]},
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"completion_tokens": 3},
-                "timings": {"predicted_per_second": 42.0},
-            },
-        )
+        self.send_response(200)
+        self.end_headers()
+        content = "echo: " + body["messages"][-1]["content"]
+        for piece in (content[:4], content[4:]):
+            self.part({"choices": [{"delta": {"content": piece}, "finish_reason": None}]})
+            time.sleep(now.get("piece_seconds", 0))
+        self.part({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        usage = {"completion_tokens": 3}
+        self.part({"choices": [], "usage": usage, "timings": {"predicted_per_second": 42.0}})
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def part(self, body):
+        self.wfile.write(b"data: " + json.dumps(body).encode() + b"\n\n")
+        self.wfile.flush()
 
     def log_message(self, *_):
         pass

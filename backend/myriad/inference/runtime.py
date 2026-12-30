@@ -203,7 +203,7 @@ class Runtime:
     def _using(self):
         with self._work:
             if self.state != "loaded" or not (self._session and self._session.alive()):
-                model_id = self.model_id or self.library.store.value("active_model")
+                model_id = self._preferred()
                 if not model_id:
                     raise ModelError("no_model")
                 self._cancel.clear()
@@ -216,13 +216,25 @@ class Runtime:
                 self._last_use = time.monotonic()
 
     def chat(
-        self, messages: list[dict], *, max_tokens: int = 1024, schema: dict | None = None
+        self,
+        messages: list[dict],
+        *,
+        max_tokens: int = 1024,
+        schema: dict | None = None,
+        temperature: float | None = None,
+        cancelled: threading.Event | None = None,
     ) -> Reply:
         """Answers with the active model, loading it first if needed."""
         with self._using() as session:
             while True:
                 try:
-                    return session.chat(messages, max_tokens=max_tokens, schema=schema)
+                    return session.chat(
+                        messages,
+                        max_tokens=max_tokens,
+                        schema=schema,
+                        temperature=temperature,
+                        cancelled=cancelled,
+                    )
                 except OutOfMemory as error:
                     log.warning("Out of memory while answering: %s", error)
                     session = self._recover()
@@ -231,6 +243,14 @@ class Runtime:
                         raise ModelError("answer_failed", str(error)) from error
                     self._stopped_unexpectedly(str(error))
                     raise self.error from error
+
+    def _preferred(self) -> str | None:
+        """The model used last, or else the largest installed one."""
+        ready = [m for m in self.library.store.models() if Path(m.path).is_file()]
+        for model_id in (self.model_id, self.library.store.value("active_model")):
+            if any(m.id == model_id for m in ready):
+                return model_id
+        return max(ready, key=lambda m: m.size).id if ready else None
 
     def _recover(self) -> Session:
         model = self.library.require(self.model_id)

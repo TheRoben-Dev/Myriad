@@ -3,9 +3,13 @@
 A local-first planning app for Mac. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 2 of 9 (model manager).** You can save goals, and download, import, load, test
-and delete AI models that run on this computer. There is no planning yet. The app only uses the
-internet to download a model, and only when you ask it to.
+**Status: milestone 3 of 9 (first real plan).** Describe a goal, check how Myriad understood it, answer
+a few questions, and get a verdict and one plan with steps, risks and assumptions. Change an answer
+to get a new version. Everything runs on this computer. The app only uses the internet to download a
+model, and only when you ask it to.
+
+Times, costs and likelihoods are still estimates by the model, and are marked as such. Files, live
+data and published statistics come in later milestones.
 
 ## Open the app
 
@@ -38,6 +42,14 @@ installed app, so close that first.
 | Backend | `cd backend && uv run pytest` |
 | Interface | `cd app && npm test` |
 | App shell | `cd app/src-tauri && cargo test` |
+| Verdicts on 13 goals, with a real model (about 10 minutes) | see below |
+
+```bash
+cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application Support/dev.roben.myriad" --model gemma-4-26b
+```
+
+Close the app first. The model also plays the user, from the descriptions in `evals/cases.json`. No
+goals are saved.
 
 ## Where things are
 
@@ -48,6 +60,9 @@ installed app, so close that first.
 | Backend | `backend/myriad` |
 | Model list, with sources and checksums | `backend/myriad/config/models.json` |
 | Limits for memory and loading | `backend/myriad/config/memory.py` |
+| Prompts, one for each step | `backend/myriad/planning/prompts.py` |
+| Rules for the verdict | `backend/myriad/planning/verdict.py` |
+| Ranges for time and cost | `backend/myriad/config/estimates.py` |
 | llama.cpp engine (downloaded, not in git) | `vendor/engine` |
 | Mascot sketch | `design/core-mascot.html` |
 | Your data | `~/Library/Application Support/dev.roben.myriad` |

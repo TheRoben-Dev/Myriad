@@ -14,7 +14,9 @@ from ..hardware import Hardware, detect
 from ..inference.runtime import Runtime
 from ..models import ModelError
 from ..models.library import Library
+from ..planning.planner import Planner
 from .models import model_routes
+from .plans import plan_routes
 
 APP_ORIGIN = "tauri://localhost"
 DEV_ORIGIN = "http://localhost:1420"
@@ -33,6 +35,7 @@ def create_app(
     host: str,
     library: Library,
     runtime: Runtime,
+    planner: Planner,
     *,
     dev: bool = False,
     leftovers_stopped: int = 0,
@@ -64,6 +67,7 @@ def create_app(
         return JSONResponse({"error": error.as_dict()}, status_code=409)
 
     app.include_router(model_routes(library, runtime))
+    app.include_router(plan_routes(planner.plans, planner))
 
     @app.get("/health")
     def health() -> Health:
@@ -96,6 +100,7 @@ def create_app(
 
     @app.delete("/projects/{project_id}", status_code=204)
     def delete_project(project_id: str) -> None:
+        planner.cancel(project_id)
         if not store.delete_project(project_id):
             raise HTTPException(404, "No such project")
 

@@ -5,6 +5,7 @@ import { applySettings } from "./i18n";
 import { Computer } from "./screens/Computer";
 import { Home } from "./screens/Home";
 import { ModelsScreen } from "./screens/Models";
+import { ProjectScreen } from "./screens/Project";
 import { SettingsScreen } from "./screens/Settings";
 
 const SCREENS = ["home", "models", "computer", "settings"] as const;
@@ -19,6 +20,11 @@ export function App() {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ step: "starting" });
   const [screen, setScreen] = useState<Screen>("home");
+  const [project, setProject] = useState<string | null>(null);
+  const show = (name: Screen) => {
+    setScreen(name);
+    setProject(null);
+  };
 
   const start = useCallback(async () => {
     setState({ step: "starting" });
@@ -79,14 +85,24 @@ export function App() {
           <button
             key={name}
             aria-current={screen === name ? "page" : undefined}
-            onClick={() => setScreen(name)}
+            onClick={() => show(name)}
           >
             {t(`nav.${name}`)}
           </button>
         ))}
       </nav>
       <main>
-        {screen === "home" && <Home />}
+        {screen === "home" &&
+          (project ? (
+            <ProjectScreen
+              key={project}
+              id={project}
+              onBack={() => setProject(null)}
+              onModels={() => show("models")}
+            />
+          ) : (
+            <Home onOpen={setProject} />
+          ))}
         {screen === "models" && <ModelsScreen />}
         {screen === "computer" && <Computer />}
         {screen === "settings" && (

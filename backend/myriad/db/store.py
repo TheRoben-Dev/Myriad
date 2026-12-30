@@ -31,6 +31,8 @@ class Project(BaseModel):
     goal: str
     created_at: datetime
     updated_at: datetime
+    stage: str = "new"
+    verdict: str | None = None  # from the latest plan
 
 
 class InstalledModel(BaseModel):
@@ -67,7 +69,12 @@ class Store:
 
     def projects(self) -> list[Project]:
         with self.db.connect() as conn:
-            rows = conn.execute("SELECT * FROM projects ORDER BY updated_at DESC, id").fetchall()
+            rows = conn.execute(
+                "SELECT id, goal, created_at, updated_at, stage, "
+                "(SELECT verdict FROM plans WHERE project_id = projects.id "
+                "ORDER BY version DESC LIMIT 1) AS verdict "
+                "FROM projects ORDER BY updated_at DESC, id"
+            ).fetchall()
         return [Project(**dict(r)) for r in rows]
 
     def create_project(self, new: NewProject) -> Project:

@@ -7,7 +7,141 @@ export type Settings = {
   idle_minutes: number;
 };
 
-export type Project = { id: string; goal: string; created_at: string; updated_at: string };
+export type Stage =
+  | "new"
+  | "understood"
+  | "interview"
+  | "ready"
+  | "blocked"
+  | "planned"
+  | "declined"
+  | "support";
+
+export type VerdictCode =
+  | "feasible"
+  | "with_changes"
+  | "unrealistic"
+  | "impossible"
+  | "undetermined";
+
+export type Project = {
+  id: string;
+  goal: string;
+  created_at: string;
+  updated_at: string;
+  stage: Stage;
+  verdict: VerdictCode | null;
+};
+
+export type Understanding = {
+  target: string;
+  success: string[];
+  constraints: string[];
+  deadline: string | null;
+  currency: string | null;
+  stakes: string[];
+};
+
+export type Fact = {
+  number: number;
+  source: "goal" | "answer";
+  status: "asked" | "known" | "unknown";
+  label: string;
+  why: string | null;
+  input: "choice" | "number" | "date" | "text";
+  options: string[];
+  unit: string | null;
+  value: string | number | null;
+};
+
+/** Where a number or a likelihood comes from. */
+export type Source = "calculated" | "estimate";
+export type Range = { low: number; high: number; typical: number; source: Source };
+export type Level = "low" | "medium" | "high";
+export type Reason = { code: string; values: Record<string, number | string>; text: string | null };
+
+export type Verdict = {
+  code: VerdictCode;
+  source: Source;
+  reasons: Reason[];
+  change: Reason | null;
+  missing: string[];
+};
+
+export type Check = {
+  name: string;
+  needed: number;
+  available: number;
+  needed_formula: string;
+  available_formula: string;
+  unit: string;
+  met: boolean;
+};
+
+export type Plan = {
+  verdict: Verdict;
+  summary: string | null;
+  urgent_safety: string | null;
+  title: string;
+  approach: string;
+  steps: {
+    action: string;
+    reason: string;
+    owner: string;
+    after: number[];
+    days: Range;
+    cost: Range;
+    pays_for: string | null;
+    done_when: string;
+    assumptions: string[];
+  }[];
+  total_days: Range;
+  total_cost: Range;
+  days_left: number | null;
+  budget: number | null;
+  checks: Check[];
+  risks: {
+    description: string;
+    cause: string;
+    affects: string;
+    step: number | null;
+    likelihood: Level;
+    impact: Level;
+    warning_sign: string;
+    prevention: string;
+    fallback: string;
+    reversible: "yes" | "partly" | "no";
+  }[];
+  side_effects: { description: string; effect: "good" | "bad"; affects: string }[];
+  assumptions: string[];
+  understanding: Understanding;
+  facts: Fact[];
+};
+
+export type SavedPlan = { version: number; model_id: string; created_at: string; plan: Plan };
+export type JobKind = "understand" | "questions" | "plan";
+
+export type ProjectDetail = {
+  id: string;
+  goal: string;
+  stage: Stage;
+  understanding: Understanding | null;
+  facts: Fact[];
+  job: {
+    kind: JobKind;
+    state: "running" | "stopping" | "failed";
+    steps: string[];
+    step: string;
+    loading: boolean;
+    error: Problem | null;
+  } | null;
+  blocker: Verdict | null;
+  blocker_checks: Check[];
+  versions: { version: number; verdict: VerdictCode; created_at: string }[];
+  latest: SavedPlan | null;
+};
+
+export type GivenAnswer = { number: number; value: string | number | null };
 
 export type Hardware = {
   os: string;
@@ -166,6 +300,16 @@ export const api = {
   projects: () => request<Project[]>("GET", "/projects"),
   createProject: (goal: string) => request<Project>("POST", "/projects", { goal }),
   deleteProject: (id: string) => request<void>("DELETE", `/projects/${id}`),
+  project: (id: string) => request<ProjectDetail>("GET", `/projects/${id}`),
+  run: (id: string, kind: JobKind, language: string, goOn = false) =>
+    request<void>("POST", `/projects/${id}/run`, { kind, language, go_on: goOn }),
+  cancelRun: (id: string) => request<void>("POST", `/projects/${id}/cancel`),
+  saveUnderstanding: (id: string, understanding: Understanding) =>
+    request<void>("PUT", `/projects/${id}/understanding`, understanding),
+  saveAnswers: (id: string, answers: GivenAnswer[]) =>
+    request<void>("PUT", `/projects/${id}/answers`, answers),
+  plan: (id: string, version: number) =>
+    request<SavedPlan>("GET", `/projects/${id}/plans/${version}`),
   models: () => request<Models>("GET", "/models"),
   modelAction: (id: string, action: "download" | "pause" | "cancel") =>
     request<void>("POST", `/models/${id}/${action}`),

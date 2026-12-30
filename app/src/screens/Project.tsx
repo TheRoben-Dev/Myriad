@@ -1,0 +1,475 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  api,
+  type Fact,
+  type GivenAnswer,
+  type JobKind,
+  type Problem,
+  type ProjectDetail,
+  type SavedPlan,
+  type Understanding,
+} from "../api";
+import { Answers } from "../components/Answers";
+import { Core } from "../components/Core";
+import { asProblem, ProblemText } from "../components/ProblemText";
+import { Checks, VerdictBox } from "../components/Verdict";
+import { PlanView } from "./Plan";
+
+const REFRESH_MS = 1000;
+
+type Props = { id: string; onBack: () => void; onModels: () => void };
+
+export function ProjectScreen({ id, onBack, onModels }: Props) {
+  const { t, i18n } = useTranslation();
+  const [data, setData] = useState<ProjectDetail | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [editing, setEditing] = useState(false);
+  const newest = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  const refresh = useCallback(async () => {
+    // An older answer that arrives late must not replace a newer one.
+    const number = ++newest.current;
+    const found = await api.project(id);
+    if (number === newest.current) setData(found);
+  }, [id]);
+
+  const working = data?.job?.state === "running" || data?.job?.state === "stopping";
+  useEffect(() => {
+    refresh().catch((error) => setProblem(asProblem(error)));
+    if (!working) return;
+    const timer = window.setInterval(() => {
+      refresh().then(
+        () => setProblem(null),
+        (error) => setProblem(asProblem(error)),
+      );
+    }, REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh, working]);
+
+  // A new step replaces the page, so reading starts from the top again.
+  const place = data && `${data.stage} ${working} ${editing} ${data.versions.length}`;
+  useEffect(() => {
+    if (place) heading.current?.focus();
+  }, [place]);
+
+  const act = async (action: () => Promise<unknown>) => {
+    setProblem(null);
+    try {
+      await action();
+    } catch (error) {
+      setProblem(asProblem(error));
+    }
+    await refresh().catch((error) => setProblem(asProblem(error)));
+  };
+  const run = (kind: JobKind, goOn = false) => api.run(id, kind, i18n.language, goOn);
+
+  if (!data) return problem ? <ProblemText problem={problem} /> : null;
+
+  const { stage, understanding, facts, job, latest } = data;
+  const open = facts.filter((f) => f.status === "asked");
+  const currency = understanding?.currency ?? null;
+  const saveAndRun = (kind: JobKind, answers: GivenAnswer[]) =>
+    act(async () => {
+      await api.saveAnswers(id, answers);
+      await run(kind);
+      setEditing(false);
+    });
+  const blocker = data.blocker && (
+    <>
+      <VerdictBox verdict={data.blocker} currency={currency} />
+      {data.blocker_checks.length > 0 && <Checks checks={data.blocker_checks} facts={facts} />}
+    </>
+  );
+
+  const page = () => {
+    if (job && working) return <Working job={job} onStop={() => act(() => api.cancelRun(id))} />;
+    if (stage === "declined" || stage === "support") return <p>{t(`project.${stage}`)}</p>;
+    if (stage === "new" || !understanding) {
+      if (job?.error) return null; // the error above has the button
+      return (
+        <>
+          <p>{t("project.newIntro")}</p>
+          <button className="primary" onClick={() => act(() => run("understand"))}>
+            {t("project.start")}
+          </button>
+        </>
+      );
+    }
+    if (editing) {
+      return (
+        <Edit
+          understanding={understanding}
+          facts={facts}
+          onCancel={() => setEditing(false)}
+          onSave={(changed, answers) =>
+            act(async () => {
+              await api.saveUnderstanding(id, changed);
+              await api.saveAnswers(id, answers);
+              await run("plan");
+              setEditing(false);
+            })
+          }
+        />
+      );
+    }
+    const makePlan = (
+      <button className="primary" onClick={() => act(() => run("plan"))}>
+        {t("project.makePlan")}
+      </button>
+    );
+    const change = <button onClick={() => setEditing(true)}>{t("project.change")}</button>;
+    if (stage === "understood") {
+      return (
+        <>
+          <p>{t("project.understoodIntro")}</p>
+          {blocker}
+          <GoalForm understanding={understanding}>
+            {(collect) => (
+              <div className="buttons">
+                <button
+                  className="primary"
+                  onClick={() =>
+                    act(async () => {
+                      await api.saveUnderstanding(id, collect());
+                      await run("questions");
+                    })
+                  }
+                >
+                  {t("project.confirm")}
+                </button>
+                <button
+                  onClick={() =>
+                    act(async () => {
+                      await api.saveUnderstanding(id, collect());
+                      await run("plan");
+                    })
+                  }
+                >
+                  {t("project.planNow")}
+                </button>
+              </div>
+            )}
+          </GoalForm>
+        </>
+      );
+    }
+    if (stage === "interview" && open.length > 0) {
+      return (
+        <div className="interview">
+          <form onSubmit={(event) => event.preventDefault()}>
+            <p className="quiet">{t("interview.intro")}</p>
+            <Answers key={open.map((f) => f.number).join()} facts={open}>
+              {(collect) => (
+                <div className="buttons">
+                  <button className="primary" onClick={() => saveAndRun("questions", collect())}>
+                    {t("interview.next")}
+                  </button>
+                  <button onClick={() => saveAndRun("plan", collect())}>
+                    {t("project.planNow")}
+                  </button>
+                </div>
+              )}
+            </Answers>
+          </form>
+          <Known understanding={understanding} facts={facts} />
+        </div>
+      );
+    }
+    if (stage === "ready" || stage === "interview") {
+      return (
+        <>
+          <p>{t(stage === "ready" ? "project.readyIntro" : "project.answeredIntro")}</p>
+          <div className="buttons">
+            {makePlan}
+            {stage === "interview" && (
+              <button onClick={() => act(() => run("questions"))}>{t("project.moreQuestions")}</button>
+            )}
+            {change}
+          </div>
+          <Known understanding={understanding} facts={facts} />
+        </>
+      );
+    }
+    if (stage === "blocked") {
+      // After a restart the reason is gone, so it is calculated again.
+      return data.blocker ? (
+        <>
+          <p>{t("project.blockedIntro")}</p>
+          {blocker}
+          <div className="buttons">
+            <button className="primary" onClick={() => setEditing(true)}>
+              {t("project.change")}
+            </button>
+            <button onClick={() => act(() => run("plan", true))}>{t("project.goOn")}</button>
+          </div>
+          <Known understanding={understanding} facts={facts} />
+        </>
+      ) : (
+        <div className="buttons">
+          {makePlan}
+          {change}
+        </div>
+      );
+    }
+    return (
+      latest && (
+        <>
+          <Versions key={latest.version} data={data} latest={latest} />
+          <h2>{t("project.basedOn")}</h2>
+          <div className="buttons">
+            {change}
+            <button onClick={() => act(() => run("plan"))}>{t("project.again")}</button>
+          </div>
+        </>
+      )
+    );
+  };
+
+  return (
+    <>
+      <button className="back" onClick={onBack}>
+        ← {t("project.back")}
+      </button>
+      <h1 ref={heading} tabIndex={-1}>
+        {understanding?.target ?? data.goal}
+      </h1>
+      {understanding && understanding.target !== data.goal && (
+        <p className="quiet original">{t("project.yourWords", { goal: data.goal })}</p>
+      )}
+      {!working && job?.error && (
+        <>
+          <ProblemText
+            problem={
+              job.error.code === "bad_answer"
+                ? { ...job.error, detail: t(`work.short.${job.error.detail}`) }
+                : job.error
+            }
+          />
+          <div className="buttons">
+            {job.error.code === "no_model" ? (
+              <button className="primary" onClick={onModels}>
+                {t("project.toModels")}
+              </button>
+            ) : (
+              <button className="primary" onClick={() => act(() => run(job.kind))}>
+                {t("models.retry")}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {problem && <ProblemText problem={problem} />}
+      {page()}
+    </>
+  );
+}
+
+function Working({ job, onStop }: { job: NonNullable<ProjectDetail["job"]>; onStop: () => void }) {
+  const { t } = useTranslation();
+  const now = job.steps.indexOf(job.step);
+  const planning = ["generate_plan", "critique_plan"].includes(job.step) && !job.loading;
+  return (
+    <section className="working">
+      <Core mode={job.state === "stopping" ? "still" : planning ? "planning" : "thinking"} />
+      <p role="status">
+        {t(
+          job.state === "stopping"
+            ? "work.stopping"
+            : job.loading
+              ? "work.loading"
+              : `work.${job.step}`,
+        )}
+      </p>
+      {job.steps.length > 1 && (
+        <ol>
+          {job.steps.map((step, index) => (
+            <li key={step} aria-current={index === now ? "step" : undefined}>
+              <span aria-hidden="true">{index < now ? "✓" : index === now ? "▸" : "·"}</span>
+              {t(`work.short.${step}`)}
+              {index < now && <span className="hidden"> {t("work.done")}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      <button disabled={job.state === "stopping"} onClick={onStop}>
+        {t("work.stop")}
+      </button>
+    </section>
+  );
+}
+
+/** What Myriad thinks the goal is, for the user to correct. */
+function GoalForm(props: {
+  understanding: Understanding;
+  children: (collect: () => Understanding) => React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(props.understanding);
+  const [success, setSuccess] = useState(draft.success.join("\n"));
+  const [limits, setLimits] = useState(draft.constraints.join("\n"));
+  const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const collect = () => ({
+    ...draft,
+    target: draft.target.trim() || props.understanding.target,
+    success: lines(success),
+    constraints: lines(limits),
+    deadline: draft.deadline || null,
+    currency: draft.currency?.trim().toUpperCase() || null,
+  });
+  return (
+    <form onSubmit={(event: FormEvent) => event.preventDefault()}>
+      <div className="question">
+        <label htmlFor="target">{t("goal.target")}</label>
+        <textarea
+          id="target"
+          rows={2}
+          maxLength={600}
+          value={draft.target}
+          onChange={(e) => setDraft({ ...draft, target: e.target.value })}
+        />
+      </div>
+      <div className="question">
+        <label htmlFor="success">{t("goal.success")}</label>
+        <textarea id="success" rows={2} value={success} onChange={(e) => setSuccess(e.target.value)} />
+      </div>
+      <div className="question">
+        <label htmlFor="limits">{t("goal.limits")}</label>
+        <textarea id="limits" rows={2} value={limits} onChange={(e) => setLimits(e.target.value)} />
+        <p className="quiet">{t("goal.lines")}</p>
+      </div>
+      <div className="pair">
+        <div className="question">
+          <label htmlFor="deadline">{t("goal.deadline")}</label>
+          <input
+            id="deadline"
+            type="date"
+            value={draft.deadline ?? ""}
+            onChange={(e) => setDraft({ ...draft, deadline: e.target.value || null })}
+          />
+        </div>
+        <div className="question">
+          <label htmlFor="currency">{t("goal.currency")}</label>
+          <input
+            id="currency"
+            type="text"
+            maxLength={3}
+            value={draft.currency ?? ""}
+            onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
+          />
+        </div>
+      </div>
+      {props.children(collect)}
+    </form>
+  );
+}
+
+function Edit(props: {
+  understanding: Understanding;
+  facts: Fact[];
+  onSave: (understanding: Understanding, answers: GivenAnswer[]) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <GoalForm understanding={props.understanding}>
+      {(goal) => (
+        <Answers facts={props.facts}>
+          {(answers) => (
+            <div className="buttons">
+              <button className="primary" onClick={() => props.onSave(goal(), answers())}>
+                {t("project.newPlan")}
+              </button>
+              <button onClick={props.onCancel}>{t("home.cancel")}</button>
+            </div>
+          )}
+        </Answers>
+      )}
+    </GoalForm>
+  );
+}
+
+function Known({ understanding, facts }: { understanding: Understanding; facts: Fact[] }) {
+  const { t, i18n } = useTranslation();
+  const number = new Intl.NumberFormat(i18n.language);
+  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" });
+  const show = (fact: Fact) =>
+    fact.status !== "known" || fact.value === null
+      ? t("interview.notKnown")
+      : typeof fact.value === "number"
+        ? [number.format(fact.value), fact.unit].filter(Boolean).join(" ")
+        : fact.input === "date"
+          ? date.format(new Date(`${fact.value}T12:00`))
+          : fact.value;
+  return (
+    <aside className="known" aria-labelledby="known">
+      <h2 id="known">{t("interview.known")}</h2>
+      <dl>
+        {understanding.deadline && (
+          <div>
+            <dt>{t("goal.deadline")}</dt>
+            <dd>{date.format(new Date(`${understanding.deadline}T12:00`))}</dd>
+          </div>
+        )}
+        {understanding.constraints.length > 0 && (
+          <div>
+            <dt>{t("goal.limits")}</dt>
+            <dd>{understanding.constraints.join(", ")}</dd>
+          </div>
+        )}
+        {facts
+          .filter((f) => f.status !== "asked")
+          .map((fact) => (
+            <div key={fact.number}>
+              <dt>{fact.label}</dt>
+              <dd>
+                {show(fact)}
+                <span className="quiet">{t(`interview.from_${fact.source}`)}</span>
+              </dd>
+            </div>
+          ))}
+      </dl>
+    </aside>
+  );
+}
+
+/** The latest plan, with a choice to read an earlier one. */
+function Versions({ data, latest }: { data: ProjectDetail; latest: SavedPlan }) {
+  const { t, i18n } = useTranslation();
+  const [shown, setShown] = useState(latest);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const time = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+  const { understanding, facts } = shown.plan;
+  return (
+    <>
+      {data.versions.length > 1 && (
+        <div className="field">
+          <label htmlFor="version">{t("project.version")}</label>
+          <select
+            id="version"
+            value={shown.version}
+            onChange={(e) =>
+              api.plan(data.id, Number(e.target.value)).then(
+                (found) => {
+                  setProblem(null);
+                  setShown(found);
+                },
+                (error) => setProblem(asProblem(error)),
+              )
+            }
+          >
+            {data.versions.map((v) => (
+              <option key={v.version} value={v.version}>
+                {`${v.version}: ${time.format(new Date(v.created_at))}, ${t(`verdict.short.${v.verdict}`)}`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {problem && <ProblemText problem={problem} />}
+      <PlanView saved={shown} />
+      <Known understanding={understanding} facts={facts} />
+    </>
+  );
+}

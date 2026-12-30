@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from .base import EngineError, Load, Need, OutOfMemory, Reply
+from .base import Cancelled, EngineError, Load, Need, OutOfMemory, Reply
 
 log = logging.getLogger("myriad.engine")
 
@@ -192,12 +192,25 @@ class LlamaSession:
         finally:
             Path(self._key_file).unlink(missing_ok=True)
 
-    def chat(self, messages: list[dict], *, max_tokens: int, schema: dict | None = None) -> Reply:
+    def chat(
+        self,
+        messages: list[dict],
+        *,
+        max_tokens: int,
+        schema: dict | None = None,
+        temperature: float | None = None,
+        cancelled: threading.Event | None = None,
+    ) -> Reply:
         body = {
             "messages": messages,
             "max_tokens": max_tokens,
             "chat_template_kwargs": {"enable_thinking": False},
+            # Streamed, because closing the connection is how an answer is stopped.
+            "stream": True,
+            "stream_options": {"include_usage": True},
         }
+        if temperature is not None:
+            body["temperature"] = temperature
         if schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
@@ -205,25 +218,42 @@ class LlamaSession:
             }
         self.tail.clear()
         try:
-            response = self._client.post("/v1/chat/completions", json=body)
+            with self._client.stream("POST", "/v1/chat/completions", json=body) as response:
+                if response.status_code != 200:
+                    response.read()
+                    raise self._refused(response)
+                return self._read_answer(response, cancelled)
         except httpx.HTTPError as error:
             time.sleep(0.2)  # Let the process finish stopping, so its reason can be read.
             raise self._failure(str(error) or type(error).__name__) from error
-        if response.status_code != 200:
-            try:
-                message = response.json()["error"]["message"]
-            except (json.JSONDecodeError, KeyError, TypeError):
-                message = f"the engine answered {response.status_code}"
-            # The log is only needed to recognise the kind of failure.
-            raise type(self._failure(message))(message)
-        answer = response.json()
-        choice = answer["choices"][0]
-        return Reply(
-            text=choice["message"].get("content") or "",
-            tokens=answer["usage"]["completion_tokens"],
-            tokens_per_second=answer.get("timings", {}).get("predicted_per_second"),
-            finished=choice["finish_reason"] == "stop",
-        )
+
+    def _refused(self, response: httpx.Response) -> EngineError:
+        try:
+            message = response.json()["error"]["message"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            message = f"the engine answered {response.status_code}"
+        # The log is only needed to recognise the kind of failure.
+        return type(self._failure(message))(message)
+
+    def _read_answer(self, response: httpx.Response, cancelled: threading.Event | None) -> Reply:
+        text, tokens, speed, reason = [], 0, None, None
+        for line in response.iter_lines():
+            if cancelled and cancelled.is_set():
+                raise Cancelled
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue
+            part = json.loads(line[6:])
+            if "error" in part:
+                message = part["error"].get("message", "the engine stopped answering")
+                raise type(self._failure(message))(message)
+            for choice in part.get("choices", []):
+                text.append(choice.get("delta", {}).get("content") or "")
+                reason = choice.get("finish_reason") or reason
+            tokens = (part.get("usage") or {}).get("completion_tokens", tokens)
+            speed = part.get("timings", {}).get("predicted_per_second", speed)
+        if reason is None:
+            raise self._failure("the answer ended early")
+        return Reply("".join(text), tokens, speed, finished=reason == "stop")
 
     def close(self) -> None:
         if self._closed:

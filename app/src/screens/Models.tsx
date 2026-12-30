@@ -3,12 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  RequestProblem,
   type Model,
   type Models,
   type Problem,
   type TestResult,
 } from "../api";
+import { asProblem, ProblemText } from "../components/ProblemText";
 import { duration, gigabytes, speed } from "../format";
 
 const REFRESH_MS = 1000;
@@ -62,10 +62,7 @@ export function ModelsScreen() {
     } catch (error) {
       setProblem({
         place,
-        problem:
-          error instanceof RequestProblem
-            ? error.problem
-            : { code: "other", detail: String(error), values: {} },
+        problem: asProblem(error),
       });
     }
     await refresh();
@@ -171,26 +168,6 @@ export function ModelsScreen() {
       </div>
       {at("folder")}
     </>
-  );
-}
-
-function ProblemText({ problem, names }: { problem: Problem; names: Map<string, string> }) {
-  const { t, i18n } = useTranslation();
-  const { needed, free, suggestion } = problem.values;
-  const size = (bytes?: number) => gigabytes(bytes ?? 0, "storage", i18n.language);
-  return (
-    <div className="problem" role="alert">
-      <p>
-        {t([`problems.${problem.code}`, "problems.other"], {
-          needed: size(needed),
-          free: size(free),
-        })}{" "}
-        {suggestion && t("problems.suggestion", { name: names.get(suggestion) ?? suggestion })}
-      </p>
-      {problem.detail && problem.detail !== problem.code && (
-        <p className="mono quiet">{problem.detail}</p>
-      )}
-    </div>
   );
 }
 

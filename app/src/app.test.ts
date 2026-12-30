@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { gigabytes } from "./format";
+import { gigabytes, money, timeRange } from "./format";
 import { pickLanguage } from "./i18n";
 import en from "./locales/en.json";
 import sv from "./locales/sv.json";
@@ -29,4 +29,17 @@ test("sizes use the units people see on a Mac", () => {
   expect(gigabytes(34359738368, "memory", "en")).toBe("32 GB");
   expect(gigabytes(99_400_000_000, "storage", "en")).toBe("99 GB");
   expect(gigabytes(7_840_000_000, "storage", "sv")).toBe("7,8 GB");
+});
+
+test("time ranges use the unit of the longer end", () => {
+  expect(timeRange(7, 35, "en", "to")).toBe("1 to 5 weeks");
+  expect(timeRange(30, 180, "sv", "till")).toBe("1 till 6 månader");
+  expect(timeRange(0.001, 0.04, "en", "to")).toBe("1 to 58 minutes");
+  expect(timeRange(1, 1, "en", "to")).toBe("1 day");
+});
+
+test("money works without a known currency", () => {
+  expect(money(1000, "SEK", "sv").replace(/\s/g, " ")).toBe("1 000 kr");
+  expect(money(1000, null, "en")).toBe("1,000");
+  expect(money(1000, "??", "en")).toBe("1,000 ??");
 });

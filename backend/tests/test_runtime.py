@@ -196,10 +196,12 @@ def test_closing_during_an_answer_leaves_nothing_running(setup):
 
 
 def test_missing_file_and_no_model(setup):
-    with pytest.raises(ModelError, match="no_model"):
-        setup.runtime.chat(ASK)
-    setup.library.require(setup.model.id)
+    # Nothing was loaded before, so the installed model is used.
+    assert setup.runtime.chat(ASK).text == "echo: hi"
+    setup.runtime.unload()
     Path(setup.model.path).unlink()
     with pytest.raises(ModelError) as caught:
         setup.runtime.request_load(setup.model.id)
     assert caught.value.code == "file_missing"
+    with pytest.raises(ModelError, match="no_model"):
+        setup.runtime.chat(ASK)

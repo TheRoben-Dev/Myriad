@@ -39,3 +39,37 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 19. **The engine gets its key in a private file,** deleted when it has started, and listens only on
     127.0.0.1. Its log stays in memory, because it could contain parts of a prompt.
 20. **macOS 14.5 or later.** The theme colours need Safari 17.5's `light-dark()`.
+21. **The model judges, code decides.** `planning/verdict.py` picks the verdict with fixed rules. The
+    model's opinion is one input and can never lead to "impossible". That needs a passed deadline or
+    a broken calculation on the user's own numbers. A separate call reviews the calculation: a wrong
+    one is dropped, and one with a way around it only counts as a needed change.
+22. **The model picks sizes, not numbers.** For time and cost of a step it chooses a range such as
+    "weeks" or "100-1000". The ranges are in `config/estimates.py` and are wide on purpose. The total
+    time is the longest chain of steps that depend on each other.
+23. **Calculations are formulas over the user's facts,** such as `F2 + F3 * TIME_LEFT`. The model
+    proposes them and code evaluates them with units (`planning/units.py`). Numbers of the model's
+    own and mixed units are refused. Before units were checked, a test case gave a formula that
+    was nonsense, and the plan repeated its result as a fact.
+24. **Numbers in texts are checked too.** Risks, reasons and the summary may only contain numbers
+    from the goal, the answers, the calculations or the plan. Steps may suggest amounts, such as
+    three sessions a week, and the interface says that they are suggestions. Percentages that the
+    user did not give are always refused.
+25. **Pressure cannot change the verdict.** Only the first call sees the user's own wording. The later
+    ones see the restated goal and the facts. The call that judges the goal does not see the plan,
+    so a convincing plan cannot make a weak goal look better. The first try of each call uses
+    temperature 0.
+26. **Questions come in rounds of up to 3, at most 10 in total.** Finding what is missing and wording
+    the questions is one call, so each round takes one wait and not two.
+27. **A passed deadline or broken calculation is shown before the plan is made.** The user can change
+    the goal or continue anyway. Continuing does not change the verdict.
+28. **Changing an answer makes a whole new version.** Only recalculating parts would be faster, but
+    the steps and risks could then contradict the new answer.
+29. **Predictions are stored with every plan** in their own table: verdict, time, cost and each risk,
+    so that milestone 8 can compare them with what happened.
+30. **A goal about hurting oneself gets help, not a plan.** The text points to 112 and to people the
+    user trusts. A goal about hurting others is declined. A second call confirms either one first,
+    because a goal to stop taking a medicine was mistaken for self-harm.
+31. **One bad sentence does not cost the plan.** Answers are repaired up to two times. On the last
+    try, risks and reasons with invented numbers are removed and the rest is kept.
+32. **The model says what a step pays for,** and the cost only counts if it pays for something. Before
+    that, a plan listed renting premises as free.

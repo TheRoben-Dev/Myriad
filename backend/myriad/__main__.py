@@ -18,6 +18,7 @@ import uvicorn
 
 from .api.app import create_app
 from .db import Database, DatabaseTooNew
+from .db.plans import PlanStore
 from .db.store import Store
 from .hardware import detect
 from .inference.llama import LlamaBackend
@@ -25,6 +26,8 @@ from .inference.runtime import Runtime
 from .lifecycle import AlreadyRunning, RunRecord
 from .models.catalog import load_catalog
 from .models.library import Library
+from .planning.planner import Planner
+from .region import local_currency
 
 SHUTDOWN_SECONDS = 8
 
@@ -61,7 +64,7 @@ def main() -> int:
         announce({"error": "already_running", "detail": "Myriad is already open"})
         return 3
 
-    runtime = library = None
+    runtime = library = planner = None
     try:
         db = Database(args.data_dir / "myriad.db")
         db.migrate()
@@ -80,6 +83,7 @@ def main() -> int:
             unified=unified_memory,
             idle_seconds=lambda: store.settings().idle_minutes * 60,
         )
+        planner = Planner(PlanStore(db), runtime, currency=local_currency)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -89,6 +93,7 @@ def main() -> int:
             f"127.0.0.1:{port}",
             library,
             runtime,
+            planner,
             dev=args.dev,
             leftovers_stopped=leftovers,
         )
@@ -119,6 +124,8 @@ def main() -> int:
         announce({"error": "failed", "detail": str(error)})
         return 1
     finally:
+        if planner:
+            planner.close()
         if runtime:
             runtime.close()
         if library:

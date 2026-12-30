@@ -1,0 +1,182 @@
+"""All arithmetic behind a plan. Nothing in this file asks a model."""
+
+import ast
+import calendar
+import math
+import re
+from datetime import date, timedelta
+
+from ..config.estimates import CONVERSIONS, COSTS, DURATIONS
+from .schemas import Check, Deadline, Fact, PlannedStep, ProposedCheck, Range, Step
+from .units import Amount, amount
+
+
+def deadline_date(deadline: Deadline, today: date) -> date | None:
+    """The date a deadline means. Relative ones, such as `in six months`, are calculated here."""
+    if deadline.kind == "date" and deadline.date:
+        return date.fromisoformat(deadline.date)
+    if deadline.kind == "from_now" and deadline.amount and deadline.unit:
+        amount = deadline.amount
+        if deadline.unit in ("days", "weeks"):
+            return today + timedelta(days=round(amount * (7 if deadline.unit == "weeks" else 1)))
+        months = round(amount * (12 if deadline.unit == "years" else 1))
+        year, month = divmod(today.year * 12 + today.month - 1 + months, 12)
+        last = calendar.monthrange(year, month + 1)[1]
+        return date(year, month + 1, min(today.day, last))
+    return None
+
+
+# Ranges
+
+
+def size(low: float, high: float) -> Range:
+    # The middle of a wide range is taken by ratio: between 10 and 1000 it is 100, not 505.
+    return Range(low=low, high=high, typical=math.sqrt(low * high), source="estimate")
+
+
+def exactly(value: float) -> Range:
+    return Range(low=value, high=value, typical=value, source="calculated")
+
+
+def _weakest(ranges: list[Range]) -> str:
+    return "estimate" if any(r.source == "estimate" for r in ranges) else "calculated"
+
+
+def _cost(step: PlannedStep, known: dict) -> Range:
+    if step.cost_fact:
+        return exactly(known[step.cost_fact])
+    return size(*COSTS[step.cost]) if step.pays_for else size(0, 0)
+
+
+def steps_with_ranges(planned: list[PlannedStep], facts: list[Fact]) -> list[Step]:
+    known = {f.ref: f.value for f in facts if f.status == "known"}
+    return [
+        Step(
+            **step.model_dump(
+                include={"action", "reason", "owner", "pays_for", "done_when", "assumptions"}
+            ),
+            after=sorted(set(step.after)),
+            days=size(*DURATIONS[step.duration]),
+            cost=_cost(step, known),
+        )
+        for step in planned
+    ]
+
+
+def total_cost(steps: list[Step]) -> Range:
+    costs = [s.cost for s in steps]
+    return Range(
+        low=sum(c.low for c in costs),
+        high=sum(c.high for c in costs),
+        typical=sum(c.typical for c in costs),
+        source=_weakest(costs),
+    )
+
+
+def total_days(steps: list[Step]) -> Range:
+    """The longest chain of steps that wait for each other. Steps are numbered from 1."""
+
+    def longest(part: str) -> float:
+        ends: list[float] = []
+        for step in steps:  # a step only waits for earlier ones
+            start = max((ends[n - 1] for n in step.after), default=0)
+            ends.append(start + getattr(step.days, part))
+        return max(ends, default=0)
+
+    return Range(
+        low=longest("low"),
+        high=longest("high"),
+        typical=longest("typical"),
+        source=_weakest([s.days for s in steps]),
+    )
+
+
+# Checks
+
+
+class BadFormula(ValueError):
+    pass
+
+
+def evaluate(formula: str, values: dict[str, Amount]) -> Amount:
+    """Calculates `F3 + F2 * TIME_LEFT` with units. Only the user's own numbers are allowed."""
+
+    def value(node: ast.AST) -> Amount:
+        match node:
+            case ast.Constant():
+                raise BadFormula(f"{node.value} is not a fact. Units are converted automatically")
+            case ast.Name(id=name) if name in values:
+                return values[name]
+            case ast.Name(id=name):
+                raise BadFormula(f"{name} is not a fact with a number")
+            # Units are converted already. A factor such as 30 days per month is left out, and if it
+            # was more than a conversion, the units of the two sides no longer match.
+            case ast.BinOp(
+                left=left, op=ast.Mult() | ast.Div(), right=ast.Constant(value=number)
+            ) if number in CONVERSIONS:
+                return value(left)
+            case ast.BinOp(left=ast.Constant(value=number), op=ast.Mult(), right=right) if (
+                number in CONVERSIONS
+            ):
+                return value(right)
+            case ast.BinOp(left=left, op=ast.Mult(), right=right):
+                return value(left).times(value(right))
+            case ast.BinOp(left=left, op=ast.Div(), right=right):
+                return value(left).times(value(right), -1)
+            case ast.BinOp(left=left, op=ast.Add() | ast.Sub() as op, right=right):
+                a, b = value(left), value(right)
+                if a.dimensions != b.dimensions:
+                    raise BadFormula("different units are added")
+                return Amount(
+                    a.value + b.value if isinstance(op, ast.Add) else a.value - b.value,
+                    a.dimensions,
+                )
+        raise BadFormula("only + - * / and brackets are allowed")
+
+    if len(formula) > 200:
+        raise BadFormula("the formula is too long")
+    try:
+        result = value(ast.parse(formula.strip(), mode="eval").body)
+    except SyntaxError as error:
+        raise BadFormula("this is not a formula") from error
+    except ZeroDivisionError as error:
+        raise BadFormula("the formula divides by zero") from error
+    if not math.isfinite(result.value):
+        raise BadFormula("the result is not a number")
+    return result
+
+
+def numeric_values(facts: list[Fact], days_left: int | None) -> dict[str, Amount]:
+    values = {
+        f.ref: amount(float(f.value), f.unit)
+        for f in facts
+        if f.status == "known" and isinstance(f.value, int | float)
+    }
+    if days_left is not None and days_left > 0:
+        values["TIME_LEFT"] = Amount(days_left, {"days": 1})
+    return values
+
+
+def run_check(check: ProposedCheck, values: dict[str, Amount]) -> Check:
+    names = re.compile(r"[A-Z_]+\d*")
+    needed_uses = set(names.findall(check.needed)) & values.keys()
+    available_uses = set(names.findall(check.available)) & values.keys()
+    if not needed_uses or not available_uses or needed_uses & available_uses:
+        raise BadFormula("both sides need facts, and not the same ones")
+    needed, available = evaluate(check.needed, values), evaluate(check.available, values)
+    if needed.dimensions != available.dimensions:
+        raise BadFormula("the two sides have different units, so they cannot be compared")
+    if any(power < 0 for power in needed.dimensions.values()) or len(needed.dimensions) != 1:
+        raise BadFormula("compare totals, not rates")
+    unit = next(iter(needed.dimensions))
+    return Check(
+        name=check.name,
+        needed=needed.value,
+        available=available.value,
+        needed_formula=check.needed,
+        available_formula=check.available,
+        unit=unit.upper() if len(unit) == 3 else unit,
+        hard=False,  # decided by a separate review
+        # A hair below is rounding, for example from the average length of a month.
+        met=available.value >= needed.value * 0.98,
+    )
