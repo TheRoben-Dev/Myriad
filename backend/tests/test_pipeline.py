@@ -35,7 +35,7 @@ PARSED = {
     "currency": "SEK", "stakes": [],
 }  # fmt: skip
 QUESTION = {
-    "question": "How much can you save each month?", "why": "It decides the pace.",
+    "question": "How much can you save each month?", "name": "monthly saving", "why": "It decides the pace.",
     "impact": "high", "input": "number", "options": [], "unit": "SEK", "role": "spending_limit",
 }  # fmt: skip
 CHECK = {"checks": [{"name": "Savings", "needed": "F1", "available": "F2 * TIME_LEFT"}]}  # fmt: skip
@@ -232,6 +232,37 @@ def test_a_choice_gets_a_recommendation(case):
     assert case.script.count("judge_feasibility") == case.script.count("check_numbers") == 0
     asked = next(m for n, m in case.script.asked if n == "find_gaps")[1]["content"]
     assert "Worth less once opened" in asked and "Never ask the user to compare" in asked
+
+
+def test_a_choice_from_before_choices_is_read_again(case):
+    # From a real run: it was judged as a target, and one broken limit made it "impossible".
+    choose(case)
+    with case.plans.db.connect() as conn:
+        old = json.loads(conn.execute("SELECT understanding FROM projects").fetchone()[0])
+        del old["options"], old["matters"]
+        old["constraints"] = ["Prefer my digital camera", "At most 1500 SEK lost"]
+        conn.execute("UPDATE projects SET understanding = ?, stage = 'blocked'", (json.dumps(old),))
+    assert case.read()["outdated"]
+    before = case.read()["facts"]
+    seen = case.run("questions")
+    assert not seen["outdated"] and seen["facts"][: len(before)] == before
+    assert seen["understanding"]["options"] == ["Keep it", "Sell it"]
+    assert "Prefer my digital camera" in seen["understanding"]["matters"]
+    assert seen["understanding"]["constraints"] == ["At most 1500 SEK lost"]
+    assert case.run("plan")["latest"]["plan"]["verdict"]["code"] == "recommended"
+
+
+def test_a_price_is_not_called_a_profit(case):
+    choose(case)
+    facts = case.plans.facts(case.id)
+    # Nobody has said what the camera cost.
+    facts[0] = facts[0].model_copy(update={"label": "What is it worth opened?", "name": "opened"})
+    case.plans.save_facts(case.id, facts)
+    loss = {"name": "value lost by opening", "formula": "F2 - F1"}
+    profit = {"name": "profit if you sell", "formula": "F2 - F1"}
+    case.script.answers["amounts"] = [{"amounts": [profit]}, {"amounts": [loss]}]
+    plan = case.run("plan")["latest"]["plan"]
+    assert [a["name"] for a in plan["amounts"]] == ["value lost by opening"]
 
 
 def test_an_open_choice_says_what_is_missing(case):

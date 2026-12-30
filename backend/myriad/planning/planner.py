@@ -148,7 +148,7 @@ class Planner:
             self.shelf.store.set_searched(file.id, None)
 
     def _questions(self, pipeline: Pipeline, project_id: str) -> None:
-        understanding, facts = self._known(project_id)
+        understanding, facts = self._known(pipeline, project_id)
         facts = self._read_files(pipeline, project_id, understanding, facts)
         files = [f for f in self.shelf.store.files(project_id) if f.status == "ready"]
         new = pipeline.questions(understanding, facts, [f.name for f in files])
@@ -166,7 +166,7 @@ class Planner:
         self.plans.set_stage(project_id, "interview" if self._waiting(project_id) else "ready")
 
     def _plan(self, pipeline: Pipeline, project_id: str, go_on: bool) -> None:
-        understanding, facts = self._known(project_id)
+        understanding, facts = self._known(pipeline, project_id)
         if self._new_files(project_id):
             self._read_files(pipeline, project_id, understanding, facts)
             if any(f.status == "unsure" for f in self.plans.facts(project_id)):
@@ -225,8 +225,12 @@ class Planner:
             facts = self.plans.facts(project_id)
         return facts
 
-    def _known(self, project_id: str):
+    def _known(self, pipeline: Pipeline, project_id: str):
         understanding = self.plans.understanding(project_id)
         if not understanding:
             raise ModelError("not_understood")
+        if self.plans.outdated(project_id):
+            understanding = pipeline.reread(self.plans.goal(project_id) or "", understanding)
+            self.plans.save_understanding(project_id, understanding)
+            self.blockers.pop(project_id, None)
         return understanding, self.plans.facts(project_id)

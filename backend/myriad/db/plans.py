@@ -75,6 +75,14 @@ class PlanStore:
             ).fetchone()
         return Understanding.model_validate_json(row[0]) if row and row[0] else None
 
+    def outdated(self, project_id: str) -> bool:
+        """Read before choices were a kind of goal, so it may have been taken for a target."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT understanding FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+        return bool(row and row[0]) and "options" not in json.loads(row[0])
+
     def save_understanding(self, project_id: str, understanding: Understanding) -> None:
         with self.db.connect() as conn:
             conn.execute(

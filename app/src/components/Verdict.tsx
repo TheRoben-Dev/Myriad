@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Check, Fact, Plan, Reason, Verdict } from "../api";
-import { money } from "../format";
+import { money, useFactValue } from "../format";
 
 const MARKS = {
   feasible: "✓",
@@ -95,6 +95,7 @@ export function VerdictBox(props: {
 export function Options({ plan }: { plan: Plan }) {
   const { t } = useTranslation();
   const amount = useAmount();
+  const words = useFormula(plan.facts);
   const list = (title: string, texts: string[]) =>
     texts.length > 0 && (
       <>
@@ -128,7 +129,7 @@ export function Options({ plan }: { plan: Plan }) {
                 <dt>{sum.name}</dt>
                 <dd>
                   {amount(sum.value, sum.unit)}
-                  <span className="quiet">= {inWords(sum.formula, plan.facts, t)}</span>
+                  <span className="quiet">= {words(sum.formula)}</span>
                 </dd>
               </div>
             ))}
@@ -139,21 +140,31 @@ export function Options({ plan }: { plan: Plan }) {
   );
 }
 
-/** A formula with the user's own words in place of F1 and F2. */
-function inWords(formula: string, facts: Fact[], t: (key: string) => string) {
-  const names = new Map(facts.map((f) => [`F${f.number}`, f.label.replace(/\?$/, "")]));
-  return formula
-    .replace(/F\d+/g, (name) => `“${names.get(name) ?? name}”`)
-    .replace(/TIME_LEFT/g, t("plan.timeLeft"))
-    .replace(/\*/g, "×")
-    .replace(/\//g, "÷");
+/** A formula with the amounts in place of F1 and F2, and a few words on what each one is. */
+function useFormula(facts: Fact[]) {
+  const { t } = useTranslation();
+  const show = useFactValue();
+  const about = (name: string) => {
+    const fact = facts.find((f) => `F${f.number}` === name);
+    if (!fact) return name;
+    // A whole question is too long to read inside a sum.
+    const words = fact.name ?? (fact.source === "answer" ? null : fact.label);
+    return words ? `${show(fact)} (${words})` : show(fact);
+  };
+  return (formula: string) =>
+    formula
+      .replace(/\s-\s/g, " − ")
+      .replace(/\*/g, "×")
+      .replace(/\//g, "÷")
+      .replace(/F\d+/g, about)
+      .replace(/TIME_LEFT/g, t("plan.timeLeft"));
 }
 
 /** What is needed against what there is. */
 export function Checks({ checks, facts }: { checks: Check[]; facts: Fact[] }) {
   const { t } = useTranslation();
   const amount = useAmount();
-  const words = (formula: string) => inWords(formula, facts, t);
+  const words = useFormula(facts);
   return (
     <ul className="checks">
       {checks.map((check, index) => (

@@ -221,7 +221,9 @@
     "declined": "Myriad does not make plans that are meant to hurt people.",
     "support": "This sounds serious, and a plan from an app is not what you need right now. If you are in danger, call your local emergency number (112 in Sweden and the EU). Otherwise, contact someone you trust or a doctor today, and tell them what you wrote here.",
     "answeredIntro": "Your answers are saved.",
-    "moreQuestions": "More questions"
+    "moreQuestions": "More questions",
+    "outdated": "An earlier version of Myriad took this goal for a target to reach. It looks at choices in a new way now. Read it again to get a recommendation. Your answers are kept.",
+    "reread": "Read it again"
   },
   "goal": {
     "target": "The goal",
@@ -233,7 +235,8 @@
     "question": "What you want to decide",
     "options": "Choose between",
     "matters": "What matters to you",
-    "mattersNote": "What you hope for, worry about or prefer. One per line."
+    "mattersNote": "What you hope for, worry about or prefer. One per line.",
+    "isChoice": "This is a choice between options"
   },
   "interview": {
     "why": "Why: {{why}}",

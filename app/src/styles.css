@@ -72,10 +72,12 @@ button { border-radius: 22px; background: var(--field); transition: box-shadow v
 button:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-glow); }
 button:disabled { opacity: 0.55; }
 /* The main button carries a lit badge with a dotted ring around it. */
-button.primary { position: relative; min-height: 42px; margin-left: 5px; padding: 4px 24px 4px 60px; border-color: var(--violet); font-weight: 600; box-shadow: 0 0 18px var(--accent-glow); }
-button.primary::before { content: ""; position: absolute; left: -5px; top: 50%; width: 48px; height: 48px; margin-top: -24px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--violet) 75%, white);
-  background: linear-gradient(#fff, #fff) center / 14px 2px no-repeat, conic-gradient(from 225deg at 100% 50%, #fff 90deg, transparent 0) 27px 50% / 6px 12px no-repeat, var(--badge); }
-button.primary::after { content: ""; position: absolute; left: -10px; top: 50%; width: 58px; height: 58px; margin-top: -29px; border-radius: 50%; border: 1px dotted var(--quiet); }
+button.primary { position: relative; min-height: 42px; margin: 8px 0 8px 11px; padding: 4px 24px 4px 58px; border-color: var(--violet); font-weight: 600; box-shadow: 0 0 18px var(--accent-glow); }
+/* The badge and its ring share one centre. The ring starts where the text above starts. */
+button.primary::before, button.primary::after { content: ""; position: absolute; top: 50%; left: 17px; box-sizing: border-box; border-radius: 50%; translate: -50% -50%; }
+button.primary::before { width: 48px; height: 48px; border: 3px solid color-mix(in srgb, var(--violet) 75%, white);
+  background: linear-gradient(#fff, #fff) 14px 50% / 12px 2px no-repeat, conic-gradient(from 225deg at 100% 50%, #fff 90deg, transparent 0) 23px 50% / 6px 12px no-repeat, var(--badge); }
+button.primary::after { width: 58px; height: 58px; border: 1px dotted var(--quiet); }
 button.primary:hover:not(:disabled) { box-shadow: 0 0 28px var(--glow); }
 button.plain { background: none; border-color: transparent; color: var(--quiet); font-size: 13px; }
 button.danger { color: var(--danger); border-color: var(--danger); }
@@ -106,7 +108,7 @@ textarea {
   resize: vertical;
 }
 textarea::placeholder { color: var(--quiet); }
-.actions { display: flex; align-items: start; gap: 16px; margin-top: 12px; }
+.actions { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
 .actions button { flex: none; }
 .actions p { margin: 0; font-size: 14px; }
 
@@ -157,7 +159,7 @@ dd span { display: block; font-size: 13px; }
 
 .field { display: grid; grid-template-columns: 140px 240px; align-items: center; gap: 16px; margin-bottom: 12px; }
 
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.buttons { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .now { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; margin-top: 20px; }
 .now p { margin-bottom: 4px; }
 blockquote { margin: 16px 0 0; padding-left: 14px; border-left: 2px solid var(--accent); user-select: text; }

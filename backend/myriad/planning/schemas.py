@@ -72,6 +72,7 @@ class HarmReview(Answer):
 
 class Question(Answer):
     question: Text
+    name: Text
     why: Text
     impact: Level
     input: Literal["choice", "number", "date", "text", "file"]
@@ -284,6 +285,7 @@ class Fact(BaseModel):
     # unsure: found in a file, and waits for the user. unused: another value was chosen.
     status: Literal["asked", "known", "unknown", "unsure", "unused"]
     label: str
+    name: str | None = None  # a few words for a question, used in calculations
     why: str | None = None
     impact: Level | None = None
     input: Literal["choice", "number", "date", "text", "file"]

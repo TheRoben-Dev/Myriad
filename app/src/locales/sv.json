@@ -221,7 +221,9 @@
     "declined": "Myriad gör inga planer som är till för att skada människor.",
     "support": "Det här låter allvarligt, och en plan från en app är inte vad du behöver just nu. Om du är i fara, ring 112. Kontakta annars någon du litar på eller en läkare i dag, och berätta vad du skrev här.",
     "answeredIntro": "Dina svar är sparade.",
-    "moreQuestions": "Fler frågor"
+    "moreQuestions": "Fler frågor",
+    "outdated": "En tidigare version av Myriad tog det här för ett mål att nå. Nu hanteras val på ett nytt sätt. Läs målet igen för att få en rekommendation. Dina svar finns kvar.",
+    "reread": "Läs målet igen"
   },
   "goal": {
     "target": "Målet",
@@ -233,7 +235,8 @@
     "question": "Det du vill bestämma",
     "options": "Välj mellan",
     "matters": "Vad som är viktigt för dig",
-    "mattersNote": "Det du hoppas på, oroar dig för eller föredrar. En per rad."
+    "mattersNote": "Det du hoppas på, oroar dig för eller föredrar. En per rad.",
+    "isChoice": "Det här är ett val mellan alternativ"
   },
   "interview": {
     "why": "Varför: {{why}}",

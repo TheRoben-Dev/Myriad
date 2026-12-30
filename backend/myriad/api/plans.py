@@ -126,6 +126,7 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
             "goal": plans.goal(project_id),
             "stage": plans.stage(project_id),
             "understanding": understanding,
+            "outdated": plans.outdated(project_id),
             "facts": plans.facts(project_id),
             "files": shelf.store.files(project_id),
             "job": job,

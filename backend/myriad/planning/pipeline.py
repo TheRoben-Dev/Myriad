@@ -114,6 +114,10 @@ def invented(answer, allowed: set[float], *, fields: str = "the texts") -> list[
 # The start of every month in English and Swedish, and no unit at all.
 _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "sep", "oct", "okt",
            "nov", "dec")  # fmt: skip
+_PROFIT = re.compile(r"\b(?:profit|gain|vinst)", re.IGNORECASE)
+_PAID = re.compile(
+    r"\b(?:pay|paid|cost|price you|bought|buy|purchase|betal|kost|köp|inköp)", re.IGNORECASE
+)
 _MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
 _IMPOSSIBLE = re.compile(r"\b(?:impossible|omöjlig\w*)\b", re.IGNORECASE)
 _VERDICT = re.compile(
@@ -249,6 +253,23 @@ class Pipeline:
         ]
         return parsed, understanding, facts
 
+    def reread(self, text: str, understanding: Understanding) -> Understanding:
+        """For a goal from before choices were a kind of goal. What the user has corrected stays."""
+        parsed, new, _ = self.understand(text)
+        if parsed.harm != "none" or not new.options:
+            return understanding
+        # There was no place for what matters, so it was written among the limits.
+        limits = [c for c in understanding.constraints if numbers_in(c)]
+        wishes = [c for c in understanding.constraints if not numbers_in(c)]
+        return understanding.model_copy(
+            update={
+                "options": new.options,
+                "matters": list(dict.fromkeys([*wishes, *new.matters]))[:10],
+                "constraints": limits,
+                "success": [],
+            }
+        )
+
     @staticmethod
     def _wanted(parsed: ParsedGoal, left: int | None) -> list[GoalNumber]:
         """Leaves out the deadline, which is stored on its own."""
@@ -290,11 +311,11 @@ class Pipeline:
 
         first = []
         if understanding.options and not understanding.matters and not asked:
-            question, why = prompts.WHAT_MATTERS[self.language]
+            question, name, why = prompts.WHAT_MATTERS[self.language]
             limit -= 1
             first = [
                 Question(
-                    question=question, why=why, impact="high", input="text", options=[], unit=None,
+                    question=question, name=name, why=why, impact="high", input="text", options=[], unit=None,
                     role="other",
                 )
             ]  # fmt: skip
@@ -355,6 +376,7 @@ class Pipeline:
                 source="answer",
                 status="asked",
                 label=q.question,
+                name=q.name,
                 why=q.why,
                 impact=q.impact,
                 input=q.input,
@@ -563,9 +585,19 @@ class Pipeline:
             problems = []
             for proposed in answer.amounts:
                 try:
-                    results.append(run_amount(proposed, values))
+                    amount_found = run_amount(proposed, values)
                 except BadFormula as error:
                     problems.append(f'"{proposed.name}": {error}, or leave it out')
+                    continue
+                used = set(re.findall(r"F\d+", proposed.formula))
+                labels = " ".join(f"{f.label} {f.name or ''}" for f in facts if f.ref in used)
+                if _PROFIT.search(proposed.name) and not _PAID.search(labels):
+                    problems.append(
+                        f'"{proposed.name}": it is not a profit when what was paid is not subtracted. '
+                        "Call it what it is, or leave it out"
+                    )
+                    continue
+                results.append(amount_found)
             return problems
 
         user = f"{situation}\n<numbers>\n{', '.join(values)}\n</numbers>"

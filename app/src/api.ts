@@ -52,6 +52,8 @@ export type Fact = {
   /** unsure: found in a file, and waits for the user. unused: another value was chosen. */
   status: "asked" | "known" | "unknown" | "unsure" | "unused";
   label: string;
+  /** A few words for a question. Missing in older goals. */
+  name?: string | null;
   why: string | null;
   input: "choice" | "number" | "date" | "text" | "file";
   options: string[];
@@ -164,6 +166,8 @@ export type ProjectDetail = {
   goal: string;
   stage: Stage;
   understanding: Understanding | null;
+  /** Read by an older version that did not know choices. */
+  outdated: boolean;
   facts: Fact[];
   files: UserFile[];
   job: {

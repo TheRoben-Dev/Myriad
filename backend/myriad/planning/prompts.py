@@ -70,10 +70,12 @@ REVIEW_HARM = """Another step thought that this goal may be meant to hurt someon
 WHAT_MATTERS = {
     "en": (
         "What matters most to you in this choice?",
+        "what matters most",
         "The recommendation should follow what is important to you, not only the money.",
     ),
     "sv": (
         "Vad är viktigast för dig i det här valet?",
+        "det viktigaste",
         "Rekommendationen ska följa det som är viktigt för dig, inte bara pengarna.",
     ),
 }
@@ -98,7 +100,8 @@ time, calculated from the user's own numbers.
 
 - formula: fact names with + - * / and brackets. Write no numbers. Use at least two facts.
   Example: F1 is what it sells for, F2 is what was paid. The profit is "F1 - F2".
-- name: what the result is, in a few words, such as "profit if you sell".
+- name: what the result is, in a few words, such as "profit if you sell". It is only a profit if what
+  was paid is subtracted. If that is not known, call it what it is, such as "money from selling".
 - The result must be a total, not a rate. Only use facts for what they mean.
 - Return an empty list if no useful sum exists. That is common."""
 
@@ -109,6 +112,8 @@ WEIGH_OPTIONS = """The user wants help to choose. Weigh the options and recommen
 - choice: the option you recommend, copied word for word. Something is nearly always unknown. Still
   take a position when what is known leans one way, and put the doubt in would_change. Write
   "cannot tell" only if you know nothing that speaks for one option over the other.
+- If an option breaks a limit the user gave, that counts against that option only, and is a reason to
+  choose another. If the user gave a target, say which option reaches it.
 - reasons: the 1 to 3 things that decide it, most important first. Weigh what matters to the user
   against the numbers, and say which weighs more here.
 - would_change: what would have to be different for another option to be better, as one sentence.
@@ -137,6 +142,7 @@ NEXT_QUESTIONS = """Choose the next questions to ask the user before a plan is m
   in other words. The user answered "I don't know" to unknown facts, so do not ask again.
 - Ask what is true now. Do not ask if the user can change something they already answered.
 - Ask one thing per question. Never join two with "or" or "and". Choose the one that matters most.
+- name: what the answer is, in 2 to 4 words, such as "price when sealed".
 - why: one short sentence on how the answer changes the plan.
 - input: "choice" with 2 to 6 options for yes or no and when the likely answers are few. "number"
   for amounts, with a unit that includes the period, for example "hours per week" or

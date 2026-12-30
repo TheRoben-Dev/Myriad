@@ -100,6 +100,8 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 40. **"A or B" is its own kind of goal.** It has options and what matters to the user, and no deadline
     or target to calculate against. The model weighs the options, code calculates the amounts, and the
     plan gives a recommendation, what speaks for each option, and what would change it.
+    A broken limit counts against the option that breaks it and never makes the choice impossible.
+    Goals from before this existed can be read again, and keep their answers.
 41. **One bad question does not stop the plan.** A goal failed because the model wrote the unit
     "currency" instead of SEK. The app now fills it in, and drops a question that stays unusable.
 

@@ -226,6 +226,19 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
         </>
       );
     }
+    if (stage === "blocked" && data.outdated) {
+      return (
+        <>
+          <p>{t("project.outdated")}</p>
+          <div className="buttons">
+            <button className="primary" onClick={() => act(() => run("questions"))}>
+              {t("project.reread")}
+            </button>
+          </div>
+          <Known understanding={understanding} facts={facts} />
+        </>
+      );
+    }
     if (stage === "blocked") {
       // After a restart the reason is gone, so it is calculated again.
       return data.blocker ? (
@@ -344,7 +357,7 @@ function GoalForm(props: {
   const [draft, setDraft] = useState(props.understanding);
   const [success, setSuccess] = useState(draft.success.join("\n"));
   const [limits, setLimits] = useState(draft.constraints.join("\n"));
-  const choosing = props.understanding.options.length > 0;
+  const [choosing, setChoosing] = useState(props.understanding.options.length > 0);
   const [options, setOptions] = useState(draft.options.join("\n"));
   const [matters, setMatters] = useState(draft.matters.join("\n"));
   const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -370,6 +383,11 @@ function GoalForm(props: {
           onChange={(e) => setDraft({ ...draft, target: e.target.value })}
         />
       </div>
+      {!choosing && (
+        <button type="button" className="plain" onClick={() => change(() => setChoosing(true))}>
+          {t("goal.isChoice")}
+        </button>
+      )}
       {choosing ? (
         <>
           <div className="question">
