@@ -216,14 +216,15 @@
     "currency": "Valuta"
   },
   "interview": {
-    "intro": "De viktigaste frågorna kommer först. Ett tomt svar räknas som ”Jag vet inte”.",
     "why": "Varför: {{why}}",
     "unknown": "Jag vet inte",
     "next": "Fortsätt",
     "known": "Det här vet Myriad",
     "notKnown": "Inte känt",
     "from_goal": "Från ditt mål",
-    "from_answer": "Ditt svar"
+    "from_answer": "Ditt svar",
+    "count": "Fråga {{number}} av {{total}}",
+    "changeThis": "Ändra ditt svar: {{answer}}"
   },
   "work": {
     "loading": "Laddar modellen…",

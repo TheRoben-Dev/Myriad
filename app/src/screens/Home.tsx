@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Project } from "../api";
+import { Core } from "../components/Core";
 
 export function Home({ onOpen }: { onOpen: (id: string) => void }) {
   const { t, i18n } = useTranslation();
@@ -46,9 +47,12 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <>
-      <h1>
-        <label htmlFor="goal">{t("home.title")}</label>
-      </h1>
+      <header className="hero">
+        <Core mode="asking" />
+        <h1>
+          <label htmlFor="goal">{t("home.title")}</label>
+        </h1>
+      </header>
       <form onSubmit={save}>
         <textarea
           id="goal"

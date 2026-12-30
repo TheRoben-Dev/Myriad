@@ -11,6 +11,7 @@ import {
   type Understanding,
 } from "../api";
 import { Answers } from "../components/Answers";
+import { Conversation } from "../components/Conversation";
 import { Core } from "../components/Core";
 import { asProblem, ProblemText } from "../components/ProblemText";
 import { Checks, VerdictBox } from "../components/Verdict";
@@ -158,21 +159,12 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
     if (stage === "interview" && open.length > 0) {
       return (
         <div className="interview">
-          <form onSubmit={(event) => event.preventDefault()}>
-            <p className="quiet">{t("interview.intro")}</p>
-            <Answers key={open.map((f) => f.number).join()} facts={open}>
-              {(collect) => (
-                <div className="buttons">
-                  <button className="primary" onClick={() => saveAndRun("questions", collect())}>
-                    {t("interview.next")}
-                  </button>
-                  <button onClick={() => saveAndRun("plan", collect())}>
-                    {t("project.planNow")}
-                  </button>
-                </div>
-              )}
-            </Answers>
-          </form>
+          <Conversation
+            key={open.map((f) => f.number).join()}
+            facts={open}
+            onDone={(answers) => saveAndRun("questions", answers)}
+            onPlan={(answers) => saveAndRun("plan", answers)}
+          />
           <Known understanding={understanding} facts={facts} />
         </div>
       );

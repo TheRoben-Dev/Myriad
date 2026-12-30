@@ -2,99 +2,123 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Fact, GivenAnswer } from "../api";
 
-type Draft = { value: string; unknown: boolean };
+export type Draft = { value: string; unknown: boolean };
 
-/** Questions with an input that suits each of them, and "I don't know" for all. */
-export function Answers(props: {
-  facts: Fact[];
-  children: (collect: () => GivenAnswer[]) => ReactNode;
-}) {
-  const { t } = useTranslation();
+const draftOf = (f: Fact): Draft => ({
+  value: String(f.value ?? ""),
+  unknown: f.status === "unknown",
+});
+
+/** What the user has typed so far, and the changed answers in the form the backend wants. */
+export function useDrafts(facts: Fact[]) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>(() =>
-    Object.fromEntries(
-      props.facts.map((f) => [
-        f.number,
-        { value: String(f.value ?? ""), unknown: f.status === "unknown" },
-      ]),
-    ),
+    Object.fromEntries(facts.map((f) => [f.number, draftOf(f)])),
   );
-  const change = (number: number, draft: Draft) => setDrafts({ ...drafts, [number]: draft });
-
-  const collect = () =>
-    props.facts
+  const change = (number: number, draft: Draft) => setDrafts((all) => ({ ...all, [number]: draft }));
+  const collect = (): GivenAnswer[] =>
+    facts
       .map(({ number, input }) => {
         const { value, unknown } = drafts[number];
         const given = unknown || !value.trim() ? null : input === "number" ? Number(value) : value;
         return { number, value: given };
       })
       // Unchanged ones are left out, so they cannot overwrite a number that follows the goal.
-      .filter(({ value }, i) => props.facts[i].status === "asked" || value !== props.facts[i].value);
+      .filter(({ value }, i) => facts[i].status === "asked" || value !== facts[i].value);
+  return { drafts, change, collect };
+}
 
+/** An input that suits the question, and "I don't know". The question itself has the id `label`. */
+export function AnswerField(props: {
+  fact: Fact;
+  draft: Draft;
+  label: string;
+  why?: string;
+  autoFocus?: boolean;
+  onChange: (draft: Draft) => void;
+}) {
+  const { t } = useTranslation();
+  const { fact, draft, onChange } = props;
+  const id = `answer-${fact.number}`;
+  if (fact.input === "choice") {
+    const options = [
+      ...fact.options.map((option) => ({ option, text: option })),
+      { option: null, text: t("interview.unknown") },
+    ];
+    return (
+      <div role="radiogroup" aria-labelledby={props.label} aria-describedby={props.why}>
+        {options.map(({ option, text }, index) => (
+          <label key={text} className="option">
+            <input
+              type="radio"
+              name={id}
+              autoFocus={props.autoFocus && index === 0}
+              checked={option === null ? draft.unknown : !draft.unknown && draft.value === option}
+              onChange={() => onChange({ value: option ?? "", unknown: option === null })}
+            />
+            {text}
+          </label>
+        ))}
+      </div>
+    );
+  }
+  const field = {
+    id,
+    value: draft.unknown ? "" : draft.value,
+    autoFocus: props.autoFocus,
+    "aria-labelledby": props.label,
+    "aria-describedby": props.why,
+  };
+  const type = (value: string) => onChange({ value, unknown: false });
+  return (
+    <>
+      {fact.input === "text" ? (
+        <textarea {...field} rows={2} maxLength={2000} onChange={(e) => type(e.target.value)} />
+      ) : (
+        <span className="measured">
+          <input {...field} type={fact.input} step="any" onChange={(e) => type(e.target.value)} />
+          {fact.unit}
+        </span>
+      )}
+      <label className="option">
+        <input
+          type="checkbox"
+          checked={draft.unknown}
+          onChange={(e) => onChange({ value: draft.value, unknown: e.target.checked })}
+        />
+        {t("interview.unknown")}
+      </label>
+    </>
+  );
+}
+
+/** All answers in one form, for changing them later. */
+export function Answers(props: {
+  facts: Fact[];
+  children: (collect: () => GivenAnswer[]) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const { drafts, change, collect } = useDrafts(props.facts);
   return (
     <>
       {props.facts.map((fact) => {
-        const draft = drafts[fact.number];
-        const id = `answer-${fact.number}`;
-        const type = (value: string) => change(fact.number, { value, unknown: false });
-        const why = fact.why && (
-          <p id={`${id}-why`} className="quiet">
-            {t("interview.why", { why: fact.why })}
-          </p>
-        );
-        const field = {
-          id,
-          value: draft.unknown ? "" : draft.value,
-          "aria-describedby": fact.why ? `${id}-why` : undefined,
-        };
-        const options = [
-          ...fact.options.map((option) => ({ option, text: option })),
-          { option: null, text: t("interview.unknown") },
-        ];
-        return fact.input === "choice" ? (
-          <fieldset key={fact.number} className="question">
-            <legend>{fact.label}</legend>
-            {why}
-            {options.map(({ option, text }) => (
-              <label key={text} className="option">
-                <input
-                  type="radio"
-                  name={id}
-                  checked={option === null ? draft.unknown : !draft.unknown && draft.value === option}
-                  onChange={() =>
-                    change(fact.number, { value: option ?? "", unknown: option === null })
-                  }
-                />
-                {text}
-              </label>
-            ))}
-          </fieldset>
-        ) : (
+        const label = `question-${fact.number}`;
+        return (
           <div key={fact.number} className="question">
-            <label htmlFor={id}>{fact.label}</label>
-            {why}
-            {fact.input === "text" ? (
-              <textarea {...field} rows={2} maxLength={2000} onChange={(e) => type(e.target.value)} />
-            ) : (
-              <span className="measured">
-                <input
-                  {...field}
-                  type={fact.input}
-                  step="any"
-                  onChange={(e) => type(e.target.value)}
-                />
-                {fact.unit}
-              </span>
+            <span id={label} className="label">
+              {fact.label}
+            </span>
+            {fact.why && (
+              <p id={`${label}-why`} className="quiet">
+                {t("interview.why", { why: fact.why })}
+              </p>
             )}
-            <label className="option">
-              <input
-                type="checkbox"
-                checked={draft.unknown}
-                onChange={(e) =>
-                  change(fact.number, { value: draft.value, unknown: e.target.checked })
-                }
-              />
-              {t("interview.unknown")}
-            </label>
+            <AnswerField
+              fact={fact}
+              draft={drafts[fact.number]}
+              label={label}
+              why={fact.why ? `${label}-why` : undefined}
+              onChange={(draft) => change(fact.number, draft)}
+            />
           </div>
         );
       })}

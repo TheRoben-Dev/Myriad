@@ -2,17 +2,19 @@ import { useEffect, useRef } from "react";
 
 /**
  * Core, the mascot: a cube of cells with one missing cell as its eye. Its layers turn while Myriad
- * works. While planning, possible plans project outward. The step is always shown as text too.
+ * works, and the light inside shows between them. While planning, possible plans project outward.
+ * When it asks something it only hovers. The step is always shown as text too.
  */
-export type CoreMode = "still" | "thinking" | "planning";
+export type CoreMode = "still" | "asking" | "thinking" | "planning";
 
 type Vector = [number, number, number];
 type Face = { depth: number; centre: Vector; u: Vector; v: Vector; tone: number };
 
 const TURN_SECONDS = 0.62;
 const REST_SECONDS = 1.4;
-const SOLID = "var(--accent)";
-const BACK = "var(--panel)";
+const SOLID = "var(--core)";
+const INSIDE = "var(--light)";
+const BACK = "var(--core-edge)";
 
 // Axis, layer and direction. The same turns run backwards afterwards, so the cube is solved again.
 const FORWARD: Vector[] = [
@@ -103,14 +105,34 @@ function cube(x: number, y: number, size: number, time: number, outline: boolean
     }
     return (
       `<polygon points="${corners(face, 0.505)}" fill="${BACK}"/>` +
-      `<polygon points="${corners(face, 0.45)}" fill="${SOLID}" opacity="${face.tone || 0.08}"/>`
+      (face.tone
+        ? `<polygon points="${corners(face, 0.455)}" fill="${SOLID}" opacity="${face.tone}"/>`
+        : `<polygon points="${corners(face, 0.505)}" fill="${INSIDE}" opacity="0.92"/>`)
     );
   });
   return `<g opacity="${opacity.toFixed(2)}">${drawn.join("")}</g>`;
 }
 
+/** Two thin orbits. The far half is drawn before the cube and the near half after it. */
+function orbits(x: number, y: number, seconds: number, near: boolean): string {
+  return [[94, 30, -18, 11], [84, 40, 28, -15]]
+    .map(([wide, high, tilt, period]) => {
+      const angle = (seconds / period) * 2 * Math.PI + tilt;
+      const [px, py] = [Math.cos(angle) * wide, Math.sin(angle) * high];
+      const arc = `<path d="M${-wide} 0A${wide} ${high} 0 0 ${near ? 0 : 1} ${wide} 0" class="orbit"/>`;
+      const body = py > 0 === near ? `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.4" class="body"/>` : "";
+      return `<g transform="translate(${x} ${y}) rotate(${tilt})">${arc}${body}</g>`;
+    })
+    .join("");
+}
+
 function picture(mode: CoreMode, seconds: number): string {
-  if (mode === "still") return cube(100, 105, 30, SOLVED, false, 1);
+  if (mode === "still" || mode === "asking") {
+    const y = 105 + (mode === "asking" ? Math.sin(seconds * 1.1) * 2.5 : 0);
+    return (
+      orbits(100, 105, seconds, false) + cube(100, y, 20, SOLVED, false, 1) + orbits(100, 105, seconds, true)
+    );
+  }
   const bob = Math.sin(seconds * 1.3) * 1.5;
   let plans = "";
   if (mode === "planning") {
@@ -127,7 +149,12 @@ function picture(mode: CoreMode, seconds: number): string {
       }
     });
   }
-  return plans + cube(100, 105 + bob, mode === "planning" ? 26 : 30, seconds % LOOP, false, 1);
+  return (
+    orbits(100, 105, seconds, false) +
+    plans +
+    cube(100, 105 + bob, 20, seconds % LOOP, false, 1) +
+    orbits(100, 105, seconds, true)
+  );
 }
 
 export function Core({ mode }: { mode: CoreMode }) {
@@ -162,7 +189,7 @@ export function Core({ mode }: { mode: CoreMode }) {
     <svg
       ref={svg}
       className="core"
-      viewBox={mode === "planning" ? "30 0 330 210" : "30 25 140 160"}
+      viewBox={mode === "planning" ? "0 0 360 210" : "0 25 200 160"}
       aria-hidden="true"
     />
   );

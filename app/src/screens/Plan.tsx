@@ -74,6 +74,9 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
       <ol className="steps">
         {plan.steps.map((step, index) => (
           <li key={index}>
+            <span className="node" aria-hidden="true">
+              {index + 1}
+            </span>
             <h3>{step.action}</h3>
             <p>{step.reason}</p>
             <p className="quiet">

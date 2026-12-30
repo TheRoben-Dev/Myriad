@@ -80,7 +80,7 @@ export function App() {
   return (
     <div className="shell">
       <nav aria-label={t("nav.label")}>
-        <span className="wordmark mono">myriad</span>
+        <span className="wordmark">myriad</span>
         {SCREENS.map((name) => (
           <button
             key={name}

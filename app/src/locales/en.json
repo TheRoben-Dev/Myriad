@@ -216,14 +216,15 @@
     "currency": "Currency"
   },
   "interview": {
-    "intro": "The most important questions come first. An empty answer counts as “I don't know”.",
     "why": "Why: {{why}}",
     "unknown": "I don't know",
     "next": "Continue",
     "known": "What Myriad knows",
     "notKnown": "Not known",
     "from_goal": "From your goal",
-    "from_answer": "Your answer"
+    "from_answer": "Your answer",
+    "count": "Question {{number}} of {{total}}",
+    "changeThis": "Change your answer: {{answer}}"
   },
   "work": {
     "loading": "Loading the model…",
