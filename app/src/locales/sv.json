@@ -329,12 +329,20 @@
       "read_files": "Sök i dina filer",
       "weigh_options": "Väg alternativen",
       "choose_searches": "Välj vad som ska slås upp",
-      "look_up": "Slå upp det på nätet"
+      "look_up": "Slå upp det på nätet",
+      "outline_plans": "Hitta olika vägar",
+      "estimate": "Räkna på chanserna"
     },
     "read_files": "Letar efter svar i dina filer…",
     "weigh_options": "Väger alternativen…",
     "choose_searches": "Funderar på vad som behöver slås upp…",
-    "look_up": "Slår upp saker på nätet…"
+    "look_up": "Slår upp saker på nätet…",
+    "outline_plans": "Tänker ut olika vägar dit…",
+    "estimate": "Spelar igenom planerna med tur och otur…",
+    "part": {
+      "generate_plan": "Skriver plan {{number}} av {{total}}…",
+      "critique_plan": "Letar efter det som kan gå fel i plan {{number}} av {{total}}…"
+    }
   },
   "verdict": {
     "feasible": "Målet är genomförbart.",
@@ -356,20 +364,25 @@
     },
     "recommended": "Rekommendation: {{choice}}",
     "undecided": "Det går inte att välja än.",
-    "wouldChange": "Vad som skulle ändra det här"
+    "wouldChange": "Vad som skulle ändra det här",
+    "source_base_rate": "Bygger på publicerade siffror om andra. De visar vad som är vanligt, inte hur det går för dig.",
+    "source_data": "Bygger på dina egna data."
   },
   "reasons": {
     "deadline_passed": "Slutdatumet, {{date}}, har passerat.",
     "check_broken": "{{name}}: {{needed}} behövs, men bara {{available}} finns.",
-    "time_low": "Även den kortaste uppskattningen, {{needed}}, är längre än de {{available}} som är kvar.",
+    "time_low": "Även om det mesta går bra tar planen ungefär {{needed}}, och {{available}} är kvar.",
     "time_typical": "Planen skulle normalt ta ungefär {{needed}}, men {{available}} är kvar.",
-    "cost_low": "Även den lägsta uppskattade kostnaden, {{needed}}, är över din gräns på {{available}}.",
+    "cost_low": "Även om det mesta går bra kostar planen ungefär {{needed}}, och din gräns är {{available}}.",
     "cost_typical": "Planen skulle normalt kosta ungefär {{needed}}, men din gräns är {{available}}.",
     "later_deadline": "Välj ett senare slutdatum.",
     "close_gap": "Höj det som finns från {{available}} till {{needed}}, eller sänk det som behövs.",
     "more_days": "Ungefär {{days}} till.",
     "more_money": "Ungefär {{amount}} till.",
-    "nothing": "Ingen liten ändring skulle göra tydlig skillnad."
+    "nothing": "Ingen liten ändring skulle göra tydlig skillnad.",
+    "few_succeed": "Få lyckas med det här. {{what}}: {{share}}.",
+    "risks_stop": "För mycket kan stoppa planen eller få den att spränga dina gränser.",
+    "lower_risks": "Ta itu med den allvarligaste risken innan du lägger mycket tid eller pengar."
   },
   "plan": {
     "highStakes": "Det här är ett beslutsstöd, inte professionell rådgivning. Målet har {{topics}} följder, så prata med en yrkesperson innan du agerar.",
@@ -408,7 +421,7 @@
     "likelihood": "Sannolikhet",
     "impact": "Påverkan",
     "estimate": "Uppskattning",
-    "likelihoodNote": "Det här är modellens bedömning utifrån dina svar. Den har inte slagit upp någon statistik, så Myriad visar en nivå och aldrig en procentsats. Publicerade siffror kommer i en senare version.",
+    "likelihoodNote": "Det här är modellens bedömning utifrån dina svar. Ingen publicerad siffra hittades för det, så Myriad visar en nivå och aldrig en procentsats.",
     "noEvidence": "Inga publicerade belägg har kontrollerats för de här riskerna. Se dem som frågor att ställa till en yrkesperson.",
     "level": {
       "low": "Låg",
@@ -441,7 +454,68 @@
     "targetMissed": "{{gap}} under ditt mål på {{wanted}}",
     "limitMet": "Inom din gräns på {{wanted}}",
     "limitMissed": "{{gap}} över din gräns på {{wanted}}",
-    "amounts": "Beräknat från dina siffror"
+    "amounts": "Beräknat från dina siffror",
+    "source_base_rate": "Bygger på publicerade siffror.",
+    "source_data": "Bygger på dina egna data.",
+    "mostly": "I 8 fall av 10",
+    "about": "vanligen ungefär {{amount}}",
+    "ways": "Olika vägar dit",
+    "waysNote": "Välj en för att läsa hela planen.",
+    "why": {
+      "start": "Myriad rekommenderar ”{{title}}” för att den",
+      "likelier": "har större chans att hålla dina gränser",
+      "less_lasting": "har färre allvarliga risker som inte går att ångra",
+      "cheaper": "kostar mindre",
+      "faster": "går snabbare",
+      "close": "passar din situation lite bättre. Vägarna är nästan lika bra, så det du själv föredrar kan avgöra"
+    },
+    "against_all": "Myriad avråder från målet som det är beskrivet. Om du ändå vill försöka kommer ”{{title}}” närmast.",
+    "closest": "Kommer närmast",
+    "shown": "Visas nedan",
+    "show": "Visa den här planen",
+    "nothing": "Om du inte gör något",
+    "chance": "Chans att gå som planerat",
+    "chanceOf": {
+      "time": "blir klar före slutdatumet",
+      "budget": "håller sig inom din budget",
+      "stops": "inte stoppas av en risk"
+    },
+    "chanceMeans": "Det betyder att planen {{what}}. Det säger inte om planen räcker för att nå målet. Det vägs in i omdömet ovanför.",
+    "levelRange": "{{low}} till {{high}}",
+    "how": "Så räknades det ut",
+    "howText": "Myriad spelade igenom planen {{runs}} gånger. Varje gång tog stegen olika lång tid, kostade olika mycket och olika risker inträffade. Stegen går ofta bra eller dåligt tillsammans, och risker med samma orsak inträffar ofta tillsammans.",
+    "howRange": "Intervallen utelämnar den bästa och den sämsta tiondelen av utfallen.",
+    "howEstimate": "Storlekarna är modellens bedömning, så chansen visas som en nivå och inte som en procentsats.",
+    "howRate": "Det som avgör chansen har publicerade siffror, så den visas i procent. De handlar om andra, så intervallet har gjorts bredare för dig.",
+    "drivers": "Ta reda på det här först",
+    "driversNote": "De här osäkra sakerna ändrar planen mest. Ju mer du vet om dem, desto bättre blir planen.",
+    "driver": {
+      "step": "Steg {{number}}: {{text}}",
+      "step_days": "Om det går snabbt tar hela planen ungefär {{low}}. Om det går långsamt, ungefär {{high}}.",
+      "step_cost": "Om det blir billigt kostar hela planen ungefär {{low}}. Om det blir dyrt, ungefär {{high}}.",
+      "risk_days": "Utan det här tar planen ungefär {{low}}. Om det händer, ungefär {{high}}.",
+      "risk_cost": "Utan det här kostar planen ungefär {{low}}. Om det händer, ungefär {{high}}.",
+      "risk_stops": "Om det här händer kan planen inte fortsätta. Ta reda på hur troligt det är för dig."
+    },
+    "rates": "Så går det för andra",
+    "rate": {
+      "close": "Passar din situation bra.",
+      "partly": "Passar din situation delvis.",
+      "who": "Vilka",
+      "when": "När",
+      "from": "Källa",
+      "widened": "Myriad räknar med ett bredare intervall, eftersom du inte är som de personerna.",
+      "opposite": "Källan räknar dem som det inte hände, så det här är resten.",
+      "tag": "Publicerad siffra"
+    },
+    "effect": {
+      "stops": "Kan stoppa planen",
+      "days": "Ger {{amount}} extra",
+      "cost": "Kostar {{amount}} extra",
+      "same": "Samma orsak som ”{{risk}}”"
+    },
+    "someEvidence": "Bara riskerna som är märkta med publicerad siffra bygger på belägg. Se de andra som frågor att ställa till en yrkesperson.",
+    "waysLimit": "Det lodräta strecket i en stapel är din gräns."
   },
   "files": {
     "title": "Dina filer",

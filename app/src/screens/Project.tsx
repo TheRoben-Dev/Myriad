@@ -354,17 +354,20 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
 function Working({ job, onStop }: { job: NonNullable<ProjectDetail["job"]>; onStop: () => void }) {
   const { t } = useTranslation();
   const now = job.steps.indexOf(job.step);
-  const planning = ["generate_plan", "critique_plan"].includes(job.step) && !job.loading;
+  const planning = ["outline_plans", "generate_plan", "critique_plan", "estimate"].includes(job.step) && !job.loading;
   return (
     <section className="working">
       <Core mode={job.state === "stopping" ? "still" : planning ? "planning" : "thinking"} />
-      <p role="status" key={`${job.state} ${job.step} ${job.loading}`} className="arrive">
+      <p role="status" key={`${job.state} ${job.step} ${job.part} ${job.loading}`} className="arrive">
         {t(
           job.state === "stopping"
             ? "work.stopping"
             : job.loading
               ? "work.loading"
-              : `work.${job.step}`,
+              : job.part
+                ? `work.part.${job.step}`
+                : `work.${job.step}`,
+          { number: job.part?.[0], total: job.part?.[1] },
         )}
       </p>
       {job.steps.length > 1 && (

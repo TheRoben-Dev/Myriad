@@ -49,3 +49,24 @@ def test_data_survives_reopening(tmp_path):
     assert project.goal == "Springa ett maraton"
     assert again.delete_project(project.id)
     assert not again.delete_project(project.id)
+
+
+def test_old_predictions_are_kept(tmp_path):
+    db = Database(tmp_path / "a.db")
+    migrations = load_migrations()
+    db.migrate(migrations[:5])
+    project = Store(db).create_project(NewProject(goal="Learn to sail")).id
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO plans VALUES ('p', ?, 1, 'm', 'feasible', '{}', '2026-12-30')",
+            (str(project),),
+        )
+        conn.execute(
+            "INSERT INTO predictions (plan_id, kind, subject, source, low, high, unit) "
+            "VALUES ('p', 'total_days', 'Learn to sail', 'estimate', 2, 14, 'days')"
+        )
+    db.migrate(migrations)
+    with db.connect() as conn:
+        row = dict(conn.execute("SELECT * FROM predictions").fetchone())
+    # An old range held the outer limits, so it has no coverage.
+    assert (row["way"], row["low"], row["high"], row["coverage"]) == (0, 2, 14, None)

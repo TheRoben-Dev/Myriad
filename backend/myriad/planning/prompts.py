@@ -367,6 +367,63 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - Never write prices, percentages or probabilities in the texts.
 - If the goal looks unrealistic, still plan honestly for it. Do not pretend that it is easy."""
 
+OUTLINE_PLANS = """Think of different ways to reach this goal. Each one becomes a plan, and the user
+compares them.
+
+- plans: 1 to 3 ways, the one that suits this user best first. They must differ in what the user does,
+  such as doing it alone, paying someone, or taking another road there. The same steps faster, slower
+  or cheaper are the same way.
+- Only one way for an everyday errand or a small task, or if there is only one sensible way.
+- Every way must aim for the whole goal as stated and keep to the limits. Do not make the goal smaller.
+- title: a few words that tell the ways apart.
+- approach: the main idea, in one or two sentences.
+- best_if: what would make this way the right one, as a short sentence that starts with the word for
+  "if" in {language}.
+- do_nothing: what most likely happens if the user leaves everything as it is, in one or two sentences.
+  Say it plainly, also when it is a good choice. null for an errand, or if it is only that the goal
+  is not reached.
+- Write no digits, except numbers that are in the facts."""
+
+# Only sent when there is more than one plan. With one, the prompt is the same as before.
+PLAN_APPROACH = """
+- Write the plan for the way under <this_way>, and for no other. The other ways get plans of their own."""
+
+SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code can calculate with it.
+
+- risk: the number of the risk. Every risk once.
+- effect: "stops" only if the goal can no longer be reached, not even with the fallback. That is rare.
+  "delay" if it takes more time, "cost" if it takes more money, "delay_and_cost" for both, and "neither"
+  if the plan goes on as before.
+- delay: how much longer it takes, as the range that fits best. Ignored without a delay.
+- cost: how much more it costs in {currency}, as the range that fits best. Ignored without a cost.
+- same_cause_as: the number of an earlier risk that would happen for the same reason, such as two risks
+  that both come from losing an income. Else null."""
+
+MATCH_RATES = """Decide which of these published figures say something about this goal or its risks.
+
+- Only use figures that count how often something happens to people, projects or things like this one. A
+  change over time, such as prices that rose, is not such a figure. An empty list is a good answer.
+- rate: the name of the figure, such as F4 or B1.
+- about: "goal" if it says how often others reach a goal like this one, or the name of the risk, such as
+  R2, if it says how often that very thing happens.
+- share_of: "it_happens" if the figure counts those who reach the goal, or those the risk happens to.
+  "it_does_not_happen" if it counts the others. Tests that were passed are "it_does_not_happen" for
+  the risk of failing.
+- fit: "close" if the people, the time and what was counted are nearly the same as for this user.
+  "partly" if one of them differs. "poor" if it says little about this user. Be strict.
+- population: who was counted, from the text. period: when or for how long. Say that it is not stated
+  if it is not.
+- difference: the most important way in which this user differs from those people, as one sentence.
+- Write no digits, except numbers that are in the figures or the facts."""
+
+# Only sent with a published figure about the goal.
+JUDGE_WITH_RATES = """
+- <published_rates> say how often others reach a goal like this. Start from them, and then think of how
+  this user differs. If you mention one, say who it is about."""
+
+EXPLAIN_PICK = """
+- Say in one sentence what sets the recommended plan apart from the other ways."""
+
 CRITIQUE_PLAN = """Attack this plan. Find what is most likely to make it fail or cause harm.
 
 - risks: the 2 to 6 that matter most, worst first. Each must be specific to this goal and this user,
@@ -644,6 +701,60 @@ def _reason(reason: Reason) -> str:
         for k, v in reason.values.items()
     )
     return f"{reason.code.replace('_', ' ')}: {values}"
+
+
+def way_text(outline) -> str:
+    return f"<this_way>\n{outline.title}. {outline.approach}\n</this_way>"
+
+
+def risks_text(risks: list) -> str:
+    lines = [f"{n}. {r.description} Cause: {r.cause} If it happens: {r.fallback}"
+             for n, r in enumerate(risks, 1)]  # fmt: skip
+    return "<risks>\n" + "\n".join(lines) + "\n</risks>"
+
+
+def share_text(low: float, high: float) -> str:
+    ends = [f"{round(share * 100, 1):g}" for share in (low, high)]
+    return f"{ends[0]} %" if low == high else f"{ends[0]} to {ends[1]} %"
+
+
+def candidates_text(rates: list, risks: list[tuple[str, str]]) -> str:
+    """Rates can come from web pages, so they are written as data."""
+    lines = []
+    for r in rates:
+        about = ". ".join(filter(None, (r.population, r.period)))
+        lines.append(
+            _data(f"{r.ref} {r.what}: {share_text(r.low, r.high)}. {about or f'“{r.quote}”'} ")
+            + f"({_data(r.source)})"
+        )
+    named = "\n".join(f"- {name} {text}" for name, text in risks) or "- none"
+    return f"<figures>\n{_lines(lines)}\n</figures>\n<risks>\n{named}\n</risks>"
+
+
+def rates_text(rates: list) -> str:
+    lines = [
+        _data(
+            f"{r.what}: {share_text(r.low, r.high)}. {r.population}. {r.period}. "
+            f"Fits {'well' if r.fit == 'close' else 'partly'}: {r.difference}"
+        )
+        for r in rates
+    ]
+    return f"<published_rates>\n{_lines(lines)}\n</published_rates>"
+
+
+PICKED_FOR = {
+    "likelier": "it is more likely to keep to the limits",
+    "less_lasting": "fewer of its risks are serious and cannot be undone",
+    "cheaper": "it costs less",
+    "faster": "it takes less time",
+    "close": "the ways are nearly equal, and this one suits the user's situation best",
+}
+
+
+def others_text(plan: Plan) -> str:
+    ways = _lines(f"{o.title}. {o.approach}" for o in plan.others)
+    why = _lines(PICKED_FOR[code] for code in plan.picked_for)
+    return f"<other_ways>\n{ways}\n</other_ways>\n<why_this_plan>\n{why}\n</why_this_plan>"
 
 
 def result_text(verdict: Verdict, plan: Plan, critique: Critique) -> str:

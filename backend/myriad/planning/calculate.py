@@ -6,16 +6,22 @@ import math
 import re
 from datetime import date, timedelta
 
-from ..config.estimates import CONVERSIONS, COSTS, DURATIONS
+from ..config.estimates import CONVERSIONS, COSTS, DURATIONS, LIKELIHOODS
+from .rates import likelihood
 from .schemas import (
+    BaseRate,
     CalculatedAmount,
     Check,
     Deadline,
+    Effect,
     Fact,
+    Likelihood,
     PlannedStep,
     ProposedAmount,
     ProposedCheck,
     Range,
+    Risk,
+    RiskSize,
     Step,
 )
 from .units import Amount, amount
@@ -48,14 +54,34 @@ def exactly(value: float) -> Range:
     return Range(low=value, high=value, typical=value, source="calculated")
 
 
-def _weakest(ranges: list[Range]) -> str:
-    return "estimate" if any(r.source == "estimate" for r in ranges) else "calculated"
-
-
 def _cost(step: PlannedStep, known: dict) -> Range:
     if step.cost_fact:
         return exactly(known[step.cost_fact])
     return size(*COSTS[step.cost]) if step.pays_for else size(0, 0)
+
+
+def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]) -> list[Effect]:
+    """What each risk does to the plan, in the order of the risks. `rates` are published ones, by the
+    number of the risk."""
+    found = {s.risk: s for s in sizes}
+    result = []
+    for n, risk in enumerate(risks, 1):
+        chosen = found.get(n)
+        what = chosen.effect if chosen else "neither"
+        low, high = LIKELIHOODS[risk.likelihood]
+        chance = Likelihood(low=low, high=high, source="estimate")
+        result.append(
+            Effect(
+                stops=what == "stops",
+                days=size(*DURATIONS[chosen.delay])
+                if what in ("delay", "delay_and_cost")
+                else None,
+                cost=size(*COSTS[chosen.cost]) if what in ("cost", "delay_and_cost") else None,
+                chance=likelihood(rates[n]) if n in rates else chance,
+                same_cause_as=chosen.same_cause_as if chosen else None,
+            )
+        )
+    return result
 
 
 def steps_with_ranges(planned: list[PlannedStep], facts: list[Fact]) -> list[Step]:
@@ -71,34 +97,6 @@ def steps_with_ranges(planned: list[PlannedStep], facts: list[Fact]) -> list[Ste
         )
         for step in planned
     ]
-
-
-def total_cost(steps: list[Step]) -> Range:
-    costs = [s.cost for s in steps]
-    return Range(
-        low=sum(c.low for c in costs),
-        high=sum(c.high for c in costs),
-        typical=sum(c.typical for c in costs),
-        source=_weakest(costs),
-    )
-
-
-def total_days(steps: list[Step]) -> Range:
-    """The longest chain of steps that wait for each other. Steps are numbered from 1."""
-
-    def longest(part: str) -> float:
-        ends: list[float] = []
-        for step in steps:  # a step only waits for earlier ones
-            start = max((ends[n - 1] for n in step.after), default=0)
-            ends.append(start + getattr(step.days, part))
-        return max(ends, default=0)
-
-    return Range(
-        low=longest("low"),
-        high=longest("high"),
-        typical=longest("typical"),
-        source=_weakest([s.days for s in steps]),
-    )
 
 
 # Checks

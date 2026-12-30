@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Check, Fact, Plan, Reason, Verdict } from "../api";
-import { money, useFactValue } from "../format";
+import { money, percent, useFactValue } from "../format";
 
 const MARKS = {
   feasible: "✓",
@@ -29,6 +29,10 @@ function ReasonText({ reason, currency }: { reason: Reason; currency: string | n
   const amount = useAmount();
   if (reason.text) return <>{reason.text}</>;
   const { values } = reason;
+  if (reason.code === "few_succeed") {
+    const share = percent(Number(values.low), Number(values.high), i18n.language, t("plan.to"), 1);
+    return <>{t("reasons.few_succeed", { share, what: values.what })}</>;
+  }
   const unit = reason.code.startsWith("cost_") || reason.code === "more_money" ? currency : "days";
   const shown = Object.fromEntries(
     Object.entries(values).map(([name, value]) => [

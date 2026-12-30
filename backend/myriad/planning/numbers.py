@@ -161,3 +161,30 @@ def is_end_of_range(number: float, text: str) -> bool:
 
 def percentages(text: str) -> list[str]:
     return [m[0] for m in _PERCENT.finditer(text)]
+
+
+_SHARE = re.compile(r"\b(\w+)\s+(?:out of|in|of|av|i|of every|av varje)\s+(\w+)\b", re.IGNORECASE)
+
+
+def share_in(text: str) -> tuple[float, float] | None:
+    """The one share that a text states, such as `35 %`, `20–30 %` or `3 of 10`, as the lowest and the
+    highest from 0 to 1. None if there is none or more than one."""
+    found: set[tuple[float, float]] = set()
+    single = {min(numbers_in(p)) for p in percentages(text)}
+    for pattern in _RANGES:
+        for match in pattern.finditer(text):
+            low, high = min(_readings(match[1])), min(_readings(match[3]))
+            if low < high and high in single:
+                found.add((low / 100, high / 100))
+                single -= {low, high}
+    found |= {(n / 100, n / 100) for n in single}
+    if not found:
+        for match in _SHARE.finditer(text):
+            part, whole = numbers_in(match[1]), numbers_in(match[2])
+            if len(part) == len(whole) == 1 and 0 < min(part) < min(whole):
+                if 1900 <= min(whole) <= 2100:  # "5 in 2020" is a year
+                    continue
+                found.add((min(part) / min(whole),) * 2)
+    if len(found) != 1 or not all(0 <= share <= 1 for share in next(iter(found))):
+        return None
+    return found.pop()

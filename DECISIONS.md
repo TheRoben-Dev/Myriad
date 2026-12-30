@@ -159,3 +159,33 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 57. **Rules about the web are only sent with something from the web.** In every prompt, they changed the
     advice for a goal where nothing had been looked up. Without lookups, the rules are the same as in
     milestone 4.
+
+## Milestone 6: estimation
+
+58. **The simulation is plain NumPy,** 10,000 runs with a seed that is stored with the plan. All plans meet
+    the same luck, so a difference between them is not chance. SciPy was not needed.
+59. **Ranges are shown from the 10th to the 90th of 100 outcomes.** Before, every step at its shortest
+    was added up, which almost never happens. The verdict uses the same ends: "unrealistic" now means
+    that nine of ten outcomes miss the limit, not all.
+60. **Things go wrong together.** Steps share a part of their luck, and risks that the model says have one
+    cause mostly happen together. How much is set in `config/estimates.py`, and is a judgement.
+61. **A guess never becomes a percentage.** The chance is a level unless everything that affects it by five
+    points or more is calculated or published. A published likelihood with a guessed delay is a guess.
+62. **The chance is about the plan, not the goal.** It counts deadline, budget and risks that would stop the
+    plan. Whether the plan is enough, such as fast enough for a marathon, is judged separately. The app
+    says so where the chance is explained.
+63. **Different plans are outlined first, and written one by one.** An errand gets one plan, and its prompt
+    is then the same as in milestone 5. "A or B" goals get no other ways, since the options are the ways.
+    The judge still never sees a plan.
+64. **Code recommends a plan with fixed rules** in `planning/pick.py`: chance, then serious risks that
+    cannot be undone, then money and time. Small differences do not count, because the numbers are rough.
+65. **Measuring risks is a call of its own.** The prompt that finds risks was tuned with real goals, so it
+    is unchanged.
+66. **The model says what a published figure is about, never what it is.** Code reads it from the quote or the
+    list. It is widened before it is used, because the user is not the people who were counted.
+67. **A short list of published figures ships with the app,** because without a search service there would
+    be none. Each was read in its source. It is only asked about when words in the goal match.
+68. **A published figure alone never makes a goal unrealistic.** If it fits well and says that few succeed,
+    a goal that looked feasible becomes feasible only with changes.
+69. **Predictions are stored for every plan shown,** not only the recommended one, since the user may follow
+    another. Each has its middle value and how many outcomes its range should hold, for milestone 8.

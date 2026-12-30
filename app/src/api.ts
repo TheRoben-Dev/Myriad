@@ -138,8 +138,15 @@ export type UserFile = {
 export type Decision = { number: number; choice: "use" | "both" | "skip" };
 
 /** Where a number or a likelihood comes from. */
-export type Source = "calculated" | "estimate";
-export type Range = { low: number; high: number; typical: number; source: Source };
+export type Source = "calculated" | "data" | "base_rate" | "estimate";
+export type Range = {
+  low: number;
+  high: number;
+  typical: number;
+  source: Source;
+  /** The share of simulated outcomes between low and high. Missing in older plans. */
+  coverage?: number | null;
+};
 export type Level = "low" | "medium" | "high";
 export type Reason = { code: string; values: Record<string, number | string>; text: string | null };
 
@@ -162,12 +169,68 @@ export type Check = {
   met: boolean;
 };
 
-export type Plan = {
-  verdict: Verdict;
-  summary: string | null;
-  urgent_safety: string | null;
+/** How often something happens to others, from a publication. Shares are from 0 to 1. */
+export type BaseRate = {
+  what: string;
+  low: number;
+  high: number;
+  population: string;
+  period: string;
+  fit: "close" | "partly";
+  difference: string;
+  name: string;
+  url: string | null;
+  published: string | null;
+  quote: string | null;
+  /** It counts those for whom it did not happen. */
+  opposite: boolean;
+};
+
+export type Chance = {
+  low: number;
+  middle: number;
+  high: number;
+  level_low: Level;
+  level_high: Level;
+  source: Source;
+  counts: ("time" | "budget" | "stops")[];
+};
+
+/** Something uncertain that moves the total a lot, from `low` to `high`. */
+export type Driver = {
+  kind: "step_days" | "step_cost" | "risk";
+  number: number;
+  moves: "days" | "cost" | "stops";
+  low: number;
+  high: number;
+};
+
+export type Risk = {
+  description: string;
+  cause: string;
+  affects: string;
+  step: number | null;
+  likelihood: Level;
+  impact: Level;
+  warning_sign: string;
+  prevention: string;
+  fallback: string;
+  reversible: "yes" | "partly" | "no";
+  /** What it does to the plan. Missing in older plans. */
+  effect?: {
+    stops: boolean;
+    days: Range | null;
+    cost: Range | null;
+    chance: { low: number; high: number; source: Source; rate: BaseRate | null };
+    same_cause_as: number | null;
+  } | null;
+};
+
+/** One way to reach the goal. The fields that can be missing are not in older plans. */
+export type Way = {
   title: string;
   approach: string;
+  best_if?: string | null;
   steps: {
     action: string;
     reason: string;
@@ -181,6 +244,18 @@ export type Plan = {
   }[];
   total_days: Range;
   total_cost: Range;
+  chance?: Chance | null;
+  drivers?: Driver[];
+  risks: Risk[];
+  side_effects: { description: string; effect: "good" | "bad"; affects: string }[];
+  assumptions: string[];
+};
+
+/** The recommended way, with the verdict on the goal and the other ways. */
+export type Plan = Way & {
+  verdict: Verdict;
+  summary: string | null;
+  urgent_safety: string | null;
   days_left: number | null;
   budget: number | null;
   checks: Check[];
@@ -196,20 +271,11 @@ export type Plan = {
     unit: string;
     met: boolean;
   }[];
-  risks: {
-    description: string;
-    cause: string;
-    affects: string;
-    step: number | null;
-    likelihood: Level;
-    impact: Level;
-    warning_sign: string;
-    prevention: string;
-    fallback: string;
-    reversible: "yes" | "partly" | "no";
-  }[];
-  side_effects: { description: string; effect: "good" | "bad"; affects: string }[];
-  assumptions: string[];
+  others?: Way[];
+  picked_for?: ("likelier" | "less_lasting" | "cheaper" | "faster" | "close")[];
+  do_nothing?: string | null;
+  rates?: BaseRate[];
+  simulation?: { runs: number; seed: number } | null;
   understanding: Understanding;
   facts: Fact[];
 };
@@ -233,6 +299,8 @@ export type ProjectDetail = {
     state: "running" | "stopping" | "failed";
     steps: string[];
     step: string;
+    /** Which plan of how many, when there are several. */
+    part: [number, number] | null;
     loading: boolean;
     error: Problem | null;
   } | null;

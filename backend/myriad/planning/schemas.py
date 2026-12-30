@@ -21,6 +21,8 @@ Cost = Literal[
     "100000-1000000",
     "over 1000000",
 ]
+# From strongest to weakest. A result is never shown as stronger than what it rests on.
+Source = Literal["calculated", "data", "base_rate", "estimate"]
 Stakes = Literal["medical", "legal", "financial", "safety"]
 Role = Literal["spending_limit", "other"]
 
@@ -210,7 +212,18 @@ class Weighing(Answer):
     urgent_safety: str | None
 
 
-# 4. generate_plan
+# 4. outline_plans and generate_plan
+
+
+class Outline(Answer):
+    title: Text
+    approach: Text
+    best_if: Text
+
+
+class Outlines(Answer):
+    plans: list[Outline] = Field(min_length=1, max_length=3)
+    do_nothing: str | None
 
 
 class PlannedStep(Answer):
@@ -258,6 +271,32 @@ class Critique(Answer):
     risks: list[Risk] = Field(min_length=1, max_length=6)
     side_effects: list[SideEffect] = Field(max_length=4)
     hidden_assumptions: list[Text] = Field(max_length=4)
+
+
+class RiskSize(Answer):
+    risk: int
+    effect: Literal["stops", "delay", "cost", "delay_and_cost", "neither"]
+    delay: Duration
+    cost: Cost
+    same_cause_as: int | None
+
+
+class RiskSizes(Answer):
+    sizes: list[RiskSize] = Field(max_length=6)
+
+
+class RateMatch(Answer):
+    rate: str
+    about: str  # "goal", or a risk such as R2
+    share_of: Literal["it_happens", "it_does_not_happen"]
+    fit: Literal["close", "partly", "poor"]
+    population: Text
+    period: Text
+    difference: Text
+
+
+class RateMatches(Answer):
+    matches: list[RateMatch] = Field(max_length=6)
 
 
 # 6. assess_goal
@@ -401,7 +440,46 @@ class Range(BaseModel):
     low: float
     high: float
     typical: float
-    source: Literal["calculated", "estimate"]
+    source: Source
+    # The share of simulated outcomes between low and high. None if the ends are the limits.
+    coverage: float | None = None
+
+
+class BaseRate(BaseModel):
+    """How often something happens to others, from a publication. The numbers are never the model's."""
+
+    what: str
+    low: float  # shares from 0 to 1. The same if one number was published.
+    high: float
+    population: str
+    period: str
+    fit: Literal["close", "partly"]
+    difference: str  # how the user's situation differs, written by the model
+    name: str  # who published it
+    url: str | None
+    published: str | None
+    quote: str | None
+    # The source counts those for whom it did not happen, such as tests passed for the risk to fail.
+    opposite: bool = False
+
+
+class Likelihood(BaseModel):
+    """From `low` to `high`, as shares. An estimate is only shown as a level."""
+
+    low: float
+    high: float
+    source: Source
+    rate: BaseRate | None = None
+
+
+class Effect(BaseModel):
+    """What a risk does to the plan if it happens."""
+
+    stops: bool
+    days: Range | None
+    cost: Range | None
+    chance: Likelihood
+    same_cause_as: int | None  # an earlier risk, numbered from 1
 
 
 class Check(BaseModel):
@@ -415,6 +493,10 @@ class Check(BaseModel):
     unit: str
     hard: bool
     met: bool
+
+
+class PlanRisk(Risk):
+    effect: Effect | None = None  # missing in older plans
 
 
 class Step(BaseModel):
@@ -442,7 +524,7 @@ class Verdict(BaseModel):
         "feasible", "with_changes", "unrealistic", "impossible", "undetermined", "recommended"
     ]
     choice: str | None = None  # the recommended option, when the goal is to choose
-    source: Literal["calculated", "estimate"]
+    source: Source
     reasons: list[Reason]
     change: Reason | None = None
     missing: list[str] = []
@@ -471,24 +553,69 @@ class CalculatedAmount(BaseModel):
     formula: str
 
 
-class Plan(BaseModel):
-    verdict: Verdict
-    summary: str | None
-    urgent_safety: str | None
+class Chance(BaseModel):
+    """How often the simulated plan keeps to its limits. It says nothing about whether the plan is
+    enough to reach the goal, such as whether the training makes someone fast enough."""
+
+    low: float  # if every risk is as likely as it can be
+    middle: float
+    high: float
+    level_low: Level
+    level_high: Level
+    source: Source
+    counts: list[Literal["time", "budget", "stops"]]
+
+
+class Driver(BaseModel):
+    """Something uncertain that moves the result a lot. `low` and `high` are the total if it goes well
+    and if it goes badly, with everything else as before."""
+
+    kind: Literal["step_days", "step_cost", "risk"]
+    number: int  # the step or the risk, from 1
+    moves: Literal["days", "cost", "stops"]
+    low: float
+    high: float
+
+
+class Variant(BaseModel):
+    """One way to reach the goal, with what code has calculated about it."""
+
     title: str
     approach: str
+    best_if: str | None = None
     steps: list[Step]
     total_days: Range
     total_cost: Range
+    chance: Chance | None = None
+    drivers: list[Driver] = []
+    risks: list[PlanRisk]
+    side_effects: list[SideEffect]
+    assumptions: list[str]
+
+
+class Simulation(BaseModel):
+    runs: int
+    seed: int
+
+
+class Plan(Variant):
+    """The recommended way, together with the verdict on the goal and the other ways."""
+
+    verdict: Verdict
+    summary: str | None
+    urgent_safety: str | None
     days_left: int | None
     budget: float | None
     checks: list[Check]
     options: list[WeighedOption] = []
     amounts: list[CalculatedAmount] = []
     comparisons: list[Comparison] = []
-    risks: list[Risk]
-    side_effects: list[SideEffect]
-    assumptions: list[str]
+    others: list[Variant] = []
+    # Why this one is recommended, best reason first.
+    picked_for: list[Literal["likelier", "less_lasting", "cheaper", "faster", "close"]] = []
+    do_nothing: str | None = None
+    rates: list[BaseRate] = []  # about the goal itself
+    simulation: Simulation | None = None
     understanding: Understanding
     facts: list[Fact]
 

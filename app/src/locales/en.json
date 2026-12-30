@@ -329,12 +329,20 @@
       "read_files": "Search your files",
       "weigh_options": "Weigh the options",
       "choose_searches": "Choose what to look up",
-      "look_up": "Look it up online"
+      "look_up": "Look it up online",
+      "outline_plans": "Find different ways",
+      "estimate": "Calculate the chances"
     },
     "read_files": "Looking for answers in your files…",
     "weigh_options": "Weighing the options…",
     "choose_searches": "Thinking about what to look up…",
-    "look_up": "Looking things up online…"
+    "look_up": "Looking things up online…",
+    "outline_plans": "Thinking of different ways to get there…",
+    "estimate": "Playing the plans through with good and bad luck…",
+    "part": {
+      "generate_plan": "Writing plan {{number}} of {{total}}…",
+      "critique_plan": "Looking for what could go wrong in plan {{number}} of {{total}}…"
+    }
   },
   "verdict": {
     "feasible": "This goal is feasible.",
@@ -356,20 +364,25 @@
     },
     "recommended": "Recommendation: {{choice}}",
     "undecided": "There is not enough to choose yet.",
-    "wouldChange": "What would change this"
+    "wouldChange": "What would change this",
+    "source_base_rate": "Based on published figures about others. They say what is usual, not what will happen to you.",
+    "source_data": "Based on your own data."
   },
   "reasons": {
     "deadline_passed": "The deadline, {{date}}, has passed.",
     "check_broken": "{{name}}: {{needed}} is needed, but only {{available}} is available.",
-    "time_low": "Even the shortest estimate, {{needed}}, is longer than the {{available}} that are left.",
+    "time_low": "Even if most things go well, the plan takes about {{needed}}, and {{available}} are left.",
     "time_typical": "The plan would normally take about {{needed}}, but {{available}} are left.",
-    "cost_low": "Even the lowest estimated cost, {{needed}}, is above your limit of {{available}}.",
+    "cost_low": "Even if most things go well, the plan costs about {{needed}}, and your limit is {{available}}.",
     "cost_typical": "The plan would normally cost about {{needed}}, but your limit is {{available}}.",
     "later_deadline": "Choose a later deadline.",
     "close_gap": "Raise what is available from {{available}} to {{needed}}, or lower what is needed.",
     "more_days": "About {{days}} more.",
     "more_money": "About {{amount}} more.",
-    "nothing": "No small change would make a clear difference."
+    "nothing": "No small change would make a clear difference.",
+    "few_succeed": "Few succeed with this. {{what}}: {{share}}.",
+    "risks_stop": "Too much could stop the plan or push it past your limits.",
+    "lower_risks": "Deal with the most serious risk before you spend much time or money."
   },
   "plan": {
     "highStakes": "This is decision support, not professional advice. The goal has {{topics}} consequences, so talk to a professional before you act.",
@@ -408,7 +421,7 @@
     "likelihood": "Likelihood",
     "impact": "Impact",
     "estimate": "Estimate",
-    "likelihoodNote": "This is the model's judgement from your answers. It has not looked up any statistics, so Myriad shows a level and never a percentage. Published figures come in a later version.",
+    "likelihoodNote": "This is the model's judgement from your answers. No published figure was found for it, so Myriad shows a level and never a percentage.",
     "noEvidence": "No published evidence has been checked for these risks. Treat them as questions to ask a professional.",
     "level": {
       "low": "Low",
@@ -441,7 +454,68 @@
     "targetMissed": "{{gap}} short of your target of {{wanted}}",
     "limitMet": "Within your limit of {{wanted}}",
     "limitMissed": "{{gap}} over your limit of {{wanted}}",
-    "amounts": "Calculated from your numbers"
+    "amounts": "Calculated from your numbers",
+    "source_base_rate": "Based on published figures.",
+    "source_data": "Based on your own data.",
+    "mostly": "In 8 of 10 cases",
+    "about": "usually about {{amount}}",
+    "ways": "Different ways to get there",
+    "waysNote": "Choose one to read the whole plan.",
+    "why": {
+      "start": "Myriad recommends “{{title}}” because it",
+      "likelier": "is more likely to keep to your limits",
+      "less_lasting": "has fewer serious risks that can't be undone",
+      "cheaper": "costs less",
+      "faster": "takes less time",
+      "close": "suits your situation a little better. The ways are nearly equal, so your own preference can decide"
+    },
+    "against_all": "Myriad advises against going ahead with the goal as it is stated. If you still want to try, “{{title}}” comes closest.",
+    "closest": "Comes closest",
+    "shown": "Shown below",
+    "show": "Show this plan",
+    "nothing": "If you do nothing",
+    "chance": "Chance to go as planned",
+    "chanceOf": {
+      "time": "done before the deadline",
+      "budget": "within your budget",
+      "stops": "not stopped by a risk"
+    },
+    "chanceMeans": "That means {{what}}. It does not say whether the plan is enough to reach the goal. The verdict above weighs that in.",
+    "levelRange": "{{low}} to {{high}}",
+    "how": "How this was calculated",
+    "howText": "Myriad played the plan through {{runs}} times. Each time, the steps took a different time and cost, and different risks happened. Steps tend to go well or badly together, and risks with the same cause tend to happen together.",
+    "howRange": "The ranges leave out the best and the worst tenth of the outcomes.",
+    "howEstimate": "The sizes are the model's judgement, so the chance is shown as a level and not as a percentage.",
+    "howRate": "What decides the chance has published figures, so it is shown as a percentage. They are about others, so the range has been made wider for you.",
+    "drivers": "What to find out first",
+    "driversNote": "These uncertain things change the plan the most. The more you know about them, the better the plan becomes.",
+    "driver": {
+      "step": "Step {{number}}: {{text}}",
+      "step_days": "If this goes quickly, the whole plan takes about {{low}}. If it goes slowly, about {{high}}.",
+      "step_cost": "If this is cheap, the whole plan costs about {{low}}. If it is expensive, about {{high}}.",
+      "risk_days": "Without this, the plan takes about {{low}}. If it happens, about {{high}}.",
+      "risk_cost": "Without this, the plan costs about {{low}}. If it happens, about {{high}}.",
+      "risk_stops": "If this happens, the plan can't go on. Find out how likely it is for you."
+    },
+    "rates": "How it goes for others",
+    "rate": {
+      "close": "Fits your situation well.",
+      "partly": "Fits your situation partly.",
+      "who": "Who",
+      "when": "When",
+      "from": "Source",
+      "widened": "Myriad counts with a wider range, because you are not the same as those people.",
+      "opposite": "The source counts those it did not happen to, so this is the rest.",
+      "tag": "Published figure"
+    },
+    "effect": {
+      "stops": "Can stop the plan",
+      "days": "Adds {{amount}}",
+      "cost": "Adds {{amount}}",
+      "same": "Same cause as “{{risk}}”"
+    },
+    "someEvidence": "Only the risks marked as published figures rest on evidence. Treat the others as questions to ask a professional.",
+    "waysLimit": "The upright line in a bar is your limit."
   },
   "files": {
     "title": "Your files",

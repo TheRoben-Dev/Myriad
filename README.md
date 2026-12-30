@@ -3,10 +3,10 @@
 A local-first planning app for Mac. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 5 of 9 (live data).** Describe a goal, check how Myriad understood it, answer
-a few questions, and get a verdict and one plan with steps, risks and assumptions. If the goal is to
-choose, such as keeping or selling something, you get the options side by side and a recommendation.
-Change an answer to get a new version.
+**Status: milestone 6 of 9 (estimation).** Describe a goal, check how Myriad understood it, answer
+a few questions, and get a verdict and up to three different plans side by side, with one recommended.
+If the goal is to choose, such as keeping or selling something, you get the options side by side and a
+recommendation. Change an answer to get a new version.
 
 Attach files to a goal, and Myriad looks there before it asks you:
 
@@ -19,8 +19,22 @@ Attach files to a goal, and Myriad looks there before it asks you:
 Each fact from a file shows its source. You confirm the uncertain ones, and choose when a file and
 your own words disagree.
 
-The AI runs on this computer, and your goals and files are stored on it. Times, costs and likelihoods are
-still estimates by the model, and are marked as such. Published statistics come in a later milestone.
+The AI runs on this computer, and your goals and files are stored on it.
+
+## Likelihoods
+
+The model never writes a number of its own. It picks sizes, such as "weeks" or "medium", and code plays
+each plan through 10,000 times to get a time, a cost and a chance to keep to your limits.
+
+| It rests on | Shown as |
+| --- | --- |
+| Your own exact numbers | A percentage |
+| Published figures about others | A percentage, with who was counted, when and by whom |
+| The model's judgement | Low, medium or high, never a percentage |
+
+A result is as weak as the weakest thing that affects it. "What to find out first" shows which unknowns
+move the plan most. Published figures come from pages and files, and from a short list that ships with
+the app and works offline. If none fits, Myriad says so.
 
 ## Live data
 
@@ -77,7 +91,7 @@ installed app, so close that first.
 | Backend | `cd backend && uv run pytest` |
 | Interface | `cd app && npm test` |
 | App shell | `cd app/src-tauri && cargo test` |
-| Verdicts on 19 goals, with a real model (about 15 minutes) | see below |
+| Verdicts on 19 goals, with a real model (about 15 minutes before milestone 6, longer with several plans) | see below |
 
 ```bash
 cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application Support/dev.roben.myriad" --model gemma-4-26b
@@ -121,7 +135,10 @@ Never commit your own goals, files or the database. The examples in the tests ar
 | Limits for memory and loading | `backend/myriad/config/memory.py` |
 | Prompts, one for each step | `backend/myriad/planning/prompts.py` |
 | Rules for the verdict | `backend/myriad/planning/verdict.py` |
-| Ranges for time and cost | `backend/myriad/config/estimates.py` |
+| Ranges for time and cost, likelihoods, and settings for the simulation | `backend/myriad/config/estimates.py` |
+| The simulation | `backend/myriad/planning/simulate.py` |
+| Rules for which plan is recommended | `backend/myriad/planning/pick.py` |
+| Published figures that ship with the app, with sources | `backend/myriad/config/base_rates.json` |
 | llama.cpp engine (downloaded, not in git) | `vendor/engine` |
 | Mascot sketch | `design/core-mascot.html` |
 | Your data | `~/Library/Application Support/dev.roben.myriad` |
@@ -130,5 +147,8 @@ Never commit your own goals, files or the database. The examples in the tests ar
 
 To add a source, add a file with a `Connector` class in `backend/myriad/live/connectors`, with tests
 that use saved answers. It is found by itself. Its texts go in `app/src/locales`.
+
+To add a published figure, read it in its source first, and add who, when, a link and the date you checked
+it to `base_rates.json`, in English and Swedish.
 
 Decisions and their reasons are in [DECISIONS.md](DECISIONS.md).

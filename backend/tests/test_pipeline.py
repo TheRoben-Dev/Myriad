@@ -62,7 +62,18 @@ ASSESSED = {
     "reasons": ["The monthly amount is enough."], "outlook": "most",
     "change": {"kind": "nothing", "text": ""}, "missing": [], "urgent_safety": None,
 }  # fmt: skip
+WAY = {"title": "Save", "approach": "Put money aside each month.", "best_if": "If you like calm."}
+OTHER_WAY = {
+    "title": "Sell",
+    "approach": "Sell the boat first.",
+    "best_if": "If you are in a hurry.",
+}
+OUTLINES = {"plans": [WAY], "do_nothing": None}
+SIZE = {
+    "risk": 1, "effect": "neither", "delay": "days", "cost": "10-100", "same_cause_as": None,
+}  # fmt: skip
 GOOD = {
+    "outline_plans": OUTLINES,
     "parse_goal": PARSED, "check_numbers": CHECK, "generate_plan": PLAN,
     "critique_plan": CRITIQUE, "judge_feasibility": ASSESSED,
     "explain": {"summary": "The monthly amount decides this."},
@@ -70,6 +81,7 @@ GOOD = {
 
 
 STEP_OF = {
+    "plans": "outline_plans", "sizes": "size_risks", "matches": "match_rates",
     "purpose": "harm", "hidden": "split", "choice": "weigh_options", "amounts": "amounts",
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
@@ -105,6 +117,10 @@ class Script:
             return SimpleNamespace(text=json.dumps({"queries": answers}), finished=True)
         if name == "split" and name not in self.answers:
             raise ModelError("bad_answer", name)
+        if name == "size_risks" and name not in self.answers:
+            count = messages[1]["content"].split("<risks>")[1].split("</risks>")[0].count("\n") - 1
+            sizes = [SIZE | {"risk": n + 1} for n in range(count)]
+            return SimpleNamespace(text=json.dumps({"sizes": sizes}), finished=True)
         answer = self.answers[name]
         if isinstance(answer, list):
             answer = answer.pop(0)
@@ -203,16 +219,19 @@ def test_from_goal_to_plan(case):
     assert plan["checks"][0]["met"] is True
     assert plan["steps"][0]["action"] == "Put 100000 SEK in savings"
     assert plan["steps"][1]["done_when"] == "100000 SEK moved"
-    # Two steps in a row: 1 to 7 days each.
-    assert (plan["total_days"]["low"], plan["total_days"]["high"]) == (2, 14)
+    # Two steps in a row, 1 to 7 days each. Most outcomes are closer to the middle.
+    assert 2 < plan["total_days"]["low"] < plan["total_days"]["high"] < 14
+    assert plan["total_days"]["coverage"] == 0.8
+    assert (plan["others"], plan["picked_for"]) == ([], [])
 
     # Nothing is paid for, so the size of the cost is ignored.
     assert plan["total_cost"]["high"] == 0
 
     kinds = [p["kind"] for p in case.predictions()]
-    assert kinds == ["verdict", "total_days", "total_cost"] + ["step_days", "step_cost"] * 2 + [
-        "risk"
-    ]
+    assert kinds == ["verdict", "total_days", "total_cost", "chance"] + [
+        "step_days",
+        "step_cost",
+    ] * 2 + ["risk"]
 
 
 CHOICE = PARSED | {
@@ -506,7 +525,7 @@ def test_paid_steps_have_a_cost(case):
     case.run("understand")
     plan = case.run("plan")["latest"]["plan"]
     cost = plan["total_cost"]
-    assert (cost["low"], cost["high"], cost["source"]) == (1000, 10000, "estimate")
+    assert 1000 < cost["low"] < cost["high"] < 10000 and cost["source"] == "estimate"
 
 
 def test_a_word_does_not_cost_the_plan(case):
@@ -579,7 +598,7 @@ def test_repair_then_error_keeps_answers(case):
     case.script.answers["generate_plan"] = ["not json", {"title": "x"}, PLAN]
     case.run("plan")
     assert case.script.count("generate_plan") == 3
-    assert "Correct these problems" in case.script.asked[-4][1][-1]["content"]
+    assert "Correct these problems" in case.script.asked[-5][1][-1]["content"]
 
     case.script.answers["generate_plan"] = ["bad"] * 3
     seen = case.run("plan")
@@ -660,6 +679,141 @@ def test_deleting_a_project_deletes_its_plans(case):
     assert case.predictions()
     case.store.delete_project(case.id)
     assert case.predictions() == []
+
+
+def two_ways(case, **more):
+    slow = STEP | {"duration": "months"}
+    case.script.answers |= {
+        "outline_plans": {"plans": [WAY, OTHER_WAY], "do_nothing": "Your savings stay as they are."},
+        "generate_plan": [PLAN | {"steps": [slow, slow, slow]}, PLAN],
+    } | more  # fmt: skip
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, 20000))
+    return case.run("plan")["latest"]["plan"]
+
+
+def test_plans_are_compared_and_one_is_recommended(case):
+    plan = two_ways(case)
+    # The first way has three steps of months side by side, and the second needs some days.
+    assert (plan["title"], [o["title"] for o in plan["others"]]) == ("Sell", ["Save"])
+    assert plan["picked_for"] == ["faster"] or "likelier" in plan["picked_for"]
+    assert plan["best_if"] == OTHER_WAY["best_if"]
+    assert plan["do_nothing"] == "Your savings stay as they are."
+    asked = [m[1]["content"] for n, m in case.script.asked if n == "generate_plan"]
+    assert "Sell the boat first." in asked[1] and "Sell the boat first." not in asked[0]
+    # The judge never sees a plan.
+    judged = next(m for n, m in case.script.asked if n == "judge_feasibility")
+    assert "boat" not in str(judged)
+    assert {p["way"] for p in case.predictions()} == {0, 1}
+
+
+def test_one_way_is_planned_as_before(case):
+    case.run("understand")
+    case.run("plan")
+    asked = next(m for n, m in case.script.asked if n == "generate_plan")[1]["content"]
+    assert "this_way" not in asked and "The other ways" not in asked
+
+
+def test_one_failed_plan_does_not_cost_the_others(case):
+    plan = two_ways(case, generate_plan=["bad", "bad", "bad", PLAN])
+    assert (plan["title"], plan["others"]) == ("Sell", [])
+
+
+def test_without_different_ways_there_is_still_a_plan(case):
+    plan = two_ways(case, outline_plans=["bad"] * 3, generate_plan=PLAN)
+    assert (plan["title"], plan["others"], plan["do_nothing"]) == ("Save", [], None)
+
+
+def test_a_choice_has_no_other_ways(case):
+    choose(case)
+    assert case.script.count("outline_plans") == 0
+
+
+def test_risks_count_in_the_simulation(case):
+    sizes = {"sizes": [SIZE | {"effect": "stops"}]}
+    plan = two_ways(case, generate_plan=[PLAN, PLAN], size_risks=sizes)
+    assert plan["chance"]["counts"] == ["time", "stops"]
+    assert plan["chance"]["low"] < plan["chance"]["high"] < 1
+    assert plan["chance"]["source"] == "estimate"
+    assert plan["drivers"][0]["kind"] == "risk"
+    # A list that never fits is left out, and the risks are still shown.
+    case.script.answers["size_risks"] = {"sizes": []}
+    case.script.answers["generate_plan"] = PLAN
+    plan = case.run("plan")["latest"]["plan"]
+    assert plan["risks"] and not plan["risks"][0]["effect"]["stops"]
+
+
+MATCH = {
+    "rate": "B1", "about": "R1", "share_of": "it_does_not_happen", "fit": "close",
+    "population": "Drivers", "period": "A year", "difference": "You practise more.",
+}  # fmt: skip
+
+
+def test_a_published_rate_replaces_the_guess(case):
+    goal = PARSED | {"target": "Pass the driving test"}
+    of_goal = MATCH | {"about": "goal", "share_of": "it_happens"}
+    case.script.answers |= {
+        "parse_goal": goal, "check_numbers": {"checks": []},
+        "size_risks": {"sizes": [SIZE | {"effect": "stops"}]},
+        "match_rates": {"matches": [MATCH, of_goal, MATCH | {"rate": "B2", "fit": "poor"}]},
+    }  # fmt: skip
+    case.run("understand")
+    plan = case.run("plan")["latest"]["plan"]
+    chance = plan["risks"][0]["effect"]["chance"]
+    # 35.25 % pass, so about 65 % do not, and a little wider for this user.
+    assert chance["low"] < 1 - 0.3525 < chance["high"] and chance["source"] == "base_rate"
+    assert chance["rate"]["name"].startswith("STR") and chance["rate"]["low"] == 0.3525
+    # What the model writes about people and time is not used when the source is known.
+    assert chance["rate"]["population"].startswith("All tests in Sweden")
+    assert plan["chance"]["source"] == "base_rate"
+    assert [r["low"] for r in plan["rates"]] == [0.3525]
+    judged = next(m for n, m in case.script.asked if n == "judge_feasibility")[1]["content"]
+    assert "35.2 %" in judged or "35.3 %" in judged
+    assert "goal_rate" in [p["kind"] for p in case.predictions()]
+
+
+def test_a_rate_that_does_not_exist_is_refused(case):
+    goal = PARSED | {"target": "Pass the driving test"}
+    wrong = [
+        MATCH | {"rate": "B9"}, MATCH | {"about": "R7"}, MATCH | {"difference": "Only 12 % do it"},
+    ]  # fmt: skip
+    case.script.answers |= {
+        "parse_goal": goal, "check_numbers": {"checks": []}, "match_rates": {"matches": wrong},
+    }  # fmt: skip
+    case.run("understand")
+    plan = case.run("plan")["latest"]["plan"]
+    assert plan["rates"] == [] and plan["risks"][0]["effect"]["chance"]["source"] == "estimate"
+
+
+def test_no_published_rate_means_no_extra_question(case):
+    case.run("understand")
+    case.run("plan")
+    assert case.script.count("match_rates") == 0
+
+
+def test_plans_from_before_can_still_be_read(case):
+    case.run("understand")
+    case.run("plan")
+    new = (
+        "others",
+        "picked_for",
+        "do_nothing",
+        "rates",
+        "simulation",
+        "chance",
+        "drivers",
+        "best_if",
+    )
+    with case.plans.db.connect() as conn:
+        old = json.loads(conn.execute("SELECT content FROM plans").fetchone()[0])
+        for name in new:
+            old.pop(name)
+        old["risks"][0].pop("effect")
+        old["total_days"].pop("coverage")
+        conn.execute("UPDATE plans SET content = ?", (json.dumps(old),))
+    plan = case.read()["latest"]["plan"]
+    assert (plan["others"], plan["chance"], plan["risks"][0]["effect"]) == ([], None, None)
 
 
 def test_unexpected_errors_are_shown(case):

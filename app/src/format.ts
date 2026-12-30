@@ -47,6 +47,13 @@ export function timeRange(low: number, high: number, language: string, to: strin
   return first === count(high, longer.days) ? last : `${new Intl.NumberFormat(language).format(first)} ${to} ${last}`;
 }
 
+/** `35%`, or `20% to 30%`. Published figures keep one decimal. */
+export function percent(low: number, high: number, language: string, to: string, digits = 0): string {
+  const format = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: digits });
+  const [first, last] = [format.format(low), format.format(high)];
+  return first === last ? first : `${first} ${to} ${last}`;
+}
+
 export function money(value: number, currency: string | null, language: string): string {
   try {
     return new Intl.NumberFormat(language, {

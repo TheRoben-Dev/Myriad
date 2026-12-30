@@ -3,9 +3,10 @@
 import re
 import threading
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from ..config.estimates import QUESTIONS_MAX, QUESTIONS_PER_ROUND
+from ..config.estimates import QUESTIONS_MAX, QUESTIONS_PER_ROUND, RUNS, SEED
 from ..config.live import PAGES_PER_SEARCH, RESULTS_SHOWN, SEARCHES_MAX
 from ..inference.runtime import Runtime
 from ..live.connectors.page import Page
@@ -16,21 +17,23 @@ from .ask import ask
 from .calculate import (
     BadFormula,
     deadline_date,
+    effects,
     numeric_values,
     run_check,
     steps_with_ranges,
-    total_cost,
-    total_days,
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .currencies import RATE_LABEL, compares_without_rate, rates_missing
 from .evidence import Search
 from .numbers import numbers_in, percentages, unsupported
+from .pick import pick
 from .privacy import private_details
+from .rates import base_rate, candidates
 from .schemas import (
     READER,
     Answer,
     Assessment,
+    BaseRate,
     CalculatedAmount,
     Check,
     CheckReview,
@@ -41,23 +44,33 @@ from .schemas import (
     GeneratedPlan,
     GoalNumber,
     HarmReview,
+    Outline,
+    Outlines,
     ParsedGoal,
     PickedPages,
     Plan,
+    PlanRisk,
     ProposedAmounts,
     ProposedChecks,
     QueryReview,
     Question,
     Questions,
+    RateMatches,
     Reason,
+    RiskSize,
+    RiskSizes,
     Role,
     Searches,
+    Simulation,
     SplitOptions,
+    Step,
     Understanding,
+    Variant,
     Verdict,
     Weighing,
 )
 from .schemas import Search as WebSearch
+from .simulate import simulate
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -172,6 +185,22 @@ def as_listed(text: str, options: list[str]) -> str:
     return meant[0] if len(meant) == 1 else text
 
 
+def _shown_in(rates: list[BaseRate]) -> set[float]:
+    """The numbers of published rates, as they are written to the model."""
+    return numbers_in(prompts.rates_text(rates))
+
+
+@dataclass
+class Draft:
+    """A plan while it is made."""
+
+    outline: Outline | None
+    generated: GeneratedPlan
+    steps: list[Step]
+    critique: Critique | None = None
+    sizes: list[RiskSize] = field(default_factory=list)
+
+
 class Pipeline:
     def __init__(
         self,
@@ -179,11 +208,12 @@ class Pipeline:
         language: str,
         today: date,
         cancelled: threading.Event,
-        progress: Callable[[str], None],
+        progress: Callable[..., None],
         *,
         online: bool = False,
     ):
-        """`online` says that things can be looked up on the web after the questions."""
+        """`progress` gets the step, and which plan of how many if there are several. `online` says that
+        things can be looked up on the web after the questions."""
         self.runtime = runtime
         self.language = language
         self.today = today
@@ -656,7 +686,6 @@ class Pipeline:
         return blocker(understanding, checks, self.today)
 
     def plan(self, understanding: Understanding, facts: list[Fact], checks: list[Check]) -> Plan:
-        stakes = understanding.stakes
         situation = self._situation(understanding, facts) + "\n" + prompts.checks_text(checks)
         allowed = supported_numbers(understanding, facts, self.today)
         for c in checks:
@@ -688,43 +717,189 @@ class Pipeline:
             about = (amounts, comparisons, facts)
             return list(dict.fromkeys(p for t in _texts(answer) for p in misnamed(t, *about)))
 
+        outlines, do_nothing = self._outline(understanding, facts, situation, allowed)
+        drafts = self._each(
+            "generate_plan",
+            outlines,
+            lambda outline: self._generate(
+                understanding, facts, situation, allowed, outline, carry_out, meaning
+            ),
+        )
+
+        def challenge(draft: Draft) -> Draft:
+            draft.critique = self._critique(
+                understanding, facts, situation, allowed, draft, meaning,
+                (lambda t: misnamed(t, amounts, comparisons, facts)) if weighing else None,
+            )  # fmt: skip
+            return draft
+
+        drafts = self._each("critique_plan", drafts, challenge)
+        self._progress("estimate")
+        for draft in drafts:
+            draft.sizes = self._size_risks(understanding, situation, draft)
+        rates, of_risks = self._match_rates(understanding, facts, allowed, drafts)
+
+        left = (understanding.deadline - self.today).days if understanding.deadline else None
+        budget = budget_of(facts)
+        variants = [
+            self._variant(draft, of_risks.get(n, {}), left, budget)
+            for n, draft in enumerate(drafts)
+        ]
+        best, picked_for = pick(variants)
+        chosen = variants[best]
+
+        if weighing:
+            verdict, urgent = recommend(weighing, understanding.options), weighing.urgent_safety
+        else:
+            verdict, urgent = self._judge(
+                understanding, facts, checks, chosen, rates, situation, allowed
+            )
+
+        plan = Plan(
+            **{name: getattr(chosen, name) for name in Variant.model_fields},
+            verdict=verdict,
+            summary=None,
+            urgent_safety=(urgent or "").strip() or None,
+            days_left=left,
+            budget=budget,
+            checks=checks,
+            options=options,
+            amounts=amounts,
+            comparisons=comparisons,
+            others=[v for n, v in enumerate(variants) if n != best],
+            picked_for=picked_for,
+            do_nothing=do_nothing,
+            rates=rates,
+            simulation=Simulation(runs=RUNS, seed=SEED),
+            understanding=understanding,
+            facts=facts,
+        )
+        plan.summary = self._explain(plan, drafts[best].critique, allowed, meaning)
+        return plan
+
+    def _outline(
+        self, understanding: Understanding, facts: list[Fact], situation: str, allowed: set[float]
+    ) -> tuple[list[Outline | None], str | None]:
+        """Different ways to reach the goal. A single one is planned as if nobody had asked, so it is
+        None. For a choice, the options are the different ways already."""
+        if understanding.options:
+            return [None], None
+        self._progress("outline_plans")
+
+        def check(answer: Outlines) -> list[str]:
+            if (answer.do_nothing or "").strip().lower() in ("", "null", "none"):
+                answer.do_nothing = None
+            problems = invented(answer, allowed)
+            for n, plan in enumerate(answer.plans):
+                if any(same_question(plan.approach, p.approach) for p in answer.plans[:n]):
+                    problems.append(f'"{plan.title}" is the same way as an earlier one')
+            return problems
+
+        def drop_wrong(answer: Outlines) -> None:
+            kept: list[Outline] = []
+            for plan in answer.plans:
+                alike = any(same_question(plan.approach, p.approach) for p in kept)
+                if not alike and not invented(plan, allowed):
+                    kept.append(plan)
+            answer.plans = kept
+            if answer.do_nothing and (
+                unsupported(answer.do_nothing, allowed) or claims([answer.do_nothing], _VERDICT)
+            ):
+                answer.do_nothing = None
+
+        try:
+            answer = self._ask(
+                "outline_plans",
+                situation,
+                prompts.OUTLINE_PLANS.format(language=prompts.LANGUAGES[self.language]),
+                Outlines,
+                understanding.stakes,
+                facts,
+                check=check,
+                wording=lambda a: claims(a, _VERDICT),
+                without=drop_wrong,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return [None], None  # one plan is better than none
+        ways = answer.plans if len(answer.plans) > 1 else [None]
+        return [*ways], answer.do_nothing
+
+    def _each[T, R](self, step: str, items: list[T], work: Callable[[T], R]) -> list[R]:
+        """Does the same for every plan. One that fails is left out, as long as there is another."""
+        done, failed = [], None
+        for n, item in enumerate(items, 1):
+            self._progress(step, *((n, len(items)) if len(items) > 1 else ()))
+            try:
+                done.append(work(item))
+            except ModelError as error:
+                if error.code != "bad_answer":
+                    raise
+                failed = error
+        if not done and failed:
+            raise failed
+        return done
+
+    def _generate(
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        situation: str,
+        allowed: set[float],
+        outline: Outline | None,
+        carry_out: str,
+        meaning: Callable[[Answer], list[str]],
+    ) -> Draft:
+        currency = (understanding.currency or "").lower()
+
         def drop_references(answer: GeneratedPlan) -> None:
             """The size that the model chose is used when it points at something without a cost."""
             for n, step in enumerate(answer.steps, 1):
                 step.after = [earlier for earlier in step.after if 1 <= earlier < n]
+                alone = [step.model_copy(update={"after": []})]
                 if self._plan_problems(
-                    answer.model_copy(update={"steps": [step.model_copy(update={"after": []})]}),
-                    facts, allowed, (understanding.currency or "").lower(),
-                ):  # fmt: skip
+                    answer.model_copy(update={"steps": alone}), facts, allowed, currency
+                ):
                     step.cost_fact = None
 
-        self._progress("generate_plan")
         generated = self._ask(
             "generate_plan",
-            situation,
+            f"{situation}\n{prompts.way_text(outline)}" if outline else situation,
             prompts.GENERATE_PLAN.format(
                 currency=understanding.currency or "the user's currency",
                 language=prompts.LANGUAGES[self.language],
             )
+            + (prompts.PLAN_APPROACH if outline else "")
             + carry_out,
             GeneratedPlan,
-            stakes,
+            understanding.stakes,
             facts,
-            check=lambda answer: self._plan_problems(
-                answer, facts, allowed, (understanding.currency or "").lower()
-            ),
+            check=lambda answer: self._plan_problems(answer, facts, allowed, currency),
             wording=meaning,
             without=drop_references,
             max_tokens=3500,
         )
-        steps = steps_with_ranges(generated.steps, facts)
-        days, cost = total_days(steps), total_cost(steps)
+        return Draft(outline, generated, steps_with_ranges(generated.steps, facts))
 
-        self._progress("critique_plan")
+    def _critique(
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        situation: str,
+        allowed: set[float],
+        draft: Draft,
+        meaning: Callable[[Answer], list[str]],
+        misnames: Callable[[str], list[str]] | None,
+    ) -> Critique:
+        generated, steps = draft.generated, draft.steps
         plan_text = prompts.plan_text(generated.title, generated.approach, steps)
-        in_plan = allowed | {
-            n for text in _texts(generated) for n in numbers_in(text)
-        }  # numbers of the plan's own suggestions may be discussed
+        usable = (
+            allowed
+            # Numbers of the plan's own suggestions may be discussed.
+            | {n for text in _texts(generated) for n in numbers_in(text)}
+            | set(range(1, len(steps) + 1))
+        )
 
         def risk_problems(answer: Critique) -> list[str]:
             problems = [] if answer.risks else ["risks is empty"]
@@ -733,28 +908,24 @@ class Pipeline:
                 for r in answer.risks
                 if r.step is not None and not 1 <= r.step <= len(steps)
             ]
-            return problems + invented(answer, in_plan | set(range(1, len(steps) + 1)))
+            return problems + invented(answer, usable)
 
         def drop_risks(answer: Critique) -> None:
-            usable = in_plan | set(range(1, len(steps) + 1))
             for part in ("risks", "side_effects", "hidden_assumptions"):
                 kept = [
                     x
                     for x in getattr(answer, part)
                     if not invented(x, usable)
-                    and not any(
-                        misnamed(t, amounts, comparisons, facts)
-                        for t in (_texts(x) if weighing else ())
-                    )
+                    and not (misnames and any(misnames(t) for t in _texts(x)))
                 ]
                 setattr(answer, part, kept)
 
-        critique = self._ask(
+        return self._ask(
             "critique_plan",
             f"{situation}\n{plan_text}",
             prompts.CRITIQUE_PLAN,
             Critique,
-            stakes,
+            understanding.stakes,
             facts,
             check=risk_problems,
             wording=lambda a: claims(a, _IMPOSSIBLE) + meaning(a),
@@ -762,38 +933,144 @@ class Pipeline:
             max_tokens=3500,
         )
 
-        if weighing:
-            verdict, urgent = recommend(weighing, understanding.options), weighing.urgent_safety
-        else:
-            verdict, urgent = self._judge(
-                understanding, facts, checks, days, cost, situation, allowed
-            )
+    def _size_risks(
+        self, understanding: Understanding, situation: str, draft: Draft
+    ) -> list[RiskSize]:
+        """What the risks do to time and cost. Asked on its own, so that finding the risks is not mixed
+        with measuring them."""
+        risks = draft.critique.risks
 
-        plan = Plan(
-            verdict=verdict,
-            summary=None,
-            urgent_safety=(urgent or "").strip() or None,
-            title=generated.title,
+        def tidy(answer: RiskSizes) -> None:
+            first = {s.risk: s for s in reversed(answer.sizes) if 1 <= s.risk <= len(risks)}
+            for size in first.values():
+                if size.same_cause_as is not None and not 1 <= size.same_cause_as < size.risk:
+                    size.same_cause_as = None
+            answer.sizes = [first[n] for n in sorted(first)]
+
+        def check(answer: RiskSizes) -> list[str]:
+            problems = []
+            if sorted(s.risk for s in answer.sizes) != [*range(1, len(risks) + 1)]:
+                problems.append(f"sizes must have the risks 1 to {len(risks)}, once each")
+            problems += [
+                f"Risk {s.risk}: same_cause_as must be an earlier risk or null"
+                for s in answer.sizes
+                if s.same_cause_as is not None and not 1 <= s.same_cause_as < s.risk
+            ]
+            return problems
+
+        generated = draft.generated
+        plan_text = prompts.plan_text(generated.title, generated.approach, draft.steps)
+        try:
+            return self._ask(
+                "estimate",
+                f"{situation}\n{plan_text}\n{prompts.risks_text(risks)}",
+                prompts.SIZE_RISKS.format(currency=understanding.currency or "the user's currency"),
+                RiskSizes,
+                check=check,
+                without=tidy,
+            ).sizes
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return []  # the risks are shown, but do not count in the simulation
+
+    def _match_rates(
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        allowed: set[float],
+        drafts: list[Draft],
+    ) -> tuple[list[BaseRate], dict[int, dict[int, BaseRate]]]:
+        """Published figures for the goal, and for the risks of each plan. The model says what a figure
+        is about, and the numbers come from the source. Without any figure it is not asked."""
+        found = candidates(understanding, facts, self.language)
+        if not found:
+            return [], {}
+        places = {
+            f"R{number}": (n, risk)
+            for number, (n, risk) in enumerate(
+                ((n, risk) for n, d in enumerate(drafts) for risk in range(len(d.critique.risks))),
+                1,
+            )
+        }
+        risks = [(name, drafts[n].critique.risks[r].description) for name, (n, r) in places.items()]
+        known = {c.ref: c for c in found}
+        usable = allowed | {
+            n
+            for c in found
+            for text in (c.what, c.quote, c.population, c.period, c.published)
+            for n in numbers_in(text or "")
+        }
+        shares = numbers_in(prompts.candidates_text(found, []))
+        usable |= shares
+
+        def wrong(match) -> list[str]:
+            texts = [match.population, match.period, match.difference]
+            problems = invented(texts, usable) or made_up_percentages(texts, shares)
+            if match.rate not in known:
+                problems.append(f"{match.rate} is not one of the figures")
+            if match.about != "goal" and match.about not in places:
+                problems.append(f'about must be "goal" or the name of a risk, not {match.about}')
+            return problems
+
+        def drop_wrong(answer: RateMatches) -> None:
+            answer.matches = [m for m in answer.matches if not wrong(m)]
+
+        try:
+            answer = self._ask(
+                "estimate",
+                prompts.situation(understanding, facts, self.today)
+                + "\n"
+                + prompts.candidates_text(found, risks),
+                prompts.MATCH_RATES,
+                RateMatches,
+                check=lambda a: [p for m in a.matches for p in wrong(m)],
+                without=drop_wrong,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return [], {}
+        for_goal: dict[str, BaseRate] = {}
+        for_risks: dict[int, dict[int, BaseRate]] = {}
+        # The closest first, because a risk can only have one.
+        for match in sorted(answer.matches, key=lambda m: m.fit != "close"):
+            if match.fit == "poor":
+                continue
+            rate = base_rate(match, known[match.rate])
+            if match.about == "goal":
+                for_goal.setdefault(match.rate, rate)
+            else:
+                n, risk = places[match.about]
+                for_risks.setdefault(n, {}).setdefault(risk + 1, rate)
+        return [*for_goal.values()], for_risks
+
+    @staticmethod
+    def _variant(
+        draft: Draft, rates: dict[int, BaseRate], left: int | None, budget: float | None
+    ) -> Variant:
+        generated, critique = draft.generated, draft.critique
+        risks = [
+            PlanRisk(**risk.model_dump(), effect=effect)
+            for risk, effect in zip(
+                critique.risks, effects(draft.sizes, critique.risks, rates), strict=True
+            )
+        ]
+        outcome = simulate(draft.steps, risks, left, budget)
+        return Variant(
+            # The names of the ways are made to tell them apart, so they are kept.
+            title=draft.outline.title if draft.outline else generated.title,
             approach=generated.approach,
-            steps=steps,
-            total_days=days,
-            total_cost=cost,
-            days_left=(understanding.deadline - self.today).days
-            if understanding.deadline
-            else None,
-            budget=budget_of(facts),
-            checks=checks,
-            options=options,
-            amounts=amounts,
-            comparisons=comparisons,
-            risks=critique.risks,
+            best_if=draft.outline.best_if if draft.outline else None,
+            steps=draft.steps,
+            total_days=outcome.total_days,
+            total_cost=outcome.total_cost,
+            chance=outcome.chance,
+            drivers=outcome.drivers,
+            risks=risks,
             side_effects=critique.side_effects,
             assumptions=critique.hidden_assumptions,
-            understanding=understanding,
-            facts=facts,
         )
-        plan.summary = self._explain(plan, critique, allowed, meaning)
-        return plan
 
     def _amounts(
         self, understanding: Understanding, facts: list[Fact], situation: str
@@ -899,9 +1176,21 @@ class Pipeline:
         )
 
     def _judge(
-        self, understanding, facts, checks, days, cost, situation, allowed
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        checks: list[Check],
+        chosen: Variant,
+        rates: list[BaseRate],
+        situation: str,
+        allowed: set[float],
     ) -> tuple[Verdict, str | None]:
         self._progress("judge_feasibility")
+        rule = ""
+        if rates:
+            situation += "\n" + prompts.rates_text(rates)
+            allowed = allowed | _shown_in(rates)
+            rule = prompts.JUDGE_WITH_RATES
 
         def assessment_problems(answer: Assessment) -> list[str]:
             problems = invented(answer, allowed)
@@ -920,7 +1209,7 @@ class Pipeline:
         assessment = self._ask(
             "judge_feasibility",
             situation,
-            prompts.ASSESS_GOAL,
+            prompts.ASSESS_GOAL + rule,
             Assessment,
             understanding.stakes,
             facts,
@@ -944,7 +1233,10 @@ class Pipeline:
             RATE_LABEL[self.language].format(base=base, quote=quote)
             for base, quote in rates_missing(understanding, facts, only_users=True)
         ]
-        verdict = decide(understanding, facts, checks, days, cost, assessment, self.today, missing)
+        verdict = decide(
+            understanding, facts, checks, chosen.total_days, chosen.total_cost, assessment,
+            self.today, missing, chosen.chance, rates,
+        )  # fmt: skip
         return verdict, assessment.urgent_safety
 
     def _plan_problems(
@@ -990,6 +1282,7 @@ class Pipeline:
         for reason in [*plan.verdict.reasons, plan.verdict.change or Reason(code="none")]:
             shown |= {float(v) for v in reason.values.values() if isinstance(v, int | float)}
             shown |= numbers_in(reason.text or "")
+        shown |= _shown_in(plan.rates)
         user = (
             self._situation(plan.understanding, plan.facts)
             + "\n"
@@ -999,12 +1292,14 @@ class Pipeline:
                 if plan.comparisons
                 else ""
             )
+            + ("\n" + prompts.rates_text(plan.rates) if plan.rates else "")
+            + ("\n" + prompts.others_text(plan) if plan.others else "")
         )
         try:
             answer = self._ask(
                 "explain",
                 user,
-                prompts.EXPLAIN,
+                prompts.EXPLAIN + (prompts.EXPLAIN_PICK if plan.others else ""),
                 Explanation,
                 plan.understanding.stakes,
                 plan.facts,

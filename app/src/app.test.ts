@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { gigabytes, money, timeRange } from "./format";
+import { gigabytes, money, percent, timeRange } from "./format";
 import { pickLanguage } from "./i18n";
 import en from "./locales/en.json";
 import sv from "./locales/sv.json";
@@ -44,4 +44,9 @@ test("money works without a known currency", () => {
   expect(money(1000, "SEK", "sv").replace(/\s/g, " ")).toBe("1 000 kr");
   expect(money(1000, null, "en")).toBe("1,000");
   expect(money(1000, "??", "en")).toBe("1,000 ??");
+});
+
+test("shares are written as the language does", () => {
+  expect(percent(0.2, 0.304, "en", "to")).toBe("20% to 30%");
+  expect(percent(0.088, 0.088, "sv", "till", 1).replace(/\s/g, " ")).toBe("8,8 %");
 });

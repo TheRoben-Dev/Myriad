@@ -4,20 +4,35 @@ Rules are tried in order and the first that applies wins:
 
 1. impossible: the deadline has passed, or a hard limit is broken by the user's own numbers.
    The model's judgement alone can never lead here.
-2. unrealistic: even the lowest estimate of time or cost does not fit, or the model judges the goal
+2. unrealistic: even when most goes well, time or cost does not fit, or the model judges the goal
    very unlikely. Always shown as an estimate.
 3. undetermined: the model cannot tell, or too many important questions are unanswered,
    or the user has amounts in two currencies and there is no exchange rate.
-4. with_changes: a softer limit is broken, a middle estimate does not fit, or the model says that
-   something must change.
+4. with_changes: a softer limit is broken, a middle estimate does not fit, the model says that
+   something must change, a published rate that fits well says that few succeed, or the risks that
+   would stop the plan are likely even when read kindly.
 5. feasible.
+
+Time and cost come from the simulation of the recommended plan: `low` is what nine of ten runs exceed.
 """
 
 from datetime import date
 
-from ..config.estimates import UNKNOWN_LIMIT
+from ..config.estimates import LEVELS, UNKNOWN_LIMIT
 from .compare import LOSS
-from .schemas import Assessment, Check, Fact, Range, Reason, Understanding, Verdict, Weighing
+from .rates import applied
+from .schemas import (
+    Assessment,
+    BaseRate,
+    Chance,
+    Check,
+    Fact,
+    Range,
+    Reason,
+    Understanding,
+    Verdict,
+    Weighing,
+)
 
 
 def _broken(check: Check) -> Reason:
@@ -82,8 +97,11 @@ def decide(
     assessment: Assessment,
     today: date,
     no_rate: list[str] | None = None,
+    chance: Chance | None = None,
+    rates: list[BaseRate] | None = None,
 ) -> Verdict:
-    """`no_rate` names the exchange rates that are missing between the user's own amounts."""
+    """`no_rate` names the exchange rates that are missing between the user's own amounts. `rates` are
+    published ones for goals like this."""
     if found := blocker(understanding, checks, today):
         return found
 
@@ -111,7 +129,8 @@ def decide(
         return reasons, change
 
     def verdict(code: str, reasons: list[Reason], change: Reason | None = None, **more) -> Verdict:
-        source = "calculated" if reasons and reasons[0].code == "check_broken" else "estimate"
+        first = reasons[0].code if reasons else ""
+        source = {"check_broken": "calculated", "few_succeed": "base_rate"}.get(first, "estimate")
         return Verdict(code=code, source=source, reasons=reasons[:3], change=change, **more)
 
     # What was calculated from the user's own numbers always comes before opinions.
@@ -139,4 +158,15 @@ def decide(
         return verdict("with_changes", soft + reasons + opinions, soft_change or change)
     if assessment.outlook == "if_changed":
         return verdict("with_changes", opinions, suggested)
+    few = next((r for r in rates or [] if r.fit == "close" and applied(r)[1] < LEVELS[0]), None)
+    if few:
+        # Few of those like the user succeed, so the goal is not simply feasible.
+        low, high = (1 - few.high, 1 - few.low) if few.opposite else (few.low, few.high)
+        values = {"what": few.what, "low": low, "high": high}
+        reasons = [Reason(code="few_succeed", values=values)]
+        return verdict("with_changes", reasons + opinions, suggested)
+    if chance and chance.level_high == "low":
+        # Time and budget fit on their own, so it is the risks that would stop the plan.
+        reasons = [Reason(code="risks_stop")]
+        return verdict("with_changes", reasons + opinions, Reason(code="lower_risks"))
     return verdict("feasible", opinions)
