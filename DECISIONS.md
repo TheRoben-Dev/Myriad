@@ -215,6 +215,7 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 79. **Code also decides which risk a listed figure counts,** from words in the risk. The model tied a pass
     rate to the risk that the lessons cost too much. It still judges how well the figure fits.
 80. **A risk that says that the deadline is missed counts as a miss,** whatever size its delay was given.
-    "Cannot arrive before Sunday" was guessed as an hour, and the plan looked safe.
+    "Cannot arrive before Sunday" was guessed as an hour, and the plan looked safe. Not when it only
+    says that you do not make it and the steps need less than a quarter of the time left.
 81. **The summary only hears about the recommended plan.** With the others in view, it once described the
     wrong one as recommended. The page says why the plan was picked, with a fixed text.

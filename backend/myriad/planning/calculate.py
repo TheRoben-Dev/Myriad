@@ -95,9 +95,19 @@ def _repeats_budget(risk: Risk) -> bool:
     )
 
 
-def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]) -> list[Effect]:
+_YOU = re.compile(r"\s*(?:you|du)\b", re.IGNORECASE)
+
+
+def plenty_of_time(steps: list[Step], days_left: int | None) -> bool:
+    """Even one after another and at their slowest, the steps take less than a quarter of the time."""
+    return days_left is not None and sum(s.days.high for s in steps) < days_left / 4
+
+
+def effects(
+    sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate], plenty: bool = False
+) -> list[Effect]:
     """What each risk does to the plan, in the order of the risks. `rates` are published ones, by the
-    number of the risk."""
+    number of the risk. `plenty` says that the steps are far shorter than the time left."""
     found = {s.risk: s for s in sizes}
     result = []
     for n, risk in enumerate(risks, 1):
@@ -113,6 +123,10 @@ def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]
                 else what
             )
         late = misses_deadline(risk.description)
+        if late and plenty and _YOU.match(risk.description):
+            # "You do not buy the present before Saturday" names no cause, only the deadline, and the
+            # times of the steps have answered that already.
+            late, what = False, "cost" if what in ("cost", "delay_and_cost") else "neither"
         delay = DURATIONS[chosen.delay] if what in ("delay", "delay_and_cost") else None
         if late and delay and delay[0] < DURATIONS["days"][0]:
             delay = DURATIONS["days"]  # nobody misses a deadline by some minutes

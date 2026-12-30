@@ -6,7 +6,7 @@ import pytest
 from test_calculate import FREE, SHORT, SOON, TODAY, goal, judged
 
 from myriad.config.estimates import LEVELS
-from myriad.planning.calculate import effects, exactly, size
+from myriad.planning.calculate import effects, exactly, plenty_of_time, size
 from myriad.planning.numbers import share_in
 from myriad.planning.pick import pick
 from myriad.planning.rates import applied, candidates, listed_rates
@@ -187,6 +187,36 @@ def test_a_missed_deadline_counts_whatever_the_size(text, late):
         assert result.drivers[0].moves == "late"
         # Without a deadline it is a delay like any other.
         assert simulate([step(1)], [named], None, None).chance is None
+
+
+MINUTES, DAYS, WEEKS = (0.007, 0.042), (1, 7), (7, 35)
+
+
+@pytest.mark.parametrize(
+    ("text", "size", "left", "counts"),
+    [
+        # From real runs: easy errands became "only with changes" because of these.
+        ("Du hinner inte genomföra köpet innan deadline den 2027-01-02", MINUTES, 2, False),
+        ("You fail to identify the genre before the deadline", MINUTES, 3, False),
+        # These name a cause, or the steps do need the time.
+        ("The service provider cannot arrive before the Sunday deadline", MINUTES, 4, True),
+        ("Legal or permit delays prevent you from opening by the 2027-12-31 deadline", DAYS, 366, True),
+        ("You fail to meet the Sunday deadline due to the volume of furniture", DAYS, 4, True),
+        ("Du hinner inte boka tid för förarprov före deadline", WEEKS, 90, True),
+    ],
+)  # fmt: skip
+def test_a_risk_that_only_repeats_the_deadline_is_left_out(text, size, left, counts):
+    chosen = RiskSize(
+        risk=1, only_too_little_money=False, effect="delay", delay="days", cost="1-10",
+        same_cause_as=None,
+    )  # fmt: skip
+    steps = [step(size), step(size, after=[1])]
+    named = risk((0.5, 0.9)).model_copy(update={"description": text, "likelihood": "high"})
+    named.effect = effects([chosen], [named], {}, plenty_of_time(steps, left))[0]
+    assert (named.effect.misses_deadline, bool(named.effect.days)) == (counts, counts)
+    if not counts:
+        result = simulate(steps, [named], left, None)
+        assert result.chance.middle == 1 and result.total_days.high < 0.1
 
 
 def test_a_shortage_of_money_does_not_stop_the_plan_too():

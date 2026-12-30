@@ -20,6 +20,7 @@ from .calculate import (
     deadline_date,
     effects,
     numeric_values,
+    plenty_of_time,
     run_check,
     steps_with_ranges,
 )
@@ -1156,7 +1157,9 @@ class Pipeline:
         risks = [
             PlanRisk(**risk.model_dump(), effect=effect)
             for risk, effect in zip(
-                critique.risks, effects(draft.sizes, critique.risks, rates), strict=True
+                critique.risks,
+                effects(draft.sizes, critique.risks, rates, plenty_of_time(draft.steps, left)),
+                strict=True,
             )
         ]
         outcome = simulate(draft.steps, risks, left, budget)
