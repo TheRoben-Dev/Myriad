@@ -6,6 +6,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 
 here = Path(__file__).parent
 config = {"gpu": 25000, "model": 1000, "layers": 10} | json.loads(
@@ -98,4 +99,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-HTTPServer((option("--host"), int(option("--port"))), Handler).serve_forever()
+class Server(HTTPServer):
+    def server_bind(self):
+        # HTTPServer also looks up the computer's name, which takes many seconds on some networks.
+        TCPServer.server_bind(self)
+
+
+Server((option("--host"), int(option("--port"))), Handler).serve_forever()

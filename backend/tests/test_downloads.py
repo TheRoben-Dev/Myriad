@@ -4,7 +4,8 @@ import errno
 import hashlib
 import threading
 from collections import namedtuple
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from socketserver import ThreadingTCPServer
 
 import pytest
 from conftest import wait_for, write_gguf
@@ -60,7 +61,7 @@ class Source:
             def log_message(self, *_):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ThreadingTCPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}/model.gguf"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
