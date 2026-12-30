@@ -62,9 +62,6 @@ SPREAD = (10, 90)
 # A share below the first is called low, and above the second high.
 LEVELS = (1 / 3, 2 / 3)
 
-# Estimates that move the chance by less than this do not make the whole result an estimate.
-MATERIAL = 0.05
-
 # A published rate for others is widened before it is used for the user. The odds are divided and
 # multiplied by this.
 RATE_WIDENING = {"close": 1.25, "partly": 2.0}

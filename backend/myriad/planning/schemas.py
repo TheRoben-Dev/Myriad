@@ -222,7 +222,10 @@ class Outline(Answer):
 
 
 class Outlines(Answer):
+    # Asked first, because code keeps only one way for an errand.
+    size: Literal["errand", "project"]
     plans: list[Outline] = Field(min_length=1, max_length=3)
+    nothing_changes: bool
     do_nothing: str | None
 
 

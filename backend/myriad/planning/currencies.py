@@ -30,6 +30,28 @@ def _money(facts: list[Fact], currencies: set[str]) -> dict[str, set[float]]:
     return found
 
 
+def foreign(unit: str, understanding: Understanding, facts: list[Fact], currency: str) -> list[str]:
+    """Currencies in the unit of a new question that nobody has mentioned."""
+    texts = [
+        understanding.target, *understanding.constraints, *understanding.success,
+        *understanding.options, *understanding.matters,
+    ]  # fmt: skip
+    for f in facts:
+        texts += [f.label, f.unit or "", str(f.value or "")]
+    said = " ".join(texts)
+    mentioned = {c for c in CURRENCIES if re.search(rf"\b{c}\b", said, re.IGNORECASE)}
+    signs = (("USD", r"\$|\bdollar"), ("EUR", r"€|\beuros?\b"), ("GBP", r"£|\b(?:pounds?|pund)\b"))
+    mentioned |= {c for c, sign in signs if re.search(sign, said, re.IGNORECASE)}
+    return sorted((set(re.findall(r"\b[A-Z]{3}\b", unit)) & CURRENCIES) - mentioned - {currency})
+
+
+def is_cost_in(unit: str | None, currency: str) -> bool:
+    """A total in this currency, such as `SEK` or `kr in total`. Not a price per month."""
+    own, found = (amount(1, u).dimensions for u in (currency, (unit or "").partition(" ")[0]))
+    whole = amount(1, unit).dimensions
+    return len(own) == 1 and own == found and len(whole) == 1 and [*whole.values()] == [1]
+
+
 def rates_needed(
     understanding: Understanding, facts: list[Fact], today: date
 ) -> list[tuple[str, str]]:

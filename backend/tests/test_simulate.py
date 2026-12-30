@@ -95,8 +95,13 @@ def test_a_delay_only_counts_where_it_happens():
 def test_a_result_is_as_weak_as_what_it_rests_on():
     published = risk((0.3, 0.4), "base_rate", stops=True)
     assert simulate([step(1)], [published], 7, None).chance.source == "base_rate"
-    # A guess that changes nothing does not count.
-    assert simulate([step((1, 2))], [published], 100, None).chance.source == "base_rate"
+    # From a real run: "100 % to 100 %" that rested on guessed times only.
+    sure = simulate([step((1, 2))], [], 100, None).chance
+    assert (sure.low, sure.high, sure.source) == (1, 1, "estimate")
+    assert simulate([step((100, 200))], [], 10, None).chance.source == "estimate"
+    assert simulate([step((1, 2))], [published], 100, None).chance.source == "estimate"
+    # Without a deadline the time does not count, so neither does the guess about it.
+    assert simulate([step((1, 2))], [published], None, None).chance.source == "base_rate"
     assert simulate([step((7, 35))], [published], 14, None).chance.source == "estimate"
     # Nor is a delay known because its likelihood is.
     late = risk((0.5, 0.6), "base_rate", days=(1, 60))

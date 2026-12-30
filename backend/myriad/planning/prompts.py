@@ -354,8 +354,11 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - owner: who does it, the word for "you" in {language}, or a role such as an accountant, in {language}.
 - after: numbers of the earlier steps that must be finished first. Steps are numbered from 1. Steps
   that can happen at the same time should not wait for each other.
-- duration: the calendar time the step takes, including waiting, as a size. Choose the smallest that
-  is honest: walking to a shop or opening an account online is "a few minutes" or "up to an hour".
+- duration: how long it is on the calendar from when the step starts until done_when is true. Count
+  waiting for others, and everything between the first and the last time if it is done many times. It
+  is not the length of one session: training for a race is "months" and a school term is "months", also
+  with one hour a day. Finding and hiring someone, permits and negotiations are "days", "weeks" or
+  "months". Walking to a shop or opening an account online is "a few minutes" or "up to an hour".
 - pays_for: what money is spent on in this step, such as rent, a deposit, equipment, fees or wages.
   null only if nothing has to be paid.
 - cost: what that normally costs in {currency}, as the range that fits best. This is an estimate, so
@@ -370,18 +373,24 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 OUTLINE_PLANS = """Think of different ways to reach this goal. Each one becomes a plan, and the user
 compares them.
 
+- size: "errand" for something small that is normally done within a day, such as buying, sending or
+  booking something ordinary. Else "project".
 - plans: 1 to 3 ways, the one that suits this user best first. They must differ in what the user does,
   such as doing it alone, paying someone, or taking another road there. The same steps faster, slower
-  or cheaper are the same way.
-- Only one way for an everyday errand or a small task, or if there is only one sensible way.
+  or cheaper are the same way. So are the same steps in another place or with an app, a watch or another
+  tool.
+- Only one way for an errand, also if it can be done in several places, or if there is only one sensible
+  way. One good way is better than two that are alike.
 - Every way must aim for the whole goal as stated and keep to the limits. Do not make the goal smaller.
 - title: a few words that tell the ways apart.
 - approach: the main idea, in one or two sentences.
 - best_if: what would make this way the right one, as a short sentence that starts with the word for
   "if" in {language}.
-- do_nothing: what most likely happens if the user leaves everything as it is, in one or two sentences.
-  Say it plainly, also when it is a good choice. null for an errand, or if it is only that the goal
-  is not reached.
+- nothing_changes: true if leaving everything as it is only means that the goal is not reached. Then
+  do_nothing is null. False if something else happens meanwhile: a cost goes on, a problem grows, a chance
+  is lost, or waiting is a good choice.
+- do_nothing: what that something else is, in one or two plain sentences, such as "The rent goes on, and
+  the leak spreads to the floor below." Never that the goal is not reached, which the user knows.
 - Write no digits, except numbers that are in the facts."""
 
 # Only sent when there is more than one plan. With one, the prompt is the same as before.
@@ -396,13 +405,18 @@ SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code
   if the plan goes on as before.
 - delay: how much longer it takes, as the range that fits best. Ignored without a delay.
 - cost: how much more it costs in {currency}, as the range that fits best. Ignored without a cost.
-- same_cause_as: the number of an earlier risk that would happen for the same reason, such as two risks
-  that both come from losing an income. Else null."""
+- same_cause_as: compare each risk with the earlier ones. If one event could bring both, write the
+  number of the earlier one: losing an income brings both unpaid bills and a stopped renovation, and
+  an illness brings both missed training and a missed start. This is common. null if they have
+  nothing to do with each other."""
 
 MATCH_RATES = """Decide which of these published figures say something about this goal or its risks.
 
 - Only use figures that count how often something happens to people, projects or things like this one. A
-  change over time, such as prices that rose, is not such a figure. An empty list is a good answer.
+  change over time, such as prices that rose, is not such a figure.
+- A figure about the same kind of thing as the goal or a risk belongs in the list, such as how many pass
+  the same test, also when it counts other people. fit then says how well it suits. An empty list is
+  right only if no figure is about the same kind of thing.
 - rate: the name of the figure, such as F4 or B1.
 - about: "goal" if it says how often others reach a goal like this one, or the name of the risk, such as
   R2, if it says how often that very thing happens.

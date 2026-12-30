@@ -1,5 +1,6 @@
 """The steps from a goal to a plan. Each function is one step or a small group of them."""
 
+import logging
 import re
 import threading
 from collections.abc import Callable, Iterable
@@ -23,9 +24,11 @@ from .calculate import (
     steps_with_ranges,
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
-from .currencies import RATE_LABEL, compares_without_rate, rates_missing
+from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
 from .evidence import Search
+from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
+from .periods import too_short
 from .pick import pick
 from .privacy import private_details
 from .rates import base_rate, candidates
@@ -73,6 +76,8 @@ from .schemas import Search as WebSearch
 from .simulate import simulate
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
+
+log = logging.getLogger(__name__)
 
 
 def _texts(value) -> Iterable[str]:
@@ -437,6 +442,9 @@ class Pipeline:
             if q.input == "number" and q.unit:
                 # The model often writes the word instead of which currency it is.
                 q.unit = _MONEY.sub(currency, q.unit).strip()
+                # Or dollars, because the text is in English. Only the user brings in a currency.
+                for other in foreign(q.unit, understanding, facts, currency):
+                    q.unit = re.sub(re.escape(other), currency, q.unit)
             if q.input == "choice" and not 2 <= len(set(q.options)) <= 6:
                 return f'"{q.question}" needs 2 to 6 different options'
             if q.input == "number" and not q.unit:
@@ -823,8 +831,13 @@ class Pipeline:
             if error.code != "bad_answer":
                 raise
             return [None], None  # one plan is better than none
+        if answer.size == "errand":
+            return [None], None
+        nothing = None if answer.nothing_changes else answer.do_nothing
+        if nothing and not adds_something(nothing, understanding):
+            nothing = None
         ways = answer.plans if len(answer.plans) > 1 else [None]
-        return [*ways], answer.do_nothing
+        return [*ways], nothing
 
     def _each[T, R](self, step: str, items: list[T], work: Callable[[T], R]) -> list[R]:
         """Does the same for every plan. One that fails is left out, as long as there is another."""
@@ -851,7 +864,7 @@ class Pipeline:
         carry_out: str,
         meaning: Callable[[Answer], list[str]],
     ) -> Draft:
-        currency = (understanding.currency or "").lower()
+        currency = understanding.currency or "EUR"  # as in the questions
 
         def drop_references(answer: GeneratedPlan) -> None:
             """The size that the model chose is used when it points at something without a cost."""
@@ -862,6 +875,21 @@ class Pipeline:
                     answer.model_copy(update={"steps": alone}), facts, allowed, currency
                 ):
                     step.cost_fact = None
+
+        told: set[str] = set()
+
+        def shorter_than_said(answer: GeneratedPlan) -> list[str]:
+            """Only asked once for each period, because it can be about something else, such as a lease."""
+            found = []
+            for n, step in enumerate(answer.steps, 1):
+                period = too_short(f"{step.action}. {step.done_when}", step.duration)
+                if period and period not in told:
+                    told.add(period)
+                    found.append(
+                        f'Step {n} says "{period}", but duration is "{step.duration}". Choose a size '
+                        "that covers it, if that is how long the step goes on"
+                    )
+            return found
 
         generated = self._ask(
             "generate_plan",
@@ -876,7 +904,7 @@ class Pipeline:
             understanding.stakes,
             facts,
             check=lambda answer: self._plan_problems(answer, facts, allowed, currency),
-            wording=meaning,
+            wording=lambda answer: meaning(answer) + shorter_than_said(answer),
             without=drop_references,
             max_tokens=3500,
         )
@@ -1005,7 +1033,10 @@ class Pipeline:
         usable |= shares
 
         def wrong(match) -> list[str]:
-            texts = [match.population, match.period, match.difference]
+            texts = [match.difference]
+            if match.rate in known and not known[match.rate].population:
+                # For a listed figure these are known, and what the model writes is not used.
+                texts += [match.population, match.period]
             problems = invented(texts, usable) or made_up_percentages(texts, shares)
             if match.rate not in known:
                 problems.append(f"{match.rate} is not one of the figures")
@@ -1031,6 +1062,12 @@ class Pipeline:
             if error.code != "bad_answer":
                 raise
             return [], {}
+        # Names only, so that a test run shows why a figure was not used.
+        log.debug(
+            "match_rates: offered %s, chosen %s",
+            [*known],
+            [(m.rate, m.about, m.fit) for m in answer.matches],
+        )
         for_goal: dict[str, BaseRate] = {}
         for_risks: dict[int, dict[int, BaseRate]] = {}
         # The closest first, because a risk can only have one.
@@ -1250,7 +1287,7 @@ class Pipeline:
             and f.role != "spending_limit"
             and isinstance(f.value, int | float)
             and f.value >= 0
-            and amount(1, f.unit).dimensions == {currency: 1}
+            and is_cost_in(f.unit, currency)
         }
         for n, step in enumerate(answer.steps, 1):
             if any(not 1 <= earlier < n for earlier in step.after):
@@ -1264,7 +1301,11 @@ class Pipeline:
             ):
                 step.pays_for = None
             if step.cost_fact is not None and step.cost_fact not in costs:
-                problems.append(f"Step {n}: cost_fact must be a fact with a cost, or null")
+                names = ", ".join(sorted(costs, key=lambda ref: int(ref[1:])))
+                problems.append(
+                    f"Step {n}: cost_fact must be {f'one of {names}' if names else 'null'}"
+                    f"{', or null' if names else ''}"
+                )
         # A plan may suggest amounts, such as three sessions a week. Likelihoods and prices it may
         # not, because they would look like facts.
         return problems + made_up_percentages(answer, allowed)

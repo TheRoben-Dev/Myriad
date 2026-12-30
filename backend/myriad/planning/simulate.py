@@ -13,7 +13,6 @@ import numpy as np
 from ..config.estimates import (
     CAUSES_TOGETHER,
     LEVELS,
-    MATERIAL,
     RUNS,
     SEED,
     SPREAD,
@@ -188,29 +187,28 @@ def simulate(
             high=high,
             level_low=level(low),
             level_high=level(high),
-            source=_chance_source(runs, uncertain, kept),
+            source=_chance_source(runs, uncertain, limits),
             counts=limits,
         )
     drivers = _drivers(runs, uncertain, total_days, total_cost, kept if limits else None)
     return Outcome(total_days, total_cost, chance, drivers)
 
 
-def _chance_source(
-    runs: _Runs, uncertain: dict[Input, Source], kept: Callable[..., float]
-) -> Source:
-    """The weakest source that really affects the chance."""
-    guesses = [name for name, source in uncertain.items() if source == "estimate"]
-    # The delay of a published risk is still a guess.
-    guesses += [
-        ("risk", n)
-        for n, _, effect in runs.risks
-        if (effect.days or effect.cost) and ("risk", n) not in guesses
-    ]
-    others = [source for source in uncertain.values() if source != "estimate"]
-    if not guesses:
-        return weakest(others)
-    best, worst = (kept(*runs.play(dict.fromkeys(guesses, luck))) for luck in (0.0, 1.0))
-    return "estimate" if best - worst >= MATERIAL else weakest(others)
+def _chance_source(runs: _Runs, uncertain: dict[Input, Source], limits: list[str]) -> Source:
+    """The weakest source among all that can touch a limit. Also when a guess changes nothing: that the
+    time is plenty rests on the guess as well."""
+    found: list[Source] = []
+    if "time" in limits:
+        found += [source for (kind, _), source in uncertain.items() if kind == "step_days"]
+    if "budget" in limits:
+        found += [source for (kind, _), source in uncertain.items() if kind == "step_cost"]
+    for _, _, effect in runs.risks:
+        if effect.stops:
+            found.append(effect.chance.source)
+        if (effect.days and "time" in limits) or (effect.cost and "budget" in limits):
+            # The size of a delay is a guess, also when its likelihood is published.
+            found.append("estimate")
+    return weakest(found)
 
 
 def _drivers(

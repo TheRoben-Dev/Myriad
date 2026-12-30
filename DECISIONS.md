@@ -169,8 +169,9 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     that nine of ten outcomes miss the limit, not all.
 60. **Things go wrong together.** Steps share a part of their luck, and risks that the model says have one
     cause mostly happen together. How much is set in `config/estimates.py`, and is a judgement.
-61. **A guess never becomes a percentage.** The chance is a level unless everything that affects it by five
-    points or more is calculated or published. A published likelihood with a guessed delay is a guess.
+61. **A guess never becomes a percentage.** The chance is a level unless everything that can touch a limit
+    is calculated or published, also when it comes out as never or always. That the time is plenty rests
+    on the guessed times too. A published likelihood with a guessed delay is a guess.
 62. **The chance is about the plan, not the goal.** It counts deadline, budget and risks that would stop the
     plan. Whether the plan is enough, such as fast enough for a marathon, is judged separately. The app
     says so where the chance is explained.
@@ -189,3 +190,10 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     a goal that looked feasible becomes feasible only with changes.
 69. **Predictions are stored for every plan shown,** not only the recommended one, since the user may follow
     another. Each has its middle value and how many outcomes its range should hold, for milestone 8.
+70. **Code decides what the model tends to overdo.** The model says if a goal is an errand, and code then
+    keeps one plan. It says if doing nothing changes anything else, and code leaves out a text that only
+    repeats that the goal is not reached.
+71. **A step that names a period is checked against its size.** "Train for 24 weeks" was first sized as an
+    hour. Code asks once more, and only once, because the period can also be the length of a lease.
+72. **A question is asked in the user's currency** unless the user has mentioned another. A price in
+    dollars could not be used as a cost in kronor, so the plan guessed a price that the user had given.
