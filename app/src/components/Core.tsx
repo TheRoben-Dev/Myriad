@@ -13,7 +13,7 @@ type Face = { depth: number; centre: Vector; u: Vector; v: Vector; tone: number 
 const TURN_SECONDS = 0.62;
 const REST_SECONDS = 1.4;
 const SOLID = "var(--core)";
-const INSIDE = "var(--light)";
+const INSIDE = "var(--inside)";
 const BACK = "var(--core-edge)";
 
 // Axis, layer and direction. The same turns run backwards afterwards, so the cube is solved again.
