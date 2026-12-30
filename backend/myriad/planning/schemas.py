@@ -162,6 +162,7 @@ class WeighedOption(Answer):
 
 class Weighing(Answer):
     options: list[WeighedOption] = Field(max_length=4)
+    comparison: Text  # the model thinks here before it chooses. Never shown.
     choice: Text
     reasons: list[Text] = Field(min_length=1, max_length=3)
     would_change: Text

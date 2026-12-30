@@ -55,7 +55,7 @@ def _texts(value) -> Iterable[str]:
         yield value
     elif isinstance(value, Answer):
         for name in type(value).model_fields:
-            if name != "cost_fact":  # the name of a fact, which the user never sees
+            if name not in ("cost_fact", "comparison"):  # never shown to the user
                 yield from _texts(getattr(value, name))
     elif isinstance(value, list):
         for item in value:
@@ -117,6 +117,14 @@ _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "s
 _PROFIT = re.compile(r"\b(?:profit|gain|vinst)", re.IGNORECASE)
 _PAID = re.compile(
     r"\b(?:pay|paid|cost|price you|bought|buy|purchase|betal|kost|köp|inköp)", re.IGNORECASE
+)
+_LIMIT = re.compile(
+    r"\b(?:target|limit|willing|maximum|at most|at least|gräns|högst|minst|målbelopp)",
+    re.IGNORECASE,
+)
+_CURRENCY = re.compile(
+    r"[$€£¥₹]|(?i:\b\d*(?:kr|kronor|sek|nok|dkk|eur|euros?|usd|dollars?|bucks|gbp|pounds?|pund|chf|francs?|"
+    r"yen|jpy|zloty|pln|rupees?|inr|cad|aud)\b)"
 )
 _MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
 _IMPOSSIBLE = re.compile(r"\b(?:impossible|omöjlig\w*)\b", re.IGNORECASE)
@@ -234,7 +242,8 @@ class Pipeline:
             options=list(dict.fromkeys(parsed.options)),
             matters=parsed.matters if parsed.options else [],
             deadline=deadline_date(parsed.deadline, self.today),
-            currency=parsed.currency,
+            # Without any sign of money in the goal the model guesses, often dollars.
+            currency=parsed.currency if _CURRENCY.search(text) else None,
             stakes=sorted(set(parsed.stakes)),
         )
         left = (understanding.deadline - self.today).days if understanding.deadline else None
@@ -595,6 +604,12 @@ class Pipeline:
                     problems.append(
                         f'"{proposed.name}": it is not a profit when what was paid is not subtracted. '
                         "Call it what it is, or leave it out"
+                    )
+                    continue
+                if _LIMIT.search(labels):
+                    problems.append(
+                        f'"{proposed.name}": a target or a limit is not money that changes hands, so '
+                        "leave it out of the sum"
                     )
                     continue
                 results.append(amount_found)

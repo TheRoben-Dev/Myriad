@@ -87,7 +87,8 @@ CHOOSE_QUESTIONS = """
      now, as two separate questions.
   2. Use: how much the user would really use, enjoy or miss it, and if there is another way to get it.
   3. People and practical limits: who else is affected, and what stands in the way of an option.
-  4. What cannot be undone.
+  4. Condition: for something old or broken, its age and how often it has failed.
+  5. What cannot be undone.
 - Never ask what matters most to the user or how important money is. That is asked separately.
 - Think of someone who gives good advice: what would they need to know about the user's situation, and
   about the state and quality of each thing? Ask that. An amount alone seldom decides.
@@ -102,6 +103,7 @@ time, calculated from the user's own numbers.
   Example: F1 is what it sells for, F2 is what was paid. The profit is "F1 - F2".
 - name: what the result is, in a few words, such as "profit if you sell". It is only a profit if what
   was paid is subtracted. If that is not known, call it what it is, such as "money from selling".
+- Never use a target or a limit in a sum. It is compared with the options later.
 - The result must be a total, not a rate. Only use facts for what they mean.
 - Return an empty list if no useful sum exists. That is common."""
 
@@ -109,12 +111,17 @@ WEIGH_OPTIONS = """The user wants help to choose. Weigh the options and recommen
 
 - options: every listed option once, copied word for word, with what is good and what is bad about it
   for this user. Use the facts and what matters to the user, not general advice.
-- choice: the option you recommend, copied word for word. Something is nearly always unknown. Still
+- comparison: think before you choose, in 3 to 5 sentences. What does the user have and do a year from
+  now with each option? Judge each option in the way that suits it best and that keeps to the user's
+  limits. A thing the user would not use or enjoy is only worth what it can be sold for, and keeping
+  it unused gives nothing. Something that is true for every option separates nothing.
+- choice: the option you recommend, copied word for word. It must follow from the comparison. Something is nearly always unknown. Still
   take a position when what is known leans one way, and put the doubt in would_change. Write
   "cannot tell" only if you know nothing that speaks for one option over the other.
 - If an option breaks a limit the user gave, that counts against that option only, and is a reason to
   choose another. If the user gave a target, say which option reaches it.
-- reasons: the 1 to 3 things that decide it, most important first. Weigh what matters to the user
+- reasons: the 1 to 3 things that decide it, most important first. Each must be a reason for this
+  option over the others. Weigh what matters to the user
   against the numbers, and say which weighs more here.
 - would_change: what would have to be different for another option to be better, as one sentence.
 - missing: facts that would settle it. Empty unless choice is "cannot tell".

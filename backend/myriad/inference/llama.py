@@ -23,7 +23,9 @@ LOAD_TIMEOUT = 600
 CHAT_TIMEOUT = httpx.Timeout(900, connect=10)
 _OUT_OF_MEMORY = re.compile(
     r"out of memory|OutOfMemory|insufficient memory|(failed|unable) to allocate"
-    r"|failed to create (llama_)?context|not enough memory|bad_alloc",
+    r"|failed to create (llama_)?context|not enough memory|bad_alloc"
+    # What Metal reports when another program has taken the memory in the meantime.
+    r"|compute error",
     re.IGNORECASE,
 )
 

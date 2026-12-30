@@ -201,7 +201,7 @@ CHOICE = PARSED | {
 WEIGHED = {
     "options": [{"option": "keep it.", "good": ["You can try it"], "bad": []},
                 {"option": "Sell it", "good": ["It gives 8000 SEK"], "bad": []}],
-    "choice": "sell it", "reasons": ["You do not need it."],
+    "comparison": "Selling gives money.", "choice": "sell it", "reasons": ["You do not need it."],
     "would_change": "You want to use it every day.", "missing": [], "urgent_safety": None,
 }  # fmt: skip
 
@@ -258,11 +258,30 @@ def test_a_price_is_not_called_a_profit(case):
     # Nobody has said what the camera cost.
     facts[0] = facts[0].model_copy(update={"label": "What is it worth opened?", "name": "opened"})
     case.plans.save_facts(case.id, facts)
+    facts[1] = facts[1].model_copy(update={"label": "What is your target amount?"})
+    case.plans.save_facts(case.id, facts)
+    case.script.answers["amounts"] = [
+        {"amounts": [{"name": "money from selling", "formula": "F1 - F2"}]}, {"amounts": []},
+    ]  # fmt: skip
+    assert case.run("plan")["latest"]["plan"]["amounts"] == []
+    facts[1] = facts[1].model_copy(update={"label": "What does it sell for now?"})
+    case.plans.save_facts(case.id, facts)
     loss = {"name": "value lost by opening", "formula": "F2 - F1"}
     profit = {"name": "profit if you sell", "formula": "F2 - F1"}
     case.script.answers["amounts"] = [{"amounts": [profit]}, {"amounts": [loss]}]
     plan = case.run("plan")["latest"]["plan"]
     assert [a["name"] for a in plan["amounts"]] == ["value lost by opening"]
+
+
+@pytest.mark.parametrize(
+    ("goal", "currency"), [("Buy a bike", "EUR"), ("Buy a bike for 900 kr", "SEK")]
+)
+def test_a_currency_is_not_guessed(case, goal, currency):
+    # EUR is the setting of this test, and SEK is what the model says.
+    with case.plans.db.connect() as conn:
+        conn.execute("UPDATE projects SET goal = ?", (goal,))
+    case.script.answers["parse_goal"] = CHOICE
+    assert case.run("understand")["understanding"]["currency"] == currency
 
 
 def test_an_open_choice_says_what_is_missing(case):
