@@ -496,6 +496,7 @@
       "step_cost": "If this is cheap, the whole plan costs about {{low}}. If it is expensive, about {{high}}.",
       "risk_days": "Without this, the plan takes about {{low}}. If it happens, about {{high}}.",
       "risk_cost": "Without this, the plan costs about {{low}}. If it happens, about {{high}}.",
+      "risk_late": "If this happens, you miss your deadline. Find out how likely it is for you.",
       "risk_stops": "If this happens, the plan can't go on. Find out how likely it is for you."
     },
     "rates": "How it goes for others",

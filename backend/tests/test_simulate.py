@@ -160,6 +160,73 @@ def test_real_trouble_counts_even_if_the_model_calls_it_a_shortage(text):
     assert effect.days and effect.cost
 
 
+@pytest.mark.parametrize(
+    ("text", "late"),
+    [
+        ("The service provider cannot arrive before the Sunday deadline", True),
+        ("Legal or permit delays prevent you from opening by the 2027-12-31 deadline", True),
+        ("You fail to meet the Sunday deadline due to the volume of furniture", True),
+        ("Du hinner inte boka tid för förarprov före deadline", True),
+        ("Deadlinen missas på grund av väder", True),
+        ("The permit takes longer than expected", False),
+        ("Rushing towards the deadline leads to injuries", False),
+        ("You do not enjoy running", False),
+    ],
+)
+def test_a_missed_deadline_counts_whatever_the_size(text, late):
+    size = RiskSize(
+        risk=1, only_too_little_money=False, effect="delay", delay="a few minutes", cost="1-10",
+        same_cause_as=None,
+    )  # fmt: skip
+    named = risk((0.5, 0.9)).model_copy(update={"description": text, "likelihood": "high"})
+    named.effect = effects([size], [named], {})[0]
+    assert named.effect.misses_deadline is late
+    result = simulate([step((0.04, 0.5))], [named], 4, None)
+    assert (result.chance.middle < 0.5) is late
+    if late:
+        assert result.drivers[0].moves == "late"
+        # Without a deadline it is a delay like any other.
+        assert simulate([step(1)], [named], None, None).chance is None
+
+
+def test_a_shortage_of_money_does_not_stop_the_plan_too():
+    size = RiskSize(
+        risk=1, only_too_little_money=True, effect="stops", delay="days", cost="1-10",
+        same_cause_as=None,
+    )  # fmt: skip
+    short = risk().model_copy(update={"description": "Your budget does not cover the premises"})
+    assert not effects([size], [short], {})[0].stops
+
+
+def test_listed_figures_say_which_risk_they_count():
+    found = {r.id: r.risk for r in listed_rates()}
+    # Someone who starts smoking again is not the opposite of the share who quit in a year.
+    assert not found["quit-smoking"] and not found["weight-kept-off"]
+    assert found["driving-test-school"] and found["running-injury"]
+
+
+@pytest.mark.parametrize(
+    ("goal_text", "risk_text", "counted"),
+    [
+        ("Pass the driving test", "You fail the driving test", True),
+        ("Pass the driving test", "You do not pass on the first try of the test", True),
+        ("Pass the driving test", "You fail to practise enough before the test", False),
+        ("Pass the driving test", "The cost of failing the test exceeds your budget", False),
+        ("Ta körkort", "Du blir underkänd på uppkörningen", True),
+        ("Ta körkort", "Du misslyckas med att öva inför provet", False),
+        ("Run a marathon", "A knee injury stops the training", True),
+        ("Springa ett maraton", "En knäskada stoppar träningen", True),
+        ("Run a marathon", "The race is cancelled", False),
+        ("Open a café", "The business goes bankrupt in the first year", True),
+        ("Open a café", "The permit is delayed", False),
+    ],
+)
+def test_a_listed_figure_knows_its_risk(goal_text, risk_text, counted):
+    understanding = goal().model_copy(update={"target": goal_text, "success": []})
+    found = candidates(understanding, [], "en")
+    assert found and any(c.is_about(risk_text) for c in found) is counted
+
+
 # Published rates
 
 PASSED = BaseRate(

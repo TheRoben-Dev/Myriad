@@ -72,6 +72,22 @@ _NEW = re.compile(
 )
 
 
+_DEADLINE = r"(?:deadline\w*|due date|sista dag\w*|slutdatum\w*|in time\b|on time\b|i tid\b|\d{4}-\d\d-\d\d)"
+_FAILS = (
+    r"\b(?:cannot|can't|can not|not|won't|fail\w*|miss(?:es|ing|ed)?|prevent\w*|unable|too late|past|beyond|after|"
+    r"inte|miss(?:ar|as|a)|misslyck\w*|hindra\w*|för sent?|efter|förbi|bortom)\b"
+)
+_LATE = re.compile(
+    rf"{_FAILS}[^.!?]{{0,90}}?\b{_DEADLINE}|\b{_DEADLINE}[^.!?]{{0,20}}?"
+    r"\b(?:is missed|is not met|passes|missas|överskrids|passeras|hålls inte|spricker)\b",
+    re.IGNORECASE,
+)
+
+
+def misses_deadline(text: str) -> bool:
+    return bool(_LATE.search(text))
+
+
 def _repeats_budget(risk: Risk) -> bool:
     """The model marks too much as a mere shortage, so its words must say the same."""
     return bool(_SHORT.search(risk.description)) and not _NEW.search(
@@ -89,15 +105,24 @@ def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]
         what = chosen.effect if chosen else "neither"
         if chosen and chosen.only_too_little_money and _repeats_budget(risk):
             # That shows when the plan is compared with the budget. A cost of its own would count twice.
-            what = "delay" if what == "delay_and_cost" else "neither" if what == "cost" else what
+            what = (
+                "delay"
+                if what == "delay_and_cost"
+                else "neither"
+                if what in ("cost", "stops")
+                else what
+            )
+        late = misses_deadline(risk.description)
+        delay = DURATIONS[chosen.delay] if what in ("delay", "delay_and_cost") else None
+        if late and delay and delay[0] < DURATIONS["days"][0]:
+            delay = DURATIONS["days"]  # nobody misses a deadline by some minutes
         low, high = LIKELIHOODS[risk.likelihood]
         chance = Likelihood(low=low, high=high, source="estimate")
         result.append(
             Effect(
                 stops=what == "stops",
-                days=size(*DURATIONS[chosen.delay])
-                if what in ("delay", "delay_and_cost")
-                else None,
+                misses_deadline=late,
+                days=size(*delay) if delay else None,
                 cost=size(*COSTS[chosen.cost]) if what in ("cost", "delay_and_cost") else None,
                 chance=likelihood(rates[n]) if n in rates else chance,
                 same_cause_as=chosen.same_cause_as if chosen else None,

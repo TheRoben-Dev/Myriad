@@ -1131,22 +1131,21 @@ class Pipeline:
         for match in sorted(answer.matches, key=lambda m: m.fit != "close"):
             if match.fit == "poor":
                 continue
-            rate = base_rate(match, known[match.rate])
+            rate = known[match.rate]
             if match.about == "goal":
-                for_goal.setdefault(match.rate, rate)
-            else:
+                for_goal.setdefault(match.rate, base_rate(match, rate, True))
+            if rate.counts:
+                # Which risk a listed figure is about is known. The model once tied the share who pass a
+                # driving test to the risk that the lessons cost too much.
+                for n, draft in enumerate(drafts):
+                    fitting = for_plan(rate, found, *draft.words())
+                    figure = between([base_rate(match, c, False) for c in fitting])
+                    for number, risk in enumerate(draft.critique.risks, 1):
+                        if rate.is_about(risk.description):
+                            for_risks.setdefault(n, {}).setdefault(number, figure)
+            elif match.about != "goal":
                 n, risk = places[match.about]
-                # The same risk in another plan is often left without the figure.
-                same = drafts[n].critique.risks[risk].description
-                for other, draft in enumerate(drafts):
-                    fitting = for_plan(known[match.rate], found, *draft.words())
-                    figure = between([base_rate(match, c) for c in fitting])
-                    for number, found_risk in enumerate(draft.critique.risks, 1):
-                        here = other == n and number == risk + 1
-                        if here or (
-                            known[match.rate].kind and same_question(found_risk.description, same)
-                        ):
-                            for_risks.setdefault(other, {}).setdefault(number, figure)
+                for_risks.setdefault(n, {}).setdefault(risk + 1, base_rate(match, rate, False))
         return [*for_goal.values()], for_risks
 
     @staticmethod
@@ -1401,13 +1400,12 @@ class Pipeline:
                 else ""
             )
             + ("\n" + prompts.rates_text(plan.rates) if plan.rates else "")
-            + ("\n" + prompts.others_text(plan) if plan.others else "")
         )
         try:
             answer = self._ask(
                 "explain",
                 user,
-                prompts.EXPLAIN + (prompts.EXPLAIN_PICK if plan.others else ""),
+                prompts.EXPLAIN,
                 Explanation,
                 plan.understanding.stakes,
                 plan.facts,

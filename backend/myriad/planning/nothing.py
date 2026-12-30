@@ -14,6 +14,9 @@ _GOAL = re.compile(
     r"|\b(?:reach|achiev|meet|miss|uppnå|når?)\w*\b.*\b(?:goal|target|deadline|målet?)\b",
     re.IGNORECASE,
 )
+_IF_NOT = re.compile(
+    r"\bif you (?:do not|don't)\b|\bunless\b|\bom du inte\b|\bsåvida\b", re.IGNORECASE
+)
 _EMPTY = {"will", "that", "this", "have", "your", "the", "you", "and", "are", "not", "with", "from", "det",
           "kommer", "att", "och", "din", "ditt", "dina", "inte", "som", "ska", "för", "reach", "goal",
           "remain", "stay", "never", "without", "able", "aldrig", "utan"}  # fmt: skip
@@ -25,6 +28,9 @@ def _roots(text: str) -> set[str]:
 
 
 def adds_something(text: str, understanding: Understanding) -> bool:
+    if _IF_NOT.search(text):
+        # From real runs: "the rent will accumulate if you do not secure the lease". It does not.
+        return False
     goal = _roots(" ".join([understanding.target, *understanding.success]))
     for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
         if not _NOT.search(sentence) and not _GOAL.search(sentence):

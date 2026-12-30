@@ -212,3 +212,9 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 78. **Code picks between figures that count the same thing done in different ways,** such as driving tests
     booked by a school or privately, from what the plan says. If only a step mentions the other way, the
     range between them is shown. The model tied both to the same risk.
+79. **Code also decides which risk a listed figure counts,** from words in the risk. The model tied a pass
+    rate to the risk that the lessons cost too much. It still judges how well the figure fits.
+80. **A risk that says that the deadline is missed counts as a miss,** whatever size its delay was given.
+    "Cannot arrive before Sunday" was guessed as an hour, and the plan looked safe.
+81. **The summary only hears about the recommended plan.** With the others in view, it once described the
+    wrong one as recommended. The page says why the plan was picked, with a fixed text.

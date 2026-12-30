@@ -480,6 +480,8 @@ class Effect(BaseModel):
     """What a risk does to the plan if it happens."""
 
     stops: bool
+    # The risk itself says that the deadline is missed, however short the delay was guessed to be.
+    misses_deadline: bool = False
     days: Range | None
     cost: Range | None
     chance: Likelihood
@@ -576,7 +578,7 @@ class Driver(BaseModel):
 
     kind: Literal["step_days", "step_cost", "risk"]
     number: int  # the step or the risk, from 1
-    moves: Literal["days", "cost", "stops"]
+    moves: Literal["days", "cost", "stops", "late"]
     low: float
     high: float
 

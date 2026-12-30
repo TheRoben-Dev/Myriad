@@ -781,7 +781,7 @@ def test_weekdays_come_with_their_dates():
 def test_a_pass_rate_is_never_the_risk_of_failing(case, share_of):
     # From a real run: "35,3 %" for the risk of failing, which is the share who pass.
     case.script.answers |= {
-        "parse_goal": PARSED | {"target": "Pass the driving test"},
+        "parse_goal": PARSED | {"target": "Pass the driving test"}, "critique_plan": fails(),
         "check_numbers": {"checks": []},
         "match_rates": {
             "matches": [
@@ -796,7 +796,28 @@ def test_a_pass_rate_is_never_the_risk_of_failing(case, share_of):
     assert (rate["low"], rate["opposite"]) == (0.3525, True)
     assert plan["rates"][0]["opposite"] is False
     asked = next(m for n, m in case.script.asked if n == "match_rates")[1]["content"]
-    assert "Unexpected bills (plan: Save)" in asked
+    assert "You fail the driving test (plan: Save)" in asked
+
+
+def test_a_figure_only_lands_on_the_risk_that_it_counts(case):
+    # From a real run: the pass rate stood on "the lessons and the test cost more than your budget".
+    costs = "Kostnaderna för körlektioner och förarprov överstiger din budget"
+    risks = [fails(t)["risks"][0] for t in (costs, "Du misslyckas på förarprovet", "Halt väglag")]
+    case.script.answers |= {
+        "parse_goal": PARSED | {"target": "Ta körkort"}, "check_numbers": {"checks": []},
+        "critique_plan": CRITIQUE | {"risks": risks},
+        "match_rates": {"matches": [MATCH, MATCH | {"rate": "B2"}]},
+    }  # fmt: skip
+    case.run("understand")
+    found = case.run("plan")["latest"]["plan"]["risks"]
+    assert [r["effect"]["chance"]["source"] for r in found] == ["estimate", "base_rate", "estimate"]
+
+
+def test_the_summary_only_hears_about_the_recommended_plan(case):
+    # From a real run: it said that another plan was the recommended one.
+    plan = two_ways(case)
+    asked = next(m for n, m in case.script.asked if n == "explain")[1]["content"]
+    assert plan["title"] == "Sell" and WAY["approach"] not in asked
 
 
 def test_each_plan_gets_the_figure_for_its_own_way(case):
@@ -816,6 +837,7 @@ def test_each_plan_gets_the_figure_for_its_own_way(case):
     def rates(steps):
         case.script.answers |= {
             "parse_goal": PARSED | {"target": "Pass the driving test"},
+            "critique_plan": fails(),
             "check_numbers": {"checks": []},
             "outline_plans": OUTLINES | {"plans": [school, alone]},
             "generate_plan": [
@@ -841,7 +863,7 @@ def test_each_plan_gets_the_figure_for_its_own_way(case):
 def test_a_figure_that_is_passed_over_is_asked_about(case):
     of_goal = MATCH | {"about": "goal", "share_of": "it_happens"}
     case.script.answers |= {
-        "parse_goal": PARSED | {"target": "Pass the driving test"},
+        "parse_goal": PARSED | {"target": "Pass the driving test"}, "critique_plan": fails(),
         "check_numbers": {"checks": []},
         "match_rates": [{"matches": []}, {"matches": [of_goal, MATCH | {"rate": "B2"}]}],
     }  # fmt: skip
@@ -867,6 +889,7 @@ def test_an_errand_gets_one_plan(case):
         ("Målet nås inte.", False),
         ("Du kommer inte att springa maraton i oktober.", False),
         ("The goal is not reached. The rent goes on every month.", True),
+        ("The monthly rent may become a liability if you do not secure the lease.", False),
         ("The leak spreads to the floor below.", True),
         ("You will not have to pay for a coach or risk an injury.", True),
         ("Hyran fortsätter att kosta pengar.", True),
@@ -948,11 +971,16 @@ MATCH = {
 }  # fmt: skip
 
 
+def fails(text="You fail the driving test"):
+    risk = CRITIQUE["risks"][0]
+    return CRITIQUE | {"risks": [risk | {"description": text}]}
+
+
 def test_a_published_rate_replaces_the_guess(case):
     goal = PARSED | {"target": "Pass the driving test"}
     of_goal = MATCH | {"about": "goal", "share_of": "it_happens"}
     case.script.answers |= {
-        "parse_goal": goal, "check_numbers": {"checks": []},
+        "parse_goal": goal, "check_numbers": {"checks": []}, "critique_plan": fails(),
         "size_risks": {"sizes": [SIZE | {"effect": "stops"}]},
         "match_rates": {"matches": [MATCH, of_goal, MATCH | {"rate": "B2", "fit": "poor"}]},
     }  # fmt: skip

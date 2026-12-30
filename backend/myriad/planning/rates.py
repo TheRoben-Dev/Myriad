@@ -16,6 +16,9 @@ from .schemas import BaseRate, Fact, Likelihood, RateMatch, Understanding
 
 FILE = Path(__file__).parent.parent / "config" / "base_rates.json"
 CANDIDATES_MAX = 8
+_MONEY = re.compile(
+    r"\b(?:budget|cost|money|price|afford|kostnad|kosta|pengar|pris|råd\b)", re.IGNORECASE
+)
 
 
 class ListedRate(BaseModel):
@@ -28,6 +31,7 @@ class ListedRate(BaseModel):
     counts: Literal["success", "failure"]
     kind: str | None = None
     way: list[str] = []
+    risk: list[list[str]] = []
     words: list[list[str]] = Field(min_length=1)
     what: dict[str, str]
     population: dict[str, str]
@@ -63,6 +67,18 @@ class Candidate:
     counts: Literal["success", "failure"] | None = None  # None if only the quote says it
     kind: str | None = None
     way: tuple[str, ...] = ()
+    risk: tuple[tuple[str, ...], ...] = ()
+
+    def is_about(self, risk: str) -> bool:
+        """Whether a listed figure counts this very risk. Risks about money mention tests and courses too."""
+
+        def has(word: str) -> bool:
+            start = "" if word.startswith("*") else r"\b"
+            return bool(re.search(start + re.escape(word.lstrip("*")), risk, re.IGNORECASE))
+
+        if not self.risk or _MONEY.search(risk):
+            return False
+        return all(any(has(word) for word in group) for group in self.risk)
 
 
 def candidates(understanding: Understanding, facts: list[Fact], language: str) -> list[Candidate]:
@@ -108,16 +124,17 @@ def candidates(understanding: Understanding, facts: list[Fact], language: str) -
                 counts=rate.counts,
                 kind=rate.kind,
                 way=tuple(rate.way),
+                risk=tuple(tuple(group) for group in rate.risk),
             )
         )
     return found[:CANDIDATES_MAX]
 
 
-def base_rate(match: RateMatch, rate: Candidate) -> BaseRate:
+def base_rate(match: RateMatch, rate: Candidate, of_goal: bool) -> BaseRate:
     opposite = match.share_of == "it_does_not_happen"
     if rate.counts:
         # Never left to the model: a pass rate was once shown as the risk of failing.
-        opposite = (rate.counts == "success") != (match.about == "goal")
+        opposite = (rate.counts == "success") != of_goal
     return BaseRate(
         what=rate.what,
         low=rate.low,

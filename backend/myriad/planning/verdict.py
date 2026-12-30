@@ -38,9 +38,25 @@ from .schemas import (
 )
 
 _ENOUGH = re.compile(
-    r"(?<!not )(?<!inte )\b(?:enough|sufficient|covers?|tillräcklig\w*|räcker|täcker)\b",
-    re.IGNORECASE,
+    r"\b(?:enough|sufficient|covers?|tillräcklig\w*|räcker|täcker)\b", re.IGNORECASE
 )
+_NOT = re.compile(r"\b(?:not|never|no|barely|hardly|inte|aldrig|knappt|ej)\b|n't\b", re.IGNORECASE)
+_ABOUT = {
+    "cost": re.compile(
+        r"\b(?:money|budget|savings|saved|funds|cost|pengar|budget\w*|spar\w*|kostnad\w*)\b",
+        re.IGNORECASE,
+    ),
+    "time": re.compile(
+        r"\b(?:time|days|weeks|months|tid|tiden|dagar\w*|veckor\w*|månader\w*)\b", re.IGNORECASE
+    ),
+}
+
+
+def _denies(text: str, missed: list[Reason]) -> bool:
+    """Whether an opinion says that there is enough of what the plan runs out of."""
+    if not _ENOUGH.search(text) or _NOT.search(text):
+        return False
+    return any(_ABOUT[reason.code.partition("_")[0]].search(text) for reason in missed)
 
 
 def _broken(check: Check) -> Reason:
@@ -179,9 +195,8 @@ def decide(
 
     reasons, change = misses("typical")
     if soft or reasons:
-        if reasons:
-            # "You have enough money" beside "the plan usually costs more" would confuse.
-            opinions = [r for r in opinions if not _ENOUGH.search(r.text)]
+        # "You have enough money" beside "the plan usually costs more" would confuse.
+        opinions = [r for r in opinions if not _denies(r.text, reasons)]
         return verdict("with_changes", soft + reasons + opinions, soft_change or change)
     if assessment.outlook == "if_changed":
         return verdict("with_changes", opinions, suggested)

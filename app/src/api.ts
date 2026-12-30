@@ -200,7 +200,7 @@ export type Chance = {
 export type Driver = {
   kind: "step_days" | "step_cost" | "risk";
   number: number;
-  moves: "days" | "cost" | "stops";
+  moves: "days" | "cost" | "stops" | "late";
   low: number;
   high: number;
 };

@@ -243,7 +243,7 @@ export function Drivers({ way, currency }: { way: Way; currency: string | null }
   const { days, roughCost } = useAmounts(currency);
   const write = (d: Driver, value: number) => (d.moves === "cost" ? roughCost : days)(value);
   // Two outcomes that are written the same way tell the user nothing.
-  const shown = way.drivers!.filter((d) => d.moves === "stops" || write(d, d.low) !== write(d, d.high));
+  const shown = way.drivers!.filter((d) => ["stops", "late"].includes(d.moves) || write(d, d.low) !== write(d, d.high));
   if (!shown.length) return null;
   return (
     <>

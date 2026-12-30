@@ -64,8 +64,8 @@ Input = tuple[str, int]
 
 
 class _Runs:
-    def __init__(self, steps: list[Step], risks: list[PlanRisk], seed: int):
-        self.steps = steps
+    def __init__(self, steps: list[Step], risks: list[PlanRisk], seed: int, deadline: bool):
+        self.steps, self.deadline = steps, deadline
         self.risks = [(n, r, r.effect) for n, r in enumerate(risks) if r.effect]
         draw = np.random.default_rng(seed)
 
@@ -108,7 +108,7 @@ class _Runs:
             else:
                 chance = effect.chance.low + (effect.chance.high - effect.chance.low) * likely
                 happens = self.luck["risk", n] < chance
-            if effect.stops:
+            if effect.stops or (effect.misses_deadline and self.deadline):
                 stopped |= happens
             if effect.days:
                 # Without a step, the whole plan is late.
@@ -132,7 +132,8 @@ class _Runs:
                 if span.high > span.low:
                     found[kind, n] = span.source
         for n, _, effect in self.risks:
-            if effect.stops or effect.days or effect.cost:
+            late = effect.misses_deadline and self.deadline
+            if effect.stops or late or effect.days or effect.cost:
                 found["risk", n] = effect.chance.source
         return found
 
@@ -158,7 +159,7 @@ def simulate(
     budget: float | None,
     seed: int = SEED,
 ) -> Outcome:
-    runs = _Runs(steps, risks, seed)
+    runs = _Runs(steps, risks, seed, days_left is not None)
     uncertain = runs.uncertain()
     limits = [
         name
@@ -211,7 +212,7 @@ def _chance_source(runs: _Runs, uncertain: dict[Input, Source], limits: list[str
     if "budget" in limits:
         found += [source for (kind, _), source in uncertain.items() if kind == "step_cost"]
     for _, _, effect in runs.risks:
-        if effect.stops:
+        if effect.stops or (effect.misses_deadline and "time" in limits):
             found.append(effect.chance.source)
         if (effect.days and "time" in limits) or (effect.cost and "budget" in limits):
             # The size of a delay is a guess, also when its likelihood is published.
@@ -243,6 +244,8 @@ def _drivers(
         effect = runs.risks and next((e for i, _, e in runs.risks if i == n), None)
         if kind == "risk" and effect and effect.stops:
             moved = [(1.0, "stops", 0.0, 1.0)]
+        elif kind == "risk" and effect and effect.misses_deadline and runs.deadline:
+            moved = [(1.0, "late", 0.0, 1.0)]
         if not moved:
             continue
         change, moves, low, high = max(moved)

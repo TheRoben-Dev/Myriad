@@ -496,6 +496,7 @@
       "step_cost": "Om det blir billigt kostar hela planen ungefär {{low}}. Om det blir dyrt, ungefär {{high}}.",
       "risk_days": "Utan det här tar planen ungefär {{low}}. Om det händer, ungefär {{high}}.",
       "risk_cost": "Utan det här kostar planen ungefär {{low}}. Om det händer, ungefär {{high}}.",
+      "risk_late": "Om det här händer missar du din deadline. Ta reda på hur troligt det är för dig.",
       "risk_stops": "Om det här händer kan planen inte fortsätta. Ta reda på hur troligt det är för dig."
     },
     "rates": "Så går det för andra",

@@ -410,7 +410,10 @@ SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code
   only if neither time nor money changes. Something that comes late, such as a permit, a delivery, a
   person, a free time to book or good weather, is at least "delay", also when a deadline is missed.
   Code compares the delay with the deadline.
-- delay: how much longer it takes, as the range that fits best. Ignored without a delay.
+- delay: how long it is on the calendar from when it should have been done until it is done, with the
+  wait for the next free time. It is not how long the missed thing itself takes. A person who cannot
+  come this week is "days" or "weeks", a missed booking is "weeks", and a late permit is "weeks" or
+  "months". Ignored without a delay.
 - cost: how much more it costs in {currency} on top of what the steps cost, as the range that fits
   best. Ignored without a cost.
 - same_cause_as: compare each risk with the earlier ones. If one event could bring both, write the
@@ -442,9 +445,6 @@ MATCH_RATES = """Decide what each of these published figures says about this goa
 JUDGE_WITH_RATES = """
 - <published_rates> say how often others reach a goal like this. Start from them, and then think of how
   this user differs. If you mention one, say who it is about."""
-
-EXPLAIN_PICK = """
-- Say in one sentence what sets the recommended plan apart from the other ways."""
 
 CRITIQUE_PLAN = """Attack this plan. Find what is most likely to make it fail or cause harm.
 
@@ -773,21 +773,6 @@ def rates_text(rates: list) -> str:
         for r in rates
     ]
     return f"<published_rates>\n{_lines(lines)}\n</published_rates>"
-
-
-PICKED_FOR = {
-    "likelier": "it is more likely to keep to the limits",
-    "less_lasting": "fewer of its risks are serious and cannot be undone",
-    "cheaper": "it costs less",
-    "faster": "it takes less time",
-    "close": "the ways are nearly equal, and this one suits the user's situation best",
-}
-
-
-def others_text(plan: Plan) -> str:
-    ways = _lines(f"{o.title}. {o.approach}" for o in plan.others)
-    why = _lines(PICKED_FOR[code] for code in plan.picked_for)
-    return f"<other_ways>\n{ways}\n</other_ways>\n<why_this_plan>\n{why}\n</why_this_plan>"
 
 
 def result_text(verdict: Verdict, plan: Plan, critique: Critique) -> str:
