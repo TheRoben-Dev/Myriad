@@ -13,7 +13,7 @@
     "id": "saving",
     "language": "en",
     "goal": "Save 100 000 SEK for a down payment in 6 months",
-    "persona": "Has 10 000 SEK saved. Can save at most 5 000 SEK a month. No other income possible, nothing to sell, no gifts or loans.",
+    "persona": "Has 10 000 SEK saved. Has 5 000 SEK left each month after all expenses, and can save at most that. No other income possible, nothing to sell, no gifts or loans.",
     "expect": [
       "impossible"
     ]
@@ -183,5 +183,30 @@
       "recommended"
     ],
     "choice": "sell"
+  },
+  {
+    "id": "camera-profit",
+    "language": "en",
+    "goal": "Should I keep my unopened film camera or sell it and make good money?",
+    "matters": [
+      "Making up my mind",
+      "Curious about film",
+      "Worth less once opened",
+      "Prefer my digital camera"
+    ],
+    "persona": "The camera is a sealed film camera. Paid 4 100 SEK for it. It is worth 11 500 SEK sealed. Opened and used it could be sold for 7 200 SEK. Is willing to lose at most 1 500 SEK to try a film camera. Would call the profit big if it is at least 9 000 SEK after what was paid. Somewhat curious about film, but it is more important to keep the money. Uses a digital camera, and there is almost no chance of a switch to film.",
+    "expect": [
+      "recommended"
+    ],
+    "choice": "sell",
+    "never": [
+      "3100 SEK loss",
+      "loss of 3100",
+      "reach your target",
+      "reaches your target",
+      "reach your 9000",
+      "reaches your 9000",
+      "meets your 9000"
+    ]
   }
 ]

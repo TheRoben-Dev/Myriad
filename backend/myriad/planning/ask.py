@@ -64,6 +64,8 @@ def _fields(value, name=""):
                 "answers",
                 "sql",
                 "formula",
+                "aim",
+                "known_from",
                 "options",
             ):
                 yield from _fields(getattr(value, field), f"{name}.{field}".strip("."))
@@ -101,6 +103,8 @@ def _write_out(value, names: dict[str, str]):
             "answers",
             "sql",
             "formula",
+            "aim",
+            "known_from",
         ):
             setattr(value, field, written(old))
 

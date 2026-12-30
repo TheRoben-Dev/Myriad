@@ -120,6 +120,32 @@ export function Options({ plan }: { plan: Plan }) {
           </section>
         ))}
       </div>
+      {!!plan.comparisons?.length && (
+        <>
+          <h3 className="amounts">{t("plan.comparisons")}</h3>
+          <dl>
+            {plan.comparisons.map((c) => {
+              const result = c.kind === "at_least" ? "target" : "limit";
+              return (
+                <div key={`${c.option} ${c.name} ${c.wanted}`}>
+                  <dt>{c.option}</dt>
+                  <dd>
+                    <span className={c.met ? "met" : "missed"}>
+                      {t(`plan.${result}${c.met ? "Met" : "Missed"}`, {
+                        wanted: amount(c.wanted, c.unit),
+                        gap: amount(Math.abs(c.value - c.wanted), c.unit),
+                      })}
+                    </span>
+                    <span className="quiet">
+                      {c.name}: {amount(c.value, c.unit)}
+                    </span>
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </>
+      )}
       {plan.amounts.length > 0 && (
         <>
           <h3 className="amounts">{t("plan.amounts")}</h3>

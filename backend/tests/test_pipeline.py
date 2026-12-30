@@ -69,7 +69,7 @@ GOOD = {
 
 
 STEP_OF = {
-    "purpose": "harm", "choice": "weigh_options", "amounts": "amounts",
+    "purpose": "harm", "hidden": "split", "choice": "weigh_options", "amounts": "amounts",
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
@@ -94,9 +94,15 @@ class Script:
         if self.block:
             cancelled.wait(5)
             raise Cancelled
+        if name == "split" and name not in self.answers:
+            raise ModelError("bad_answer", name)
         answer = self.answers[name]
         if isinstance(answer, list):
             answer = answer.pop(0)
+        if name == "amounts":
+            answer = {"comparisons": []} | answer
+        if name == "find_gaps":
+            answer = {"questions": [{"known_from": None} | q for q in answer["questions"]]}
         text = answer if isinstance(answer, str) else json.dumps(answer)
         return SimpleNamespace(text=text, finished=True)
 
@@ -253,6 +259,60 @@ def test_a_choice_from_before_choices_is_read_again(case):
     assert case.run("plan")["latest"]["plan"]["verdict"]["code"] == "recommended"
 
 
+def test_a_question_in_other_words_is_not_asked_again(case):
+    choose(case)
+    again = QUESTION | {"question": "How much could somebody give you today?", "known_from": "F2"}
+    case.script.answers["find_gaps"] = [{"questions": [again]}]
+    before = case.read()["facts"]
+    assert case.run("questions")["facts"] == before
+
+
+def test_two_options_in_one_can_be_read_again(case):
+    choose(case)
+    with case.plans.db.connect() as conn:
+        old = json.loads(conn.execute("SELECT understanding FROM projects").fetchone()[0])
+        old["reader"] = 2
+        conn.execute("UPDATE projects SET understanding = ?", (json.dumps(old),))
+    assert case.read()["outdated"]
+    case.script.answers["find_gaps"] = [{"questions": []}] * 2
+    more = ["Keep it sealed", "Open it and use it", "Sell it"]
+    case.script.answers["split"] = {"hidden": ["It can be opened"], "options": more}
+    seen = case.run("questions")
+    assert not seen["outdated"]
+    assert seen["understanding"]["options"] == more
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["Store it", "Give it away", "Swap it"], ["Keep it", "Sell it", "Rent it out", "Burn it"]],
+)
+def test_the_model_adds_no_options_of_its_own(case, options):
+    case.script.answers["split"] = {"hidden": [], "options": options}
+    assert choose(case)["understanding"]["options"] == ["Keep it", "Sell it"]
+
+
+def test_a_missed_target_is_shown_and_not_hidden(case):
+    choose(case)
+    facts = case.plans.facts(case.id)
+    aim = facts[1].model_copy(
+        update={"number": 3, "label": "What is your target for the profit?", "value": 9000}
+    )
+    case.plans.save_facts(case.id, [*facts, aim])
+    case.script.answers["amounts"] = {
+        "amounts": [{"name": "profit if you sell", "formula": "F2 - F1"}],
+        "comparisons": [
+            {"option": "Sell it", "aim": "F3", "kind": "at_least", "name": "profit", "formula": "F2 - F1"}
+        ],
+    }  # fmt: skip
+    claim = {"option": "Sell it", "good": ["You reach your target of 9000 SEK", "Quick"], "bad": []}
+    case.script.answers["weigh_options"] = WEIGHED | {"options": [WEIGHED["options"][0], claim]}
+    plan = case.run("plan")["latest"]["plan"]
+    assert [(c["value"], c["wanted"], c["met"]) for c in plan["comparisons"]] == [
+        (8000, 9000, False)
+    ]
+    assert plan["options"][1]["good"] == ["Quick"]
+
+
 def test_a_price_is_not_called_a_profit(case):
     choose(case)
     facts = case.plans.facts(case.id)
@@ -262,7 +322,7 @@ def test_a_price_is_not_called_a_profit(case):
     facts[1] = facts[1].model_copy(update={"label": "What is your target amount?"})
     case.plans.save_facts(case.id, facts)
     case.script.answers["amounts"] = [
-        {"amounts": [{"name": "money from selling", "formula": "F1 - F2"}]}, {"amounts": []},
+        {"amounts": [{"name": "money from selling", "formula": "F1 - F2"}]}, {"amounts": []}, {"amounts": []},
     ]  # fmt: skip
     assert case.run("plan")["latest"]["plan"]["amounts"] == []
     facts[1] = facts[1].model_copy(update={"label": "What does it sell for now?"})

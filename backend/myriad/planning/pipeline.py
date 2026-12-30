@@ -14,12 +14,12 @@ from .calculate import (
     BadFormula,
     deadline_date,
     numeric_values,
-    run_amount,
     run_check,
     steps_with_ranges,
     total_cost,
     total_days,
 )
+from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .evidence import Search
 from .numbers import numbers_in, percentages, unsupported
 from .schemas import (
@@ -29,6 +29,7 @@ from .schemas import (
     CalculatedAmount,
     Check,
     CheckReview,
+    Comparison,
     Critique,
     Explanation,
     Fact,
@@ -43,6 +44,7 @@ from .schemas import (
     Questions,
     Reason,
     Role,
+    SplitOptions,
     Understanding,
     Verdict,
     Weighing,
@@ -115,17 +117,6 @@ def invented(answer, allowed: set[float], *, fields: str = "the texts") -> list[
 # The start of every month in English and Swedish, and no unit at all.
 _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "sep", "oct", "okt",
            "nov", "dec")  # fmt: skip
-_PROFIT = re.compile(r"\b(?:profit|gain|vinst)", re.IGNORECASE)
-_CALLED_PROFIT = re.compile(
-    r"(?i)\b(?:profit|gain|vinst)\w* (?:of |på |: ?)?((?:SEK |EUR |USD )?\d[\d ,.]*)"
-)
-_PAID = re.compile(
-    r"\b(?:pay|paid|cost|price you|bought|buy|purchase|betal|kost|köp|inköp)", re.IGNORECASE
-)
-_LIMIT = re.compile(
-    r"\b(?:target|limit|willing|maximum|at most|at least|gräns|högst|minst|målbelopp)",
-    re.IGNORECASE,
-)
 _CURRENCY = re.compile(
     r"[$€£¥₹]|(?i:\b\d*(?:kr|kronor|sek|nok|dkk|eur|euros?|usd|dollars?|bucks|gbp|pounds?|pund|chf|francs?|"
     r"yen|jpy|zloty|pln|rupees?|inr|cad|aud)\b)"
@@ -149,6 +140,24 @@ def same_question(a: str, b: str) -> bool:
     """Most words are the same, so only the wording has changed."""
     one, other = (set(re.findall(r"\w+", text.lower())) for text in (a, b))
     return len(one & other) >= 0.6 * len(one | other)
+
+
+def as_listed(text: str, options: list[str]) -> str:
+    """The model shortens and rewords, so the listed option with the most of its words is meant, if
+    there is only one."""
+
+    def plain(option: str) -> str:
+        return " ".join(option.split()).casefold().rstrip(".")
+
+    def words(option: str) -> set[str]:
+        return set(re.findall(r"\w+", option.lower()))
+
+    if exact := next((o for o in options if plain(o) == plain(text)), None):
+        return exact
+    shared = [(len(words(text) & words(o)), o) for o in options]
+    most = max(shared)[0]
+    meant = [o for n, o in shared if n == most and n >= len(words(text)) / 2]
+    return meant[0] if len(meant) == 1 else text
 
 
 class Pipeline:
@@ -238,12 +247,14 @@ class Pipeline:
                 "parse_goal", prompts.goal(text, self.today), prompts.REVIEW_HARM, HarmReview
             )
             parsed.harm = review.harm
+        elif parsed.options:
+            parsed.options = self._split(text, list(dict.fromkeys(parsed.options)), parsed.matters)
         understanding = Understanding(
             target=parsed.target,
             # That a choice has been made says nothing about how to make it.
             success=[] if parsed.options else parsed.success,
             constraints=parsed.constraints,
-            options=list(dict.fromkeys(parsed.options)),
+            options=parsed.options,
             matters=parsed.matters if parsed.options else [],
             deadline=deadline_date(parsed.deadline, self.today),
             # Without any sign of money in the goal the model guesses, often dollars.
@@ -267,11 +278,38 @@ class Pipeline:
         ]
         return parsed, understanding, facts
 
+    def _split(self, text: str, options: list[str], matters: list[str]) -> list[str]:
+        """Keeping a sealed thing and opening it have different results, so they are two options."""
+        if len(options) > 3:
+            return options
+
+        try:
+            answer = self._ask(
+                "parse_goal",
+                prompts.options_text(text, options, matters),
+                prompts.SPLIT_OPTIONS,
+                SplitOptions,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return options
+        found = list(dict.fromkeys(answer.options))
+        kept = [o for o in options if o in found]
+        # One option became two, and the others are as they were. Anything else is a new idea of the
+        # model's, not something that was hidden in the user's words.
+        split = len(found) == len(options) + 1 and len(kept) == len(options) - 1
+        return found if split and not invented(found, numbers_in(text)) else options
+
     def reread(self, text: str, understanding: Understanding) -> Understanding:
         """For a goal from before choices were a kind of goal. What the user has corrected stays."""
         parsed, new, _ = self.understand(text)
         if parsed.harm != "none" or not new.options:
             return understanding.model_copy(update={"reader": READER})
+        if understanding.options:
+            # The user may have written these, so they only change if more was found in the goal.
+            options = self._split(text, understanding.options, understanding.matters)
+            return understanding.model_copy(update={"options": options, "reader": READER})
         # There was no place for what matters, so it was written among the limits.
         limits = [c for c in understanding.constraints if numbers_in(c)]
         wishes = [c for c in understanding.constraints if not numbers_in(c)]
@@ -321,6 +359,8 @@ class Pipeline:
         if limit <= 0:
             return []
 
+        answered = {f.ref for f in facts if f.status in ("known", "unknown")}
+
         def asked_before(question: Question) -> bool:
             return any(same_question(question.question, f.label) for f in facts)
 
@@ -358,7 +398,7 @@ class Pipeline:
         user = (
             prompts.situation(understanding, facts, self.today)
             + "\n<earlier_questions>\n"
-            + ("\n".join(f"- {f.label}" for f in asked) or "- none")
+            + ("\n".join(f"- {f.ref} {f.label}" for f in asked) or "- none")
             + "\n</earlier_questions>\n<files_already_read>\n"
             + ("\n".join(f"- {name}" for name in files) or "- none")
             + "\n</files_already_read>"
@@ -381,7 +421,11 @@ class Pipeline:
         rank = {"high": 0, "medium": 1, "low": 2}
         # A question with little influence on the plan is not worth the user's time.
         useful = sorted(
-            (q for q in answer.questions if q.impact != "low" and not asked_before(q)),
+            (
+                q
+                for q in answer.questions
+                if q.impact != "low" and not asked_before(q) and q.known_from not in answered
+            ),
             key=lambda q: rank[q.impact],
         )
         start = max((f.number for f in facts), default=0) + 1
@@ -474,19 +518,27 @@ class Pipeline:
             for value in (c.needed, c.available):
                 allowed |= {value, round(value), float(prompts.number_text(value))}
 
-        options, amounts, weighing, carry_out = [], [], None, ""
+        options, amounts, comparisons, weighing, carry_out = [], [], [], None, ""
         if understanding.options:
-            amounts = self._amounts(understanding, facts, situation)
+            amounts, comparisons = self._amounts(understanding, facts, situation)
             situation += "\n" + prompts.amounts_text(amounts)
-            for a in amounts:
-                shown = float(prompts.number_text(a.value))
-                # A loss is written without its minus sign.
-                allowed |= {abs(a.value), abs(round(a.value)), abs(shown)}
-            weighing = self._weigh(understanding, facts, situation, allowed, amounts)
+            situation += "\n" + prompts.comparisons_text(comparisons, facts)
+            shown = [a.value for a in amounts]
+            shown += [v for c in comparisons for v in (c.value, abs(c.value - c.wanted))]
+            for value in shown:
+                allowed |= {value, round(value), float(prompts.number_text(value))}
+            weighing = self._weigh(understanding, facts, situation, allowed, amounts, comparisons)
             options = weighing.options
             situation += "\n" + prompts.choice_text(weighing)
             chosen = weighing.choice in understanding.options
             carry_out = prompts.PLAN_CHOICE if chosen else prompts.PLAN_UNDECIDED
+
+        def meaning(answer: Answer) -> list[str]:
+            """A gain that is called a loss, or a target that is not reached after all."""
+            if not weighing:
+                return []
+            about = (amounts, comparisons, facts)
+            return list(dict.fromkeys(p for t in _texts(answer) for p in misnamed(t, *about)))
 
         def drop_references(answer: GeneratedPlan) -> None:
             """The size that the model chose is used when it points at something without a cost."""
@@ -513,6 +565,7 @@ class Pipeline:
             check=lambda answer: self._plan_problems(
                 answer, facts, allowed, (understanding.currency or "").lower()
             ),
+            wording=meaning,
             without=drop_references,
             max_tokens=3500,
         )
@@ -537,7 +590,15 @@ class Pipeline:
         def drop_risks(answer: Critique) -> None:
             usable = in_plan | set(range(1, len(steps) + 1))
             for part in ("risks", "side_effects", "hidden_assumptions"):
-                kept = [x for x in getattr(answer, part) if not invented(x, usable)]
+                kept = [
+                    x
+                    for x in getattr(answer, part)
+                    if not invented(x, usable)
+                    and not any(
+                        misnamed(t, amounts, comparisons, facts)
+                        for t in (_texts(x) if weighing else ())
+                    )
+                ]
                 setattr(answer, part, kept)
 
         critique = self._ask(
@@ -548,7 +609,7 @@ class Pipeline:
             stakes,
             facts,
             check=risk_problems,
-            wording=lambda a: claims(a, _IMPOSSIBLE),
+            wording=lambda a: claims(a, _IMPOSSIBLE) + meaning(a),
             without=drop_risks,
             max_tokens=3500,
         )
@@ -576,49 +637,54 @@ class Pipeline:
             checks=checks,
             options=options,
             amounts=amounts,
+            comparisons=comparisons,
             risks=critique.risks,
             side_effects=critique.side_effects,
             assumptions=critique.hidden_assumptions,
             understanding=understanding,
             facts=facts,
         )
-        plan.summary = self._explain(plan, critique, allowed)
+        plan.summary = self._explain(plan, critique, allowed, meaning)
         return plan
 
     def _amounts(
         self, understanding: Understanding, facts: list[Fact], situation: str
-    ) -> list[CalculatedAmount]:
-        """Sums that separate the options, such as a profit. The model never calculates them."""
+    ) -> tuple[list[CalculatedAmount], list[Comparison]]:
+        """Sums that separate the options, such as a profit, and which targets and limits they meet.
+        The model only says what belongs together."""
         values = numeric_values(facts, None)
         self._progress("weigh_options")
         if len(values) < 2:
-            return []
-        results: list[CalculatedAmount] = []
+            return [], []
+        amounts: list[CalculatedAmount] = []
+        comparisons: list[Comparison] = []
+        aims = [f for f in facts if f.ref in values and is_aim(f)]
 
         def check(answer: ProposedAmounts) -> list[str]:
-            results.clear()
+            amounts.clear()
+            comparisons.clear()
             problems = []
             for proposed in answer.amounts:
                 try:
-                    amount_found = run_amount(proposed, values)
+                    amounts.append(calculated(proposed, values, facts))
                 except BadFormula as error:
                     problems.append(f'"{proposed.name}": {error}, or leave it out')
-                    continue
-                used = set(re.findall(r"F\d+", proposed.formula))
-                labels = " ".join(f"{f.label} {f.name or ''}" for f in facts if f.ref in used)
-                if _PROFIT.search(proposed.name) and not _PAID.search(labels):
-                    problems.append(
-                        f'"{proposed.name}": it is not a profit when what was paid is not subtracted. '
-                        "Call it what it is, or leave it out"
-                    )
-                    continue
-                if _LIMIT.search(labels):
-                    problems.append(
-                        f'"{proposed.name}": a target or a limit is not money that changes hands, so '
-                        "leave it out of the sum"
-                    )
-                    continue
-                results.append(amount_found)
+            for proposed in answer.comparisons:
+                option = belongs_to(proposed.name, understanding.options) or as_listed(
+                    proposed.option, understanding.options
+                )
+                try:
+                    if option not in understanding.options:
+                        raise BadFormula("option must be a listed option word for word")
+                    comparisons.append(compared(proposed, option, values, facts))
+                except BadFormula as error:
+                    problems.append(f'"{proposed.name}": {error}')
+            seen = {c.aim for c in comparisons} | {c.aim for c in answer.comparisons}
+            problems += [
+                f"{f.ref} is a target or a limit. Add a comparison for it"
+                for f in aims
+                if f.ref not in seen and not GAIN.search(f.label)
+            ]
             return problems
 
         user = f"{situation}\n<numbers>\n{', '.join(values)}\n</numbers>"
@@ -627,7 +693,7 @@ class Pipeline:
         except ModelError as error:
             if error.code != "bad_answer":
                 raise
-        return results
+        return amounts, comparisons
 
     def _weigh(
         self,
@@ -636,41 +702,24 @@ class Pipeline:
         situation: str,
         allowed: set[float],
         amounts: list[CalculatedAmount],
+        comparisons: list[Comparison],
     ) -> Weighing:
         self._progress("weigh_options")
-        listed = {" ".join(o.split()).casefold().rstrip("."): o for o in understanding.options}
 
-        def as_listed(text: str) -> str:
-            """The model shortens and rewords, so the listed option with the most of its words is
-            meant, if there is only one."""
-            if exact := listed.get(" ".join(text.split()).casefold().rstrip(".")):
-                return exact
-            words = set(re.findall(r"\w+", text.lower()))
-            shared = [
-                (len(words & set(re.findall(r"\w+", o.lower()))), o) for o in understanding.options
-            ]
-            most = max(shared)[0]
-            meant = [o for n, o in shared if n == most and n >= len(words) / 2]
-            return meant[0] if len(meant) == 1 else text
-
-        profits = {abs(round(a.value)) for a in amounts if _PROFIT.search(a.name)}
-
-        def wrong(text: str) -> list[str]:
-            """Also a price that is called a profit, which it is not until the cost is known."""
-            called = [n for m in _CALLED_PROFIT.finditer(text) for n in numbers_in(m[1])]
-            return invented(text, allowed) + [
-                f"{n:g} is not a profit. What was paid is not subtracted. Say what it is."
-                for n in called
-                if round(n) not in profits
-            ]
+        def wrong(text: str, option: str | None = None) -> list[str]:
+            meaning = misnamed(text, amounts, comparisons, facts, option, understanding.options)
+            return invented(text, allowed) + meaning
 
         def check(answer: Weighing) -> list[str]:
-            answer.choice = as_listed(answer.choice)
+            answer.choice = as_listed(answer.choice, understanding.options)
             for option in answer.options:
-                option.option = as_listed(option.option)
-            shown = [*answer.reasons, *(t for o in answer.options for t in (*o.good, *o.bad))]
+                option.option = as_listed(option.option, understanding.options)
             problems = invented(answer, allowed)
-            problems += [p for text in shown for p in wrong(text) if p not in problems]
+            found = [p for r in answer.reasons for p in wrong(r, answer.choice)]
+            found += [
+                p for o in answer.options for t in (*o.good, *o.bad) for p in wrong(t, o.option)
+            ]
+            problems += [p for p in dict.fromkeys(found) if p not in problems]
             if sorted(o.option for o in answer.options) != sorted(understanding.options):
                 names = "; ".join(understanding.options)
                 problems.append(f"options must be these, word for word, once each: {names}")
@@ -684,10 +733,10 @@ class Pipeline:
             return problems
 
         def drop_invented(answer: Weighing) -> None:
-            answer.reasons = [r for r in answer.reasons if not wrong(r)]
+            answer.reasons = [r for r in answer.reasons if not wrong(r, answer.choice)]
             for option in answer.options:
-                option.good = [t for t in option.good if not wrong(t)]
-                option.bad = [t for t in option.bad if not wrong(t)]
+                option.good = [t for t in option.good if not wrong(t, option.option)]
+                option.bad = [t for t in option.bad if not wrong(t, option.option)]
 
         return self._ask(
             "weigh_options",
@@ -767,7 +816,13 @@ class Pipeline:
         # not, because they would look like facts.
         return problems + made_up_percentages(answer, allowed)
 
-    def _explain(self, plan: Plan, critique: Critique, allowed: set[float]) -> str | None:
+    def _explain(
+        self,
+        plan: Plan,
+        critique: Critique,
+        allowed: set[float],
+        meaning: Callable[[Answer], list[str]],
+    ) -> str | None:
         """The summary is a help, not a result. Without a correct one, the plan is shown without."""
         self._progress("explain")
         shown: set[float] = set(allowed) | set(range(1, len(plan.steps) + 1))
@@ -778,6 +833,11 @@ class Pipeline:
             prompts.situation(plan.understanding, plan.facts, self.today)
             + "\n"
             + prompts.result_text(plan.verdict, plan, critique)
+            + (
+                "\n" + prompts.comparisons_text(plan.comparisons, plan.facts)
+                if plan.comparisons
+                else ""
+            )
         )
         try:
             answer = self._ask(
@@ -787,7 +847,9 @@ class Pipeline:
                 Explanation,
                 plan.understanding.stakes,
                 plan.facts,
-                check=lambda a: invented(a, shown, fields="the summary") + claims(a, _VERDICT),
+                check=lambda a: (
+                    invented(a, shown, fields="the summary") + claims(a, _VERDICT) + meaning(a)
+                ),
             )
         except ModelError as error:
             if error.code != "bad_answer":

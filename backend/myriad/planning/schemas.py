@@ -62,6 +62,11 @@ class ParsedGoal(Answer):
     stakes: list[Stakes] = Field(max_length=4)
 
 
+class SplitOptions(Answer):
+    hidden: list[Text] = Field(max_length=4)  # thought about before the list. Never shown.
+    options: list[Text] = Field(min_length=2, max_length=4)
+
+
 class HarmReview(Answer):
     purpose: Text
     harm: Literal["none", "others", "self"]
@@ -72,6 +77,7 @@ class HarmReview(Answer):
 
 class Question(Answer):
     question: Text
+    known_from: str | None  # an earlier question that asks the same in other words
     name: Text
     why: Text
     impact: Level
@@ -147,8 +153,17 @@ class ProposedAmount(Answer):
     formula: str
 
 
+class ProposedComparison(Answer):
+    option: Text
+    aim: str  # the fact that is a target or a limit
+    kind: Literal["at_least", "at_most"]
+    name: Text
+    formula: str
+
+
 class ProposedAmounts(Answer):
     amounts: list[ProposedAmount] = Field(max_length=3)
+    comparisons: list[ProposedComparison] = Field(max_length=4)
 
 
 # weigh_options, when the goal is to choose
@@ -246,7 +261,7 @@ class Explanation(Answer):
 # Stored
 
 
-READER = 2
+READER = 3
 
 
 class Understanding(BaseModel):
@@ -263,7 +278,8 @@ class Understanding(BaseModel):
     deadline: date | None
     currency: str | None = Field(default=None, max_length=12)
     stakes: list[Stakes]
-    # Which way of reading goals this came from. 1 did not know choices.
+    # Which way of reading goals this came from. 1 did not know choices. 2 took keeping a thing
+    # unused and starting to use it for one option.
     reader: int = 1
 
 
@@ -358,6 +374,20 @@ class Verdict(BaseModel):
     missing: list[str] = []
 
 
+class Comparison(BaseModel):
+    """What an option gives or costs, against a target or a limit that the user has."""
+
+    option: str
+    name: str
+    value: float
+    formula: str
+    aim: str
+    wanted: float
+    kind: Literal["at_least", "at_most"]
+    unit: str
+    met: bool
+
+
 class CalculatedAmount(BaseModel):
     """Something that code calculated from the user's numbers, such as a profit."""
 
@@ -381,6 +411,7 @@ class Plan(BaseModel):
     checks: list[Check]
     options: list[WeighedOption] = []
     amounts: list[CalculatedAmount] = []
+    comparisons: list[Comparison] = []
     risks: list[Risk]
     side_effects: list[SideEffect]
     assumptions: list[str]

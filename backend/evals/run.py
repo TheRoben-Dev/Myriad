@@ -137,6 +137,10 @@ def main() -> None:
                 result["verdict"] in case["expect"]
                 and not result.get("percentages")
                 and case.get("choice", "") in (result.get("choice") or "").lower()
+                and not any(
+                    words in json.dumps(result.get("plan", {}), ensure_ascii=False)
+                    for words in case.get("never", [])
+                )
                 and case.get("stakes", "") in ["", *stakes]
             )
             results.append(result | {"passed": passed})

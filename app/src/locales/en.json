@@ -222,7 +222,7 @@
     "support": "This sounds serious, and a plan from an app is not what you need right now. If you are in danger, call your local emergency number (112 in Sweden and the EU). Otherwise, contact someone you trust or a doctor today, and tell them what you wrote here.",
     "answeredIntro": "Your answers are saved.",
     "moreQuestions": "More questions",
-    "outdated": "An earlier version of Myriad took this goal for a target to reach. It looks at choices in a new way now. Read it again to get a recommendation. Your answers are kept.",
+    "outdated": "Myriad has become better at choices since it read this goal. Read it again to get a better recommendation. Your answers are kept.",
     "reread": "Read it again"
   },
   "goal": {
@@ -398,6 +398,11 @@
     "for": "Speaks for it",
     "against": "Speaks against it",
     "recommended": "Recommended",
+    "comparisons": "Your targets and limits",
+    "targetMet": "Reaches your target of {{wanted}}",
+    "targetMissed": "{{gap}} short of your target of {{wanted}}",
+    "limitMet": "Within your limit of {{wanted}}",
+    "limitMissed": "{{gap}} over your limit of {{wanted}}",
     "amounts": "Calculated from your numbers"
   },
   "files": {

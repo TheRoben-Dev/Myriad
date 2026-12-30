@@ -266,7 +266,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels }: Prop
     return (
       latest && (
         <>
-          {!["feasible", "recommended"].includes(latest.plan.verdict.code) && reread}
+          {(understanding.options.length > 0 || latest.plan.verdict.code !== "feasible") && reread}
           <Versions key={latest.version} data={data} latest={latest} />
           <h2>{t("project.basedOn")}</h2>
           <div className="buttons">

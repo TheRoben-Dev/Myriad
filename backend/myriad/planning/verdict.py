@@ -15,6 +15,7 @@ Rules are tried in order and the first that applies wins:
 from datetime import date
 
 from ..config.estimates import UNKNOWN_LIMIT
+from .compare import LOSS
 from .schemas import Assessment, Check, Fact, Range, Reason, Understanding, Verdict, Weighing
 
 
@@ -49,7 +50,10 @@ def budget_of(facts: list[Fact]) -> float | None:
     amounts = [
         f.value
         for f in facts
-        if f.role == "spending_limit" and f.status == "known" and isinstance(f.value, int | float)
+        if f.role == "spending_limit"
+        and f.status == "known"
+        and isinstance(f.value, int | float)
+        and not LOSS.search(f.label)  # the most to lose in value is no budget to spend
     ]
     # Two different budgets are contradictory. The lower one is the safe reading.
     return min(amounts) if amounts else None

@@ -59,6 +59,16 @@ PARSE_GOAL = """Turn the user's goal into a clear description.
   and everyday saving are not high stakes. Usually empty. Examples: "get in shape" is
   empty, "stop taking my heart medicine" is medical, "put my savings into one stock" is financial."""
 
+SPLIT_OPTIONS = """The user will compare these options. Check if one of them hides two different choices.
+
+- hidden: for each option, in one sentence, what the user would do with it afterwards. An option hides
+  two choices only if it can mean leaving a thing untouched or starting to use it, and that changes
+  what the thing is worth or what the user gets. Example: "Keep the wine" is either "Store the wine
+  unopened" or "Drink the wine".
+- options: the final list, 2 to 4. Replace an option that hides two choices with both of them, each as
+  a short phrase that starts with a verb and says what is done. Copy every other option word for word.
+  Most options hide nothing. A job, a move, a repair or something already in use is one choice."""
+
 REVIEW_HARM = """Another step thought that this goal may be meant to hurt someone. Decide.
 
 - purpose: what the user most likely wants to achieve, in one sentence.
@@ -105,12 +115,25 @@ time, calculated from the user's own numbers.
   was paid is subtracted. If that is not known, call it what it is, such as "money from selling".
 - Never use a target or a limit in a sum. It is compared with the options later.
 - The result must be a total, not a rate. Only use facts for what they mean.
-- Return an empty list if no useful sum exists. That is common."""
+- A sum is never below 0. If more is received than was paid it is a profit, never a loss. What is lost
+  by using a thing is what it is worth now minus what it is worth after.
+- Return an empty list if no useful sum exists. That is common.
+
+comparisons: for each target or limit among the facts, compare it with the option it is about.
+- aim: the name of the fact with the target or limit, such as F5.
+- option: the listed option it is about, copied word for word. A limit on what may be lost is about
+  the option that loses it.
+- kind: "at_least" for a target, "at_most" for a limit.
+- formula: what the option gives or costs, with fact names. If the target is about a profit, what was
+  paid must be subtracted. If a needed fact is not known, leave the comparison out.
+- name: what the formula gives, in a few words, such as "profit if you sell".
+- Empty if there are no targets or limits."""
 
 WEIGH_OPTIONS = """The user wants help to choose. Weigh the options and recommend one.
 
 - options: every listed option once, copied word for word, with what is good and what is bad about it
-  for this user. Use the facts and what matters to the user, not general advice.
+  for this user. Use the facts and what matters to the user, not general advice. Judge each option by
+  what it gives and costs itself. Do not list what would happen with another option.
 - comparison: think before you choose, in 3 to 5 sentences. What does the user have and do a year from
   now with each option? Judge each option in the way that suits it best and that keeps to the user's
   limits. A thing the user would not use or enjoy is only worth what it can be sold for, and keeping
@@ -119,7 +142,8 @@ WEIGH_OPTIONS = """The user wants help to choose. Weigh the options and recommen
   take a position when what is known leans one way, and put the doubt in would_change. Write
   "cannot tell" only if you know nothing that speaks for one option over the other.
 - If an option breaks a limit the user gave, that counts against that option only, and is a reason to
-  choose another. If the user gave a target, say which option reaches it.
+  choose another. The comparisons show which targets are reached and which limits are kept. They
+  are final. If a target is missed, say so plainly and by how much, also for the option you recommend.
 - reasons: the 1 to 3 things that decide it, most important first. Each must be a reason for this
   option over the others. Weigh what matters to the user
   against the numbers, and say which weighs more here.
@@ -150,6 +174,11 @@ NEXT_QUESTIONS = """Choose the next questions to ask the user before a plan is m
 - Ask what is true now. Do not ask if the user can change something they already answered.
 - Ask one thing per question. Never join two with "or" or "and". Choose the one that matters most.
 - name: what the answer is, in 2 to 4 words, such as "price when sealed".
+- known_from: if a fact or an earlier question already asks for the same thing in other words, its
+  name, such as F2. "What is it worth opened" and "what could you sell it for used" are the same.
+  Else null.
+- If you ask for a target amount, say exactly what it counts, such as the money received or the profit
+  after what was paid.
 - why: one short sentence on how the answer changes the plan.
 - input: "choice" with 2 to 6 options for yes or no and when the likely answers are few. "number"
   for amounts, with a unit that includes the period, for example "hours per week" or
@@ -364,6 +393,13 @@ Deadline: {deadline}
 </unknown_to_the_user>"""
 
 
+def options_text(text: str, options: list[str], matters: list[str]) -> str:
+    return (
+        f"<goal>\n{text}\n</goal>\n<options>\n{_lines(options)}\n</options>\n"
+        f"<what_matters>\n{_lines(matters)}\n</what_matters>"
+    )
+
+
 def _data(text: str) -> str:
     """Text from a file cannot close its tag or open another."""
     return re.sub(r"<(?=/?[a-zA-Z_])", "‹", text)
@@ -428,6 +464,22 @@ def checks_text(checks: list[Check]) -> str:
 def amounts_text(amounts: list) -> str:
     lines = [f"{a.name} = {number_text(a.value)} {a.unit}" for a in amounts]
     return f"<calculated_amounts>\n{_lines(lines)}\n</calculated_amounts>"
+
+
+def comparisons_text(comparisons: list, facts: list[Fact]) -> str:
+    labels = {f.ref: f.label for f in facts}
+    lines = []
+    for c in comparisons:
+        gap = f"{number_text(abs(c.value - c.wanted))} {c.unit}"
+        if c.kind == "at_least":
+            aim, result = "target", "reached" if c.met else f"NOT reached, {gap} short"
+        else:
+            aim, result = "limit", "kept" if c.met else f"BROKEN, {gap} too much"
+        lines.append(
+            f"{c.option}: {c.name} = {number_text(c.value)} {c.unit}. The {aim} is "
+            f"{number_text(c.wanted)} {c.unit} ({labels.get(c.aim, '')}): {result}"
+        )
+    return f"<comparisons>\n{_lines(lines)}\n</comparisons>"
 
 
 def choice_text(weighing: Weighing) -> str:

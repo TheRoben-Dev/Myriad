@@ -141,6 +141,16 @@ export type Plan = {
   checks: Check[];
   options: { option: string; good: string[]; bad: string[] }[];
   amounts: { name: string; value: number; unit: string; formula: string }[];
+  /** What an option gives or costs, against a target or a limit. Missing in older plans. */
+  comparisons?: {
+    option: string;
+    name: string;
+    value: number;
+    wanted: number;
+    kind: "at_least" | "at_most";
+    unit: string;
+    met: boolean;
+  }[];
   risks: {
     description: string;
     cause: string;
