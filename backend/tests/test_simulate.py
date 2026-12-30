@@ -33,6 +33,7 @@ from myriad.planning.schemas import (
 from myriad.planning.simulate import level, simulate
 from myriad.planning.verdict import decide
 
+
 def step(days, cost=(0, 0), after=()):
     spans = {"days": days, "cost": cost}
     spans = {k: exactly(v) if isinstance(v, int) else size(*v) for k, v in spans.items()}

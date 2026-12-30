@@ -12,6 +12,7 @@ from myriad.live.gateway import Live
 from myriad.models.catalog import load_catalog
 from myriad.models.library import Library
 from myriad.planning.planner import Planner
+from myriad.planning.watching import Watcher
 
 TOKEN = "t" * 64
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -25,20 +26,13 @@ def client(tmp_path, store, fake_engine):
         unified=lambda: True, idle_seconds=lambda: 300,
     )  # fmt: skip
     shelf = Shelf(FileStore(store.db), tmp_path / "files")
+    live = Live(store.db, store.settings, FakeKeys(), FakeWeb())
+    planner = Planner(PlanStore(store.db), runtime, shelf, live)
     app = create_app(
-        store.db,
-        TOKEN,
-        "127.0.0.1:5000",
-        library,
-        runtime,
-        Planner(
-            PlanStore(store.db),
-            runtime,
-            shelf,
-            Live(store.db, store.settings, FakeKeys(), FakeWeb()),
-        ),
-        shelf,
-    )
+        store.db, TOKEN, "127.0.0.1:5000", library, runtime, planner, shelf,
+        Watcher(store.db, planner),
+    )  # fmt: skip
+    app.state.live = live
     yield TestClient(app, base_url="http://127.0.0.1:5000")
     runtime.close()
     shelf.close()
@@ -123,7 +117,8 @@ def test_model_errors_have_codes(client):
 def test_keys_for_live_data_are_never_given_back(client, store):
     listed = client.get("/live", headers=AUTH).json()
     assert {s["name"]: s["needs_key"] for s in listed} == {
-        "brave": True, "ecb": False, "page": False, "searxng": False,
+        "brave": True, "custom": False, "ecb": False, "eurostat": False, "open_meteo": False,
+        "page": False, "searxng": False, "worldbank": False,
     }  # fmt: skip
     wrong = client.put("/live/keys/brave", json={"key": "short"}, headers=AUTH)
     assert wrong.status_code == 422
@@ -147,3 +142,43 @@ def test_the_search_service_can_be_tested(client):
     assert client.put("/settings", json=chosen, headers=AUTH).status_code == 200
     down = client.post("/live/test", headers=AUTH).json()
     assert down["error"]["code"] == "site_unreachable"
+
+
+def test_a_source_of_the_users_own(client):
+    live, key = client.app.state.live, "secret-key-123"
+    live._net.pages = {"https://prices.example": '{"now": {"price": "12.5"}, "time": "2026-12-30"}'}
+    new = {"name": "Price of oil", "url": "https://prices.example/v1", "key_in": "header",
+           "header": "X-Key", "key": key}  # fmt: skip
+    values = client.post("/live/custom/look", json=new, headers=AUTH).json()["values"]
+    assert values[0] == {"path": ["now", "price"], "value": 12.5}
+    assert live._net.sent[0][1]["X-Key"] == key
+    missing = client.post("/live/custom", json=new, headers=AUTH).json()
+    assert missing["error"]["code"] == "value_missing"
+    made = client.post("/live/custom", json=new | {"path": ["now", "price"]}, headers=AUTH)
+    assert made.status_code == 201
+    settings = client.get("/settings", headers=AUTH)
+    assert settings.json()["custom"][0]["name"] == "Price of oil" and key not in settings.text
+    assert list(live.keys.saved.values()) == [key]
+    # Saving the settings page changes neither the sources nor the keys.
+    client.put("/settings", json=settings.json() | {"custom": []}, headers=AUTH)
+    assert len(client.get("/settings", headers=AUTH).json()["custom"]) == 1
+    gone = client.delete(f"/live/custom/{made.json()['id']}", headers=AUTH)
+    assert (gone.status_code, live.keys.saved) == (204, {})
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"url": "https://a.example/?api_key=abc"}, "key_in_address"),
+        ({"url": "https://a.example/?q={key}"}, "key_place"),
+        ({"url": "https://{key}.example/", "key_in": "address", "key": "k"}, "bad_address"),
+        ({"key_in": "header", "header": "Host", "key": "k"}, "bad_header"),
+        ({"key_in": "header"}, "key_missing"),
+        ({"url": "file:///etc/passwd"}, "bad_address"),
+    ],
+)
+def test_a_source_that_would_show_a_key_or_send_it_wrong_is_refused(client, change, code):
+    new = {"name": "Mine", "url": "https://a.example/"} | change
+    answer = client.post("/live/custom/look", json=new, headers=AUTH)
+    assert answer.json()["error"]["code"] == code
+    assert client.app.state.live._net.sent == []

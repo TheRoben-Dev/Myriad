@@ -55,6 +55,8 @@ from .schemas import (
     Outlines,
     ParsedGoal,
     PickedPages,
+    PickedSource,
+    PickedSources,
     Plan,
     PlanRisk,
     ProposedAmounts,
@@ -78,6 +80,7 @@ from .schemas import (
 )
 from .schemas import Search as WebSearch
 from .simulate import shortest, simulate
+from .sources import Option
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -634,6 +637,66 @@ class Pipeline:
         fine = {q.number for q in review.queries if not q.private}
         fine -= {q.number for q in review.queries if q.private}
         return [s for n, s in enumerate(chosen, 1) if n in fine]
+
+    def sources(
+        self, understanding: Understanding, facts: list[Fact], offered: list[Option]
+    ) -> list[dict]:
+        """Which of the offered sources would help. Without any, the model is not asked."""
+        if not offered:
+            return []
+        self._progress("choose_searches")
+        known = {o.ref: o for o in offered}
+        told = [understanding.target, *understanding.success, *understanding.constraints]
+        told += [*understanding.options, *understanding.matters]
+        told += [f"{f.label} {f.value or ''}" for f in facts if f.source in ("goal", "answer")]
+        said = " ".join(" ".join(told).split()).casefold()
+
+        def problem(picked: PickedSource) -> str | None:
+            if picked.source not in known:
+                return f"{picked.source} is not in the list"
+            if known[picked.source].lookup["kind"] != "weather":
+                picked.place = None
+                return None
+            place = " ".join((picked.place or "").split())
+            if place.casefold() in ("", "null", "none"):
+                return "The weather needs a place. Leave it out if none is named"
+            if place.casefold() not in said:
+                return f'"{place}" is not in the goal or the facts. Copy it exactly or leave it out'
+            if (
+                len(place) > 60
+                or private_details(place, facts, self.today.year)
+                or re.search(r"\d", place)
+            ):
+                return "Name only the town or area, without numbers or names of people"
+            return None
+
+        def check(answer: PickedSources) -> list[str]:
+            return [text for s in answer.sources if (text := problem(s))]
+
+        def drop_wrong(answer: PickedSources) -> None:
+            answer.sources = [s for s in answer.sources if not problem(s)]
+
+        try:
+            answer = self._ask(
+                "choose_searches",
+                f"{prompts.situation(understanding, facts, self.today)}\n{prompts.sources_text(offered)}",
+                prompts.CHOOSE_SOURCES,
+                PickedSources,
+                check=check,
+                without=drop_wrong,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return []
+        chosen = {}
+        for picked in answer.sources:
+            more = {"reason": picked.reason}
+            if picked.place:
+                place = " ".join(picked.place.split())
+                more |= {"place": place, "until": understanding.deadline}
+            chosen.setdefault(picked.source, known[picked.source].lookup | more)
+        return [*chosen.values()]
 
     def pick_pages(self, query: str, reason: str | None, results: list[Result]) -> list[Result]:
         """The model only chooses numbers, so it cannot come up with an address of its own."""

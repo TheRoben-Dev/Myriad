@@ -33,7 +33,9 @@ from .models.catalog import load_catalog
 from .models.library import Library
 from .planning.planner import Planner
 from .planning.rates import listed_rates
-from .region import local_currency
+from .planning.sources import statistics
+from .planning.watching import Watcher
+from .region import local_country, local_currency
 
 SHUTDOWN_SECONDS = 8
 
@@ -49,7 +51,11 @@ def main() -> int:
         return reading.main(sys.argv[2:])
     if sys.argv[1:2] == ["sources"]:
         # The build compares this with the code, because a packaged app can lack a part of it.
-        names = [*sorted(connectors()), f"rates:{len(listed_rates())}"]
+        names = [
+            *sorted(connectors()),
+            f"rates:{len(listed_rates())}",
+            f"statistics:{len(statistics())}",
+        ]
         print(" ".join(names), flush=True)
         return 0
     parser = argparse.ArgumentParser(prog="myriad-backend")
@@ -77,7 +83,7 @@ def main() -> int:
         announce({"error": "already_running", "detail": "Myriad is already open"})
         return 3
 
-    runtime = library = planner = shelf = None
+    runtime = library = planner = shelf = watcher = None
     try:
         db = Database(args.data_dir / "myriad.db")
         db.migrate()
@@ -103,7 +109,10 @@ def main() -> int:
             on_stop=record.remove_child,
         )
         live = Live(db, store.settings)
-        planner = Planner(PlanStore(db), runtime, shelf, live, currency=local_currency)
+        planner = Planner(
+            PlanStore(db), runtime, shelf, live, currency=local_currency, country=local_country
+        )
+        watcher = Watcher(db, planner)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -115,6 +124,7 @@ def main() -> int:
             runtime,
             planner,
             shelf,
+            watcher,
             dev=args.dev,
             leftovers_stopped=leftovers,
         )
@@ -135,6 +145,7 @@ def main() -> int:
         # The socket is listening before the shell learns the port.
         listener.listen(128)
         announce({"port": port})
+        watcher.start()
         server.run(sockets=[listener])
         return 0
     except DatabaseTooNew as error:
@@ -145,6 +156,8 @@ def main() -> int:
         announce({"error": "failed", "detail": str(error)})
         return 1
     finally:
+        if watcher:
+            watcher.close()
         if planner:
             planner.close()
         if shelf:

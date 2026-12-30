@@ -20,6 +20,7 @@ from .evidence import Source
 from .online import LookingUp, links_in
 from .pipeline import Pipeline
 from .schemas import Check, Fact, Lookup, Understanding, Verdict
+from .sources import Option, about, options
 
 log = logging.getLogger("myriad.planning")
 
@@ -42,6 +43,7 @@ class Planner:
         live: Live,
         *,
         currency: Callable[[], str | None] = lambda: None,
+        country: Callable[[], str | None] = lambda: None,
         today: Callable[[], date] = date.today,
     ):
         self.plans = plans
@@ -50,6 +52,7 @@ class Planner:
         self.live = live
         self._steps: list[str] = []
         self._currency = currency
+        self.country = country
         self._today = today
         self._lock = threading.Lock()
         self._cancel = threading.Event()
@@ -212,8 +215,7 @@ class Planner:
         pipeline.not_found = [
             text
             for item in self.plans.lookups(project_id)
-            if item.status == "failed"
-            and (text := item.query or item.url or f"{item.base} {item.quote}")
+            if item.status == "failed" and (text := about(item))
         ]
         # An open question that is skipped counts as not known.
         facts = [f.model_copy(update={"status": "unknown"}) if f.status == "asked" else f
@@ -241,8 +243,11 @@ class Planner:
             return []
         new = self._chooses(project_id, look_up)
         waiting = any(item.status == "approved" for item in self.plans.lookups(project_id))
-        steps = ["choose_searches"] if new and self._can_search() else []
         understanding = self.plans.understanding(project_id)
+        choose = new and (
+            self._can_search() or (understanding and self._offered(project_id, understanding, "en"))
+        )
+        steps = ["choose_searches"] if choose else []
         if not new and understanding:
             new = bool(self._simple(project_id, understanding, self.plans.facts(project_id), True))
         # In automatic mode, or with something approved, it goes on to look things up at once.
@@ -276,7 +281,7 @@ class Planner:
             item
             for item in self.plans.lookups(project_id)
             if item.status == "approved"
-            or (item.status == "proposed" and (look_up != "no" or item.kind != "search"))
+            or (item.status == "proposed" and (look_up != "no" or item.kind in ("rate", "page")))
         ]
         if self.live.mode == "ask" and any(item.status == "proposed" for item in lookups):
             self.plans.set_stage(project_id, "lookups")
@@ -292,7 +297,13 @@ class Planner:
             return self.plans.facts(project_id)
 
         looking = LookingUp(
-            self.live, pipeline, understanding, pipeline.language, self._cancel, save
+            self.live,
+            pipeline,
+            understanding,
+            pipeline.language,
+            self._cancel,
+            save,
+            self.country(),
         )
         facts = looking(approved, facts)
         if any(f.status == "unsure" for f in facts):
@@ -310,8 +321,11 @@ class Planner:
         understanding: Understanding,
         facts: list[Fact],
     ) -> list[Lookup]:
-        """Code finds the rates and the links. The model chooses the searches."""
+        """Code finds the rates and the links. The model chooses the searches, and which of the other
+        sources would help."""
         found = self._simple(project_id, understanding, facts, False)
+        offered = self._offered(project_id, understanding, pipeline.language)
+        found += pipeline.sources(understanding, facts, offered)
         if self._can_search():
             names = [f.name for f in self.shelf.store.files(project_id)]
             earlier = [item.query for item in self.plans.lookups(project_id) if item.query]
@@ -320,6 +334,29 @@ class Planner:
                 for s in pipeline.searches(understanding, facts, earlier, names)
             ]
         return self._numbered(project_id, found)
+
+    def _offered(
+        self, project_id: str, understanding: Understanding, language: str
+    ) -> list[Option]:
+        """Weather, statistics and the user's own sources that could matter and are not known yet."""
+        today = self._today()
+        current = {
+            f.evidence.online.key
+            for f in self.plans.facts(project_id)
+            if f.evidence and f.evidence.online and f.evidence.online.old_after > today
+        }
+        waiting = [
+            i for i in self.plans.lookups(project_id) if i.status in ("proposed", "approved")
+        ]
+        known = {*current, *(i.key for i in waiting)} - {None}
+        found = options(understanding, today, language, self.country(), self.live.custom, known)
+        # Which place it is about is only known when the model has chosen. A new date is a new question.
+        if any(
+            i.kind == "weather" and i.key in known and i.until == understanding.deadline
+            for i in self.plans.lookups(project_id)
+        ):
+            found = [o for o in found if o.lookup["kind"] != "weather"]
+        return found
 
     def _numbered(self, project_id: str, found: list[dict]) -> list[Lookup]:
         start = max((item.number for item in self.plans.lookups(project_id)), default=0) + 1

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from myriad.api.plans import plan_routes
+from myriad.api.watches import watch_routes
 from myriad.db.files import FileStore
 from myriad.db.plans import PlanStore
 from myriad.db.store import NewProject
@@ -25,6 +26,7 @@ from myriad.planning.periods import too_short
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Understanding
+from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
 
@@ -92,7 +94,7 @@ STEP_OF = {
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
     "searches": "choose_searches", "queries.private": "review_queries", "pages": "pick_pages",
-    "facts": "find_facts", "queries": "find_in_tables", "words": "search_words",
+    "facts": "find_facts", "sources": "choose_sources", "queries": "find_in_tables", "words": "search_words",
 }  # fmt: skip
 
 
@@ -101,7 +103,8 @@ class Script:
 
     def __init__(self):
         self.answers = {k: v for k, v in GOOD.items()} | {
-            "find_gaps": [{"questions": [QUESTION]}, {"questions": []}]
+            "find_gaps": [{"questions": [QUESTION]}, {"questions": []}],
+            "choose_sources": {"sources": []},
         }
         self.model_id, self.state = "test-model", "loaded"
         self.asked: list[tuple[str, list[dict]]] = []
@@ -152,11 +155,14 @@ class Case:
             self.shelf,
             self.live,
             currency=lambda: "EUR",
+            country=lambda: "SE",
             today=lambda: TODAY,
         )
+        self.watcher = Watcher(store.db, self.planner, today=lambda: TODAY)
         self.id = str(store.create_project(NewProject(goal="Save 100 000 kr in 6 months")).id)
         app = FastAPI()
-        app.include_router(plan_routes(self.plans, self.planner, self.shelf))
+        app.include_router(plan_routes(self.plans, self.planner, self.shelf, self.watcher))
+        app.include_router(watch_routes(self.watcher))
         app.add_exception_handler(
             ModelError, lambda _, e: JSONResponse({"error": e.as_dict()}, status_code=409)
         )

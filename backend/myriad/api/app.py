@@ -17,9 +17,11 @@ from ..live.net import origin
 from ..models import ModelError
 from ..models.library import Library
 from ..planning.planner import Planner
+from ..planning.watching import Watcher
 from .live import live_routes
 from .models import model_routes
 from .plans import plan_routes
+from .watches import watch_routes
 
 APP_ORIGIN = "tauri://localhost"
 DEV_ORIGIN = "http://localhost:1420"
@@ -40,6 +42,7 @@ def create_app(
     runtime: Runtime,
     planner: Planner,
     shelf: Shelf,
+    watcher: Watcher,
     *,
     dev: bool = False,
     leftovers_stopped: int = 0,
@@ -71,7 +74,8 @@ def create_app(
         return JSONResponse({"error": error.as_dict()}, status_code=409)
 
     app.include_router(model_routes(library, runtime))
-    app.include_router(plan_routes(planner.plans, planner, shelf))
+    app.include_router(plan_routes(planner.plans, planner, shelf, watcher))
+    app.include_router(watch_routes(watcher))
     app.include_router(live_routes(planner.live, store))
 
     @app.get("/health")

@@ -239,6 +239,7 @@ class PlanStore:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM facts WHERE project_id = ?", (project_id,))
             conn.execute("DELETE FROM lookups WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM watches WHERE project_id = ?", (project_id,))
             conn.execute("UPDATE projects SET looked_up = NULL WHERE id = ?", (project_id,))
         self.save_facts(project_id, facts, "understood")
 
