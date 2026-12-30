@@ -102,6 +102,10 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     plan gives a recommendation, what speaks for each option, and what would change it.
     A broken limit counts against the option that breaks it and never makes the choice impossible.
     Goals from before this existed can be read again, and keep their answers.
+    Code compares each option with the user's targets and limits, and the result is shown, also when
+    a target is missed. An amount is refused if its name says something else than the sum, such as a
+    loss that is really a gain, and so is a sentence that says so.
+    Keeping a sealed thing and opening it are two options. Prices alone are not enough to recommend.
 41. **One bad question does not stop the plan.** A goal failed because the model wrote the unit
     "currency" instead of SEK. The app now fills it in, and drops a question that stays unusable.
 

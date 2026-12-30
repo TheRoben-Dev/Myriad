@@ -54,7 +54,7 @@ installed app, so close that first.
 | Backend | `cd backend && uv run pytest` |
 | Interface | `cd app && npm test` |
 | App shell | `cd app/src-tauri && cargo test` |
-| Verdicts on 18 goals, with a real model (about 15 minutes) | see below |
+| Verdicts on 19 goals, with a real model (about 15 minutes) | see below |
 
 ```bash
 cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application Support/dev.roben.myriad" --model gemma-4-26b
