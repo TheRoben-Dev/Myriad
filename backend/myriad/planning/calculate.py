@@ -60,6 +60,25 @@ def _cost(step: PlannedStep, known: dict) -> Range:
     return size(*COSTS[step.cost]) if step.pays_for else size(0, 0)
 
 
+_SHORT = re.compile(
+    r"\b(?:budget\w*|money|savings|capital|funds?|funding|afford|pengar\w*|kapital\w*|spar\w*|medel|råd)\b",
+    re.IGNORECASE,
+)
+_NEW = re.compile(
+    r"\b(?:hidden|unexpected|unforeseen|extra|additional|delay\w*|late|weather|permits?|increas\w*|"
+    r"ris(?:e|es|ing)|repairs?|dol(?:d|da|t)|oväntad\w*|oförutsed\w*|försen\w*|sen|sena|väd(?:er|ret)|"
+    r"tillstånd\w*|ökar|ökad\w*|stiger|höj\w*|reparation\w*|tillkommande)\b",
+    re.IGNORECASE,
+)
+
+
+def _repeats_budget(risk: Risk) -> bool:
+    """The model marks too much as a mere shortage, so its words must say the same."""
+    return bool(_SHORT.search(risk.description)) and not _NEW.search(
+        f"{risk.description} {risk.cause}"
+    )
+
+
 def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]) -> list[Effect]:
     """What each risk does to the plan, in the order of the risks. `rates` are published ones, by the
     number of the risk."""
@@ -67,9 +86,10 @@ def effects(sizes: list[RiskSize], risks: list[Risk], rates: dict[int, BaseRate]
     result = []
     for n, risk in enumerate(risks, 1):
         chosen = found.get(n)
-        # Too little time or money shows when the plan is compared with the limits. A cost of its own
-        # would count it twice.
-        what = chosen.effect if chosen and not chosen.only_shortage else "neither"
+        what = chosen.effect if chosen else "neither"
+        if chosen and chosen.only_too_little_money and _repeats_budget(risk):
+            # That shows when the plan is compared with the budget. A cost of its own would count twice.
+            what = "delay" if what == "delay_and_cost" else "neither" if what == "cost" else what
         low, high = LIKELIHOODS[risk.likelihood]
         chance = Likelihood(low=low, high=high, source="estimate")
         result.append(

@@ -199,8 +199,16 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     dollars could not be used as a cost in kronor, so the plan guessed a price that the user had given.
 73. **The change that would help covers the middle outcome.** The gap to the luckiest outcomes is too little
     money or time for most. Estimates in the verdict are rounded to two digits.
-74. **A shortage is counted once.** A risk that only says that the money or time is too little adds nothing
-    of its own, since the plan is compared with the limits anyway.
+74. **A shortage of money is counted once.** A risk that only says that the money is too little adds no
+    cost of its own, since the plan is compared with the budget anyway. The model marks it, and code
+    only believes it if the words agree, because delays and hidden costs were marked too.
 75. **A deadline without a year is never in the past.** Code gives the model the dates of the next seven
     days when the goal names a weekday, asks again about a date that has passed, and moves it to the next
     year if that does not help. The model must also answer for every published figure it is shown.
+76. **Which way round a published figure is, is written in the list.** The model once showed a pass rate as
+    the risk of failing. It still decides for figures found on pages, where only the quote says it.
+77. **A rough size alone never makes a goal unrealistic.** Either every step at its lowest breaks the limit,
+    or the model must be doubtful too. Otherwise the verdict is "feasible with changes".
+78. **Code picks between figures that count the same thing done in different ways,** such as driving tests
+    booked by a school or privately, from what the plan says. If only a step mentions the other way, the
+    range between them is shown. The model tied both to the same risk.

@@ -31,7 +31,7 @@ from .numbers import numbers_in, percentages, unsupported
 from .periods import too_short
 from .pick import pick
 from .privacy import private_details
-from .rates import base_rate, candidates
+from .rates import base_rate, between, candidates, for_plan
 from .schemas import (
     READER,
     Answer,
@@ -74,7 +74,7 @@ from .schemas import (
     Weighing,
 )
 from .schemas import Search as WebSearch
-from .simulate import simulate
+from .simulate import shortest, simulate
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -205,6 +205,15 @@ class Draft:
     steps: list[Step]
     critique: Critique | None = None
     sizes: list[RiskSize] = field(default_factory=list)
+
+    @property
+    def name(self) -> str:
+        return self.outline.title if self.outline else self.generated.title
+
+    def words(self) -> tuple[str, str]:
+        """The main idea, and what is done in the steps."""
+        plan = self.generated
+        return f"{self.name}. {plan.approach}", " ".join(step.action for step in plan.steps)
 
 
 class Pipeline:
@@ -1017,7 +1026,7 @@ class Pipeline:
         generated = draft.generated
         plan_text = prompts.plan_text(generated.title, generated.approach, draft.steps)
         try:
-            return self._ask(
+            sizes = self._ask(
                 "estimate",
                 f"{situation}\n{plan_text}\n{prompts.risks_text(risks)}",
                 prompts.SIZE_RISKS.format(currency=understanding.currency or "the user's currency"),
@@ -1025,6 +1034,15 @@ class Pipeline:
                 check=check,
                 without=tidy,
             ).sizes
+            # Choices from lists only, nothing that the user wrote.
+            log.debug(
+                "size_risks: %s",
+                [
+                    (s.risk, s.effect, s.delay, s.cost, s.only_too_little_money, s.same_cause_as)
+                    for s in sizes
+                ],
+            )
+            return sizes
         except ModelError as error:
             if error.code != "bad_answer":
                 raise
@@ -1049,7 +1067,10 @@ class Pipeline:
                 1,
             )
         }
-        risks = [(name, drafts[n].critique.risks[r].description) for name, (n, r) in places.items()]
+        risks = [
+            (name, f"{drafts[n].critique.risks[r].description} (plan: {drafts[n].name})")
+            for name, (n, r) in places.items()
+        ]
         known = {c.ref: c for c in found}
         usable = allowed | {
             n
@@ -1115,7 +1136,17 @@ class Pipeline:
                 for_goal.setdefault(match.rate, rate)
             else:
                 n, risk = places[match.about]
-                for_risks.setdefault(n, {}).setdefault(risk + 1, rate)
+                # The same risk in another plan is often left without the figure.
+                same = drafts[n].critique.risks[risk].description
+                for other, draft in enumerate(drafts):
+                    fitting = for_plan(known[match.rate], found, *draft.words())
+                    figure = between([base_rate(match, c) for c in fitting])
+                    for number, found_risk in enumerate(draft.critique.risks, 1):
+                        here = other == n and number == risk + 1
+                        if here or (
+                            known[match.rate].kind and same_question(found_risk.description, same)
+                        ):
+                            for_risks.setdefault(other, {}).setdefault(number, figure)
         return [*for_goal.values()], for_risks
 
     @staticmethod
@@ -1132,7 +1163,7 @@ class Pipeline:
         outcome = simulate(draft.steps, risks, left, budget)
         return Variant(
             # The names of the ways are made to tell them apart, so they are kept.
-            title=draft.outline.title if draft.outline else generated.title,
+            title=draft.name,
             approach=generated.approach,
             best_if=draft.outline.best_if if draft.outline else None,
             steps=draft.steps,
@@ -1308,7 +1339,7 @@ class Pipeline:
         ]
         verdict = decide(
             understanding, facts, checks, chosen.total_days, chosen.total_cost, assessment,
-            self.today, missing, chosen.chance, rates,
+            self.today, missing, chosen.chance, rates, shortest(chosen.steps),
         )  # fmt: skip
         return verdict, assessment.urgent_safety
 

@@ -166,6 +166,24 @@ def test_the_change_that_helps_is_enough_for_a_normal_outcome():
     assert close.reasons[0].values["needed"] == 60300 and close.change.values == {"amount": 400}
 
 
+def test_a_rough_cost_alone_is_not_unrealistic():
+    # From a real run: a driving course in the size 10 000 to 100 000, with 15 000 to spend.
+    facts = [number(1, 15000, "SEK", role="spending_limit")]
+
+    def verdict(outlook, least):
+        found = judged(outlook, "nothing" if outlook == "most" else "more_money")
+        found.reasons = ["Du har tillräckligt med sparade pengar.", "Du har övat länge."]
+        cost = span(20000, 36000, 66000)
+        return decide(goal(), facts, [], SHORT, cost, found, TODAY, least=(1, least))
+
+    found = verdict("most", 10000)
+    assert (found.code, found.reasons[0].values["needed"]) == ("with_changes", 36000)
+    assert [r.text for r in found.reasons[1:]] == ["Du har övat länge."]
+    assert verdict("if_changed", 10000).code == "unrealistic"
+    # When not even the lowest end of every step fits, it is.
+    assert verdict("most", 16000).code == "unrealistic"
+
+
 def test_judgement_alone_is_never_impossible():
     for outlook in ("most", "if_changed", "almost_none", "cannot_tell"):
         verdict = decide(goal(), [], [], SHORT, FREE, judged(outlook, "other", ["x"]), TODAY)

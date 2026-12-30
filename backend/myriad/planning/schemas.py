@@ -278,7 +278,7 @@ class Critique(Answer):
 
 class RiskSize(Answer):
     risk: int
-    only_shortage: bool
+    only_too_little_money: bool
     effect: Literal["stops", "delay", "cost", "delay_and_cost", "neither"]
     delay: Duration
     cost: Cost

@@ -389,6 +389,8 @@ compares them.
 - nothing_changes: true if leaving everything as it is only means that the goal is not reached. Then
   do_nothing is null. False if something else happens meanwhile: a cost goes on, a problem grows, a chance
   is lost, or waiting is a good choice.
+  Only count what goes on already today. A cost that starts with the plan, such as rent for a place that
+  is not rented yet, does not. If you are not sure, it is true.
 - do_nothing: what that something else is, in one or two plain sentences, such as "The rent goes on, and
   the leak spreads to the floor below." Never that the goal is not reached, which the user knows.
 - Write no digits, except numbers that are in the facts."""
@@ -400,12 +402,14 @@ PLAN_APPROACH = """
 SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code can calculate with it.
 
 - risk: the number of the risk. Every risk once.
-- only_shortage: true if the risk only says that the money or the time is not enough for the plan as it
-  is. Code compares the plan with the limits already, so it is not counted again. False if something
-  new happens that costs money or time on top of the steps.
+- only_too_little_money: true only if the risk is nothing more than that the user's money does not cover
+  what the steps cost. Code compares that already. False for everything about time, and if something
+  happens that costs more than planned, such as a hidden cost, a delay, a repair or a higher price.
 - effect: "stops" only if the goal can no longer be reached, not even with the fallback. That is rare.
   "delay" if it takes more time, "cost" if it takes more money, "delay_and_cost" for both, and "neither"
-  if the plan goes on as before.
+  only if neither time nor money changes. Something that comes late, such as a permit, a delivery, a
+  person, a free time to book or good weather, is at least "delay", also when a deadline is missed.
+  Code compares the delay with the deadline.
 - delay: how much longer it takes, as the range that fits best. Ignored without a delay.
 - cost: how much more it costs in {currency} on top of what the steps cost, as the range that fits
   best. Ignored without a cost.
@@ -417,6 +421,8 @@ SIZE_RISKS = """Say what each risk does to this plan if it happens, so that code
 MATCH_RATES = """Decide what each of these published figures says about this goal or its risks.
 
 - Answer for every figure, once for each thing that it is about.
+- Each risk belongs to a plan, named after it. If two figures count the same thing done in different
+  ways, tie each risk to the one that fits how its plan does it.
 - rate: the name of the figure, such as F4 or B1.
 - about: "goal" if it says how often others reach a goal like this one, or the name of the risk, such as
   R2, if it says how often that very thing happens.

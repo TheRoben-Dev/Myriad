@@ -137,6 +137,14 @@ class _Runs:
         return found
 
 
+def shortest(steps: list[Step]) -> tuple[float, float]:
+    """Days and cost if every step is as fast and as cheap as its size allows."""
+    ends: list[float] = []
+    for step in steps:
+        ends.append(max((ends[n - 1] for n in step.after), default=0) + step.days.low)
+    return max(ends, default=0), sum(step.cost.low for step in steps)
+
+
 def _span(values: np.ndarray, source: Source) -> Range:
     low, typical, high = (float(v) for v in np.percentile(values, (SPREAD[0], 50, SPREAD[1])))
     coverage = (SPREAD[1] - SPREAD[0]) / 100 if source != "calculated" else None

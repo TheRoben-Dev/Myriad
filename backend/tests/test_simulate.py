@@ -125,17 +125,39 @@ def test_levels():
 def test_effects_of_risks():
     sizes = [
         RiskSize(
-            risk=1, only_shortage=False, effect="delay_and_cost", delay="weeks", cost="10-100",
+            risk=1, only_too_little_money=False, effect="delay_and_cost", delay="weeks", cost="10-100",
             same_cause_as=None,
         )
     ]  # fmt: skip
     # From a real run: a budget that was too small got a cost of its own.
-    short = effects([sizes[0].model_copy(update={"only_shortage": True})], [risk()], {})[0]
-    assert (short.days, short.cost, short.stops) == (None, None, False)
+    marked = [sizes[0].model_copy(update={"only_too_little_money": True})]
+    text = risk().model_copy(update={"description": "Your budget does not cover the premises"})
+    short = effects(marked, [text], {})[0]
+    assert (short.days.low, short.cost, short.stops) == (7, None, False)
     risks = [risk(), risk()]
     first, second = effects(sizes, risks, {2: PASSED})
     assert (first.days.low, first.cost.high, first.chance.source) == (7, 100, "estimate")
     assert (second.days, second.stops, second.chance.source) == (None, False, "base_rate")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The service provider cannot arrive before the Sunday deadline",
+        "Permit delays prevent you from opening by the deadline",
+        "Förseningar i myndighetsbeslut",
+        "Dolda driftskostnader äter upp din budget",
+        "Du hinner inte boka tid för förarprov före deadline",
+        "Tidsplanen spricker på grund av väder",
+    ],
+)
+def test_real_trouble_counts_even_if_the_model_calls_it_a_shortage(text):
+    size = RiskSize(
+        risk=1, only_too_little_money=True, effect="delay_and_cost", delay="weeks", cost="10-100",
+        same_cause_as=None,
+    )  # fmt: skip
+    effect = effects([size], [risk().model_copy(update={"description": text})], {})[0]
+    assert effect.days and effect.cost
 
 
 # Published rates

@@ -4,8 +4,9 @@ Rules are tried in order and the first that applies wins:
 
 1. impossible: the deadline has passed, or a hard limit is broken by the user's own numbers.
    The model's judgement alone can never lead here.
-2. unrealistic: even when most goes well, time or cost does not fit, or the model judges the goal
-   very unlikely. Always shown as an estimate.
+2. unrealistic: time or cost does not fit even with every step at its lowest, or not when most goes
+   well and the model is doubtful too, or the model judges the goal very unlikely. Always shown as an
+   estimate.
 3. undetermined: the model cannot tell, or too many important questions are unanswered,
    or the user has amounts in two currencies and there is no exchange rate.
 4. with_changes: a softer limit is broken, a middle estimate does not fit, the model says that
@@ -17,6 +18,7 @@ Time and cost come from the simulation of the recommended plan: `low` is what ni
 """
 
 import math
+import re
 from datetime import date
 
 from ..config.estimates import LEVELS, UNKNOWN_LIMIT
@@ -33,6 +35,11 @@ from .schemas import (
     Understanding,
     Verdict,
     Weighing,
+)
+
+_ENOUGH = re.compile(
+    r"(?<!not )(?<!inte )\b(?:enough|sufficient|covers?|tillräcklig\w*|räcker|täcker)\b",
+    re.IGNORECASE,
 )
 
 
@@ -107,9 +114,10 @@ def decide(
     no_rate: list[str] | None = None,
     chance: Chance | None = None,
     rates: list[BaseRate] | None = None,
+    least: tuple[float, float] | None = None,
 ) -> Verdict:
     """`no_rate` names the exchange rates that are missing between the user's own amounts. `rates` are
-    published ones for goals like this."""
+    published ones for goals like this. `least` is the days and the cost if every step is at its lowest."""
     if found := blocker(understanding, checks, today):
         return found
 
@@ -148,7 +156,13 @@ def decide(
     soft_change = Reason(code="close_gap", values=soft[0].values) if soft else None
 
     reasons, change = misses("low")
-    if reasons:
+    # The size of a cost is a rough guess: a course for 15 000 lands in 10 000 to 100 000, where nine
+    # of ten outcomes are above the budget. Alone, that is no reason to call the goal unrealistic.
+    never_fits = least is None or (
+        (left is not None and least[0] > left) or (budget is not None and least[1] > budget)
+    )
+    doubted = assessment.outlook in ("if_changed", "almost_none")
+    if reasons and (never_fits or doubted):
         return verdict("unrealistic", soft + reasons + opinions, soft_change or change)
     if assessment.outlook == "almost_none":
         return verdict("unrealistic", soft + opinions, soft_change or suggested)
@@ -165,6 +179,9 @@ def decide(
 
     reasons, change = misses("typical")
     if soft or reasons:
+        if reasons:
+            # "You have enough money" beside "the plan usually costs more" would confuse.
+            opinions = [r for r in opinions if not _ENOUGH.search(r.text)]
         return verdict("with_changes", soft + reasons + opinions, soft_change or change)
     if assessment.outlook == "if_changed":
         return verdict("with_changes", opinions, suggested)

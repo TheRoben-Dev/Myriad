@@ -75,7 +75,7 @@ OTHER_WAY = {
 }
 OUTLINES = {"size": "project", "plans": [WAY], "nothing_changes": True, "do_nothing": None}
 SIZE = {
-    "risk": 1, "only_shortage": False, "effect": "neither", "delay": "days", "cost": "10-100", "same_cause_as": None,
+    "risk": 1, "only_too_little_money": False, "effect": "neither", "delay": "days", "cost": "10-100", "same_cause_as": None,
 }  # fmt: skip
 GOOD = {
     "outline_plans": OUTLINES,
@@ -775,6 +775,67 @@ def test_a_deadline_without_a_year_is_never_in_the_past(case):
 def test_weekdays_come_with_their_dates():
     assert "Saturday 2027-01-02" in goal_text("Köp en present på lördag", TODAY)
     assert "The next days" not in goal_text("Buy a present", TODAY)
+
+
+@pytest.mark.parametrize("share_of", ["it_happens", "it_does_not_happen"])
+def test_a_pass_rate_is_never_the_risk_of_failing(case, share_of):
+    # From a real run: "35,3 %" for the risk of failing, which is the share who pass.
+    case.script.answers |= {
+        "parse_goal": PARSED | {"target": "Pass the driving test"},
+        "check_numbers": {"checks": []},
+        "match_rates": {
+            "matches": [
+                MATCH | {"rate": "B1", "share_of": share_of},
+                MATCH | {"about": "goal", "share_of": share_of},
+            ]
+        },
+    }  # fmt: skip
+    case.run("understand")
+    plan = case.run("plan")["latest"]["plan"]
+    rate = plan["risks"][0]["effect"]["chance"]["rate"]
+    assert (rate["low"], rate["opposite"]) == (0.3525, True)
+    assert plan["rates"][0]["opposite"] is False
+    asked = next(m for n, m in case.script.asked if n == "match_rates")[1]["content"]
+    assert "Unexpected bills (plan: Save)" in asked
+
+
+def test_each_plan_gets_the_figure_for_its_own_way(case):
+    # From a real run: both figures were tied to one risk, and the first won on a driving school plan.
+    school = {
+        "title": "Lessons",
+        "approach": "Go to a driving school.",
+        "best_if": "If you can pay.",
+    }
+    alone = {
+        "title": "Practise",
+        "approach": "Drive with a relative.",
+        "best_if": "If you can wait.",
+    }
+    both = [MATCH | {"rate": r, "about": "R1", "fit": "partly"} for r in ("B1", "B2")]
+
+    def rates(steps):
+        case.script.answers |= {
+            "parse_goal": PARSED | {"target": "Pass the driving test"},
+            "check_numbers": {"checks": []},
+            "outline_plans": OUTLINES | {"plans": [school, alone]},
+            "generate_plan": [
+                PLAN | {"title": "a", "approach": "At a driving school."},
+                PLAN | {"title": "b", "approach": "With a relative.", "steps": steps},
+            ],
+            "match_rates": {"matches": both},
+        }
+        case.run("understand")
+        plan = case.run("plan")["latest"]["plan"]
+        found = {}
+        for way in (plan, *plan["others"]):
+            rate = way["risks"][0]["effect"]["chance"]["rate"]
+            found[way["title"]] = (rate["low"], rate["high"])
+        return found
+
+    # The second plan has the same risk, so it gets a figure too.
+    assert rates([STEP]) == {"Lessons": (0.631, 0.631), "Practise": (0.3525, 0.3525)}
+    mixed = [STEP | {"action": "Take two lessons at a driving school"}]
+    assert rates(mixed)["Practise"] == (0.3525, 0.631)
 
 
 def test_a_figure_that_is_passed_over_is_asked_about(case):

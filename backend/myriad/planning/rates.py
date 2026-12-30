@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,6 +24,10 @@ class ListedRate(BaseModel):
     id: str
     low: float = Field(ge=0, le=1)
     high: float = Field(ge=0, le=1)
+    # Whether the number is those for whom it went well. Decides which way round a risk is.
+    counts: Literal["success", "failure"]
+    kind: str | None = None
+    way: list[str] = []
     words: list[list[str]] = Field(min_length=1)
     what: dict[str, str]
     population: dict[str, str]
@@ -55,6 +60,9 @@ class Candidate:
     quote: str | None = None
     population: str | None = None
     period: str | None = None
+    counts: Literal["success", "failure"] | None = None  # None if only the quote says it
+    kind: str | None = None
+    way: tuple[str, ...] = ()
 
 
 def candidates(understanding: Understanding, facts: list[Fact], language: str) -> list[Candidate]:
@@ -97,12 +105,19 @@ def candidates(understanding: Understanding, facts: list[Fact], language: str) -
                 published=rate.published,
                 population=rate.population[language],
                 period=rate.period[language],
+                counts=rate.counts,
+                kind=rate.kind,
+                way=tuple(rate.way),
             )
         )
     return found[:CANDIDATES_MAX]
 
 
 def base_rate(match: RateMatch, rate: Candidate) -> BaseRate:
+    opposite = match.share_of == "it_does_not_happen"
+    if rate.counts:
+        # Never left to the model: a pass rate was once shown as the risk of failing.
+        opposite = (rate.counts == "success") != (match.about == "goal")
     return BaseRate(
         what=rate.what,
         low=rate.low,
@@ -115,7 +130,34 @@ def base_rate(match: RateMatch, rate: Candidate) -> BaseRate:
         url=rate.url,
         published=rate.published,
         quote=rate.quote,
-        opposite=match.share_of == "it_does_not_happen",
+        opposite=opposite,
+    )
+
+
+def for_plan(chosen: Candidate, offered: list[Candidate], idea: str, steps: str) -> list[Candidate]:
+    """The figures for how this plan does it, among those that count the same thing done in different
+    ways. The model ties all of them to a risk. Both, if a way is only mentioned in a step."""
+    alike = [c for c in offered if c.kind and c.kind == chosen.kind]
+    if len(alike) < 2:
+        return [chosen]
+
+    def named(text: str) -> list[Candidate]:
+        return [c for c in alike if any(word in text.lower() for word in c.way)]
+
+    if main := named(idea):
+        return main
+    return alike if named(steps) else [c for c in alike if not c.way] or alike
+
+
+def between(rates: list[BaseRate]) -> BaseRate:
+    """One range from the lowest to the highest of figures of one kind."""
+    first = rates[0]
+    return first.model_copy(
+        update={
+            "what": " / ".join(dict.fromkeys(r.what for r in rates)),
+            "low": min(r.low for r in rates),
+            "high": max(r.high for r in rates),
+        }
     )
 
 
