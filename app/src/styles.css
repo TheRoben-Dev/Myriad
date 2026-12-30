@@ -342,3 +342,6 @@ nav svg { transition: background-color var(--calm), border-color var(--calm), bo
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; }
 }
+/* Fields grow with their text. */
+textarea { field-sizing: content; min-height: 3lh; }
+.new-goal textarea, #goal { min-height: 118px; }
