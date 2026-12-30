@@ -34,6 +34,8 @@ export function AnswerField(props: {
   label: string;
   why?: string;
   autoFocus?: boolean;
+  /** Lets the user choose files, and returns their names. */
+  onFiles?: () => Promise<string>;
   onChange: (draft: Draft) => void;
 }) {
   const { t } = useTranslation();
@@ -71,7 +73,18 @@ export function AnswerField(props: {
   const type = (value: string) => onChange({ value, unknown: false });
   return (
     <>
-      {fact.input === "text" ? (
+      {fact.input === "file" && props.onFiles ? (
+        <span className="measured">
+          <button
+            type="button"
+            autoFocus={props.autoFocus}
+            onClick={() => props.onFiles?.().then((names) => names && type(names))}
+          >
+            {t("files.choose")}
+          </button>
+          {field.value}
+        </span>
+      ) : fact.input === "text" || fact.input === "file" ? (
         <textarea {...field} rows={2} maxLength={2000} onChange={(e) => type(e.target.value)} />
       ) : (
         <span className="measured">

@@ -18,8 +18,11 @@ import uvicorn
 
 from .api.app import create_app
 from .db import Database, DatabaseTooNew
+from .db.files import FileStore
 from .db.plans import PlanStore
 from .db.store import Store
+from .files import reading
+from .files.shelf import Shelf
 from .hardware import detect
 from .inference.llama import LlamaBackend
 from .inference.runtime import Runtime
@@ -39,6 +42,8 @@ def announce(message: dict) -> None:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["read-file"]:
+        return reading.main(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="myriad-backend")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--engine-dir", type=Path, required=True)
@@ -64,7 +69,7 @@ def main() -> int:
         announce({"error": "already_running", "detail": "Myriad is already open"})
         return 3
 
-    runtime = library = planner = None
+    runtime = library = planner = shelf = None
     try:
         db = Database(args.data_dir / "myriad.db")
         db.migrate()
@@ -83,7 +88,13 @@ def main() -> int:
             unified=unified_memory,
             idle_seconds=lambda: store.settings().idle_minutes * 60,
         )
-        planner = Planner(PlanStore(db), runtime, currency=local_currency)
+        shelf = Shelf(
+            FileStore(db),
+            args.data_dir / "files",
+            on_start=record.add_child,
+            on_stop=record.remove_child,
+        )
+        planner = Planner(PlanStore(db), runtime, shelf, currency=local_currency)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -94,6 +105,7 @@ def main() -> int:
             library,
             runtime,
             planner,
+            shelf,
             dev=args.dev,
             leftovers_stopped=leftovers,
         )
@@ -126,6 +138,8 @@ def main() -> int:
     finally:
         if planner:
             planner.close()
+        if shelf:
+            shelf.close()
         if runtime:
             runtime.close()
         if library:

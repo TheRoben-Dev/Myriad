@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { Check, Fact, Reason, Verdict } from "../api";
+import type { Check, Fact, Plan, Reason, Verdict } from "../api";
 import { money } from "../format";
 
 const MARKS = {
@@ -8,6 +8,7 @@ const MARKS = {
   unrealistic: "✕",
   impossible: "✕",
   undetermined: "?",
+  recommended: "✦",
 };
 
 /** An amount with its unit. Money is written the way the language does. */
@@ -44,13 +45,21 @@ function ReasonText({ reason, currency }: { reason: Reason; currency: string | n
   return <>{t(`reasons.${reason.code}`, shown)}</>;
 }
 
-export function VerdictBox({ verdict, currency }: { verdict: Verdict; currency: string | null }) {
+export function VerdictBox(props: {
+  verdict: Verdict;
+  currency: string | null;
+  /** The goal is to choose, so there is no goal to reach. */
+  choosing?: boolean;
+}) {
+  const { verdict, currency, choosing } = props;
   const { t } = useTranslation();
   return (
     <section className={`verdict ${verdict.code}`} aria-labelledby="verdict">
       <h2 id="verdict">
         <span aria-hidden="true">{MARKS[verdict.code]} </span>
-        {t(`verdict.${verdict.code}`)}
+        {t(choosing && !verdict.choice ? "verdict.undecided" : `verdict.${verdict.code}`, {
+          choice: verdict.choice,
+        })}
       </h2>
       <ul>
         {verdict.reasons.map((reason, index) => (
@@ -71,7 +80,7 @@ export function VerdictBox({ verdict, currency }: { verdict: Verdict; currency: 
       )}
       {verdict.change && (
         <>
-          <h3>{t("verdict.change")}</h3>
+          <h3>{t(choosing ? "verdict.wouldChange" : "verdict.change")}</h3>
           <p>
             <ReasonText reason={verdict.change} currency={currency} />
           </p>
@@ -82,17 +91,69 @@ export function VerdictBox({ verdict, currency }: { verdict: Verdict; currency: 
   );
 }
 
-/** The calculation with the user's own words in place of F1 and F2. */
+/** Each option with what speaks for and against it, and sums that code has calculated. */
+export function Options({ plan }: { plan: Plan }) {
+  const { t } = useTranslation();
+  const amount = useAmount();
+  const list = (title: string, texts: string[]) =>
+    texts.length > 0 && (
+      <>
+        <h4>{title}</h4>
+        <ul>
+          {texts.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      </>
+    );
+  return (
+    <>
+      <h2>{t("plan.compare")}</h2>
+      <div className="options">
+        {plan.options.map(({ option, good, bad }) => (
+          <section key={option} className={option === plan.verdict.choice ? "chosen" : undefined}>
+            <h3>{option}</h3>
+            {option === plan.verdict.choice && <p className="tag">{t("plan.recommended")}</p>}
+            {list(t("plan.for"), good)}
+            {list(t("plan.against"), bad)}
+          </section>
+        ))}
+      </div>
+      {plan.amounts.length > 0 && (
+        <>
+          <h3 className="amounts">{t("plan.amounts")}</h3>
+          <dl>
+            {plan.amounts.map((sum) => (
+              <div key={sum.name}>
+                <dt>{sum.name}</dt>
+                <dd>
+                  {amount(sum.value, sum.unit)}
+                  <span className="quiet">= {inWords(sum.formula, plan.facts, t)}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </>
+  );
+}
+
+/** A formula with the user's own words in place of F1 and F2. */
+function inWords(formula: string, facts: Fact[], t: (key: string) => string) {
+  const names = new Map(facts.map((f) => [`F${f.number}`, f.label.replace(/\?$/, "")]));
+  return formula
+    .replace(/F\d+/g, (name) => `“${names.get(name) ?? name}”`)
+    .replace(/TIME_LEFT/g, t("plan.timeLeft"))
+    .replace(/\*/g, "×")
+    .replace(/\//g, "÷");
+}
+
+/** What is needed against what there is. */
 export function Checks({ checks, facts }: { checks: Check[]; facts: Fact[] }) {
   const { t } = useTranslation();
   const amount = useAmount();
-  const names = new Map(facts.map((f) => [`F${f.number}`, f.label.replace(/\?$/, "")]));
-  const words = (formula: string) =>
-    formula
-      .replace(/F\d+/g, (name) => `“${names.get(name) ?? name}”`)
-      .replace(/TIME_LEFT/g, t("plan.timeLeft"))
-      .replace(/\*/g, "×")
-      .replace(/\//g, "÷");
+  const words = (formula: string) => inWords(formula, facts, t);
   return (
     <ul className="checks">
       {checks.map((check, index) => (

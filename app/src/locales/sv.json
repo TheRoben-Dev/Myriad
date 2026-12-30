@@ -38,7 +38,10 @@
       "planned": "Har en plan",
       "declined": "Planeras inte",
       "support": "Planeras inte"
-    }
+    },
+    "attach": "Bifoga filer",
+    "open": "Öppna",
+    "openFailed": "Målet kunde inte öppnas. Försök igen."
   },
   "computer": {
     "title": "Den här datorn",
@@ -179,10 +182,23 @@
     "answer_failed": "Modellen kunde inte svara.",
     "other": "Något gick fel. Försök igen.",
     "already_planning": "Myriad arbetar redan med ett mål. Vänta tills det är klart, eller stoppa det först.",
-    "bad_answer": "Modellen gav inget användbart svar efter tre försök. Försök igen, eller använd en större modell. Dina svar är sparade.",
+    "bad_answer": "Modellen gav inget användbart svar efter tre försök. Försök igen. Om det händer igen kan du beskriva målet med andra ord. Dina svar är sparade.",
     "planning_failed": "Planeringen avbröts av ett fel. Dina svar är sparade.",
     "not_understood": "Myriad har inte läst det här målet än.",
-    "wrong_answer": "Svaret kunde inte användas. Kontrollera det och försök igen."
+    "wrong_answer": "Svaret kunde inte användas. Kontrollera det och försök igen.",
+    "file_kind": "Myriad kan inte läsa den här sortens fil. Den läser CSV, TSV, Excel, JSON, Parquet, PDF, Word, text, Markdown, PNG och JPG.",
+    "file_too_large": "Filen är större än 300 MB.",
+    "file_unreadable": "Myriad får inte öppna den här filen.",
+    "file_added_already": "Filen har redan lagts till.",
+    "too_many_files": "Ett mål kan ha högst 20 filer. Ta bort en först.",
+    "file_broken": "Filen kunde inte läsas. Den kan vara skadad.",
+    "file_empty": "Filen är tom.",
+    "file_locked": "Filen är låst med ett lösenord.",
+    "file_too_slow": "Läsningen tog för lång tid och stoppades.",
+    "no_text": "Ingen text hittades i bilderna.",
+    "no_image_reader": "Myriad kan inte läsa text i bilder på den här datorn än.",
+    "interrupted": "Myriad stängdes medan filen lästes. Lägg till den igen.",
+    "change_goal_instead": "Ditt mål säger något annat. Ändra målet om filen har rätt."
   },
   "project": {
     "back": "Alla mål",
@@ -213,7 +229,11 @@
     "limits": "Begränsningar",
     "lines": "En per rad.",
     "deadline": "Slutdatum",
-    "currency": "Valuta"
+    "currency": "Valuta",
+    "question": "Det du vill bestämma",
+    "options": "Välj mellan",
+    "matters": "Vad som är viktigt för dig",
+    "mattersNote": "Det du hoppas på, oroar dig för eller föredrar. En per rad."
   },
   "interview": {
     "why": "Varför: {{why}}",
@@ -224,7 +244,30 @@
     "from_goal": "Från ditt mål",
     "from_answer": "Ditt svar",
     "count": "Fråga {{number}} av {{total}}",
-    "changeThis": "Ändra ditt svar: {{answer}}"
+    "changeThis": "Ändra ditt svar: {{answer}}",
+    "from_file": "Från din fil",
+    "notConfirmed": "Inte bekräftat",
+    "notUsed": "Används inte: {{value}}",
+    "your_goal": "ditt mål",
+    "your_answer": "ditt svar",
+    "your_file": "{{file}}",
+    "use": "Ja, använd det",
+    "skip": "Nej, hoppa över det",
+    "askMe": "Nej, fråga mig i stället",
+    "both": "Båda, de är olika saker",
+    "found": "I {{file}} hittade jag:",
+    "useIt": "Ska jag använda det i din plan?",
+    "calculated": "Jag räknade ut det från raderna i tabellen.",
+    "unsure": "Jag frågar eftersom jag inte är säker på att jag förstod filen rätt.",
+    "because": "Jag frågar eftersom det här är oklart: {{doubt}}",
+    "says": "I filen står det: ”{{quote}}”",
+    "differs": "Jag hittade två olika svar på det här:",
+    "inFile": "I {{file}}",
+    "inOther": "I {{other}}",
+    "which": "Vilket ska jag använda?",
+    "useThis": "{{value}} (från {{file}})",
+    "keepOther": "{{value}} (från {{other}})",
+    "goalFixed": "Om {{value}} stämmer ändrar du det i ditt mål högst upp på sidan."
   },
   "work": {
     "loading": "Laddar modellen…",
@@ -245,8 +288,12 @@
       "generate_plan": "Skriv planen",
       "critique_plan": "Ifrågasätt den",
       "judge_feasibility": "Bedöm målet",
-      "explain": "Sammanfatta"
-    }
+      "explain": "Sammanfatta",
+      "read_files": "Sök i dina filer",
+      "weigh_options": "Väg alternativen"
+    },
+    "read_files": "Letar efter svar i dina filer…",
+    "weigh_options": "Väger alternativen…"
   },
   "verdict": {
     "feasible": "Målet är genomförbart.",
@@ -263,8 +310,12 @@
       "with_changes": "Genomförbart med ändringar",
       "unrealistic": "Orealistiskt",
       "impossible": "Omöjligt som det är beskrivet",
-      "undetermined": "Går inte att avgöra"
-    }
+      "undetermined": "Går inte att avgöra",
+      "recommended": "Har en rekommendation"
+    },
+    "recommended": "Rekommendation: {{choice}}",
+    "undecided": "Det går inte att välja än.",
+    "wouldChange": "Vad som skulle ändra det här"
   },
   "reasons": {
     "deadline_passed": "Slutdatumet, {{date}}, har passerat.",
@@ -339,6 +390,46 @@
     "sideEffects": "Bieffekter",
     "good": "Bra:",
     "bad": "Dåligt:",
-    "assumptions": "Det planen tar för givet"
+    "assumptions": "Det planen tar för givet",
+    "compare": "Alternativen sida vid sida",
+    "for": "Talar för",
+    "against": "Talar emot",
+    "recommended": "Rekommenderas",
+    "amounts": "Beräknat från dina siffror"
+  },
+  "files": {
+    "title": "Dina filer",
+    "empty": "Lägg till en budget, ett avtal, anteckningar eller ett foto av en sida, så letar Myriad efter svaren där.",
+    "add": "Lägg till filer",
+    "filter": "Tabeller, dokument och bilder",
+    "remove": "Ta bort",
+    "removeThis": "Ta bort {{name}}",
+    "removeNote": "Det som Myriad hittade i den tas också bort. Din egen fil rörs inte.",
+    "reading": "Läser…",
+    "new": "Inte genomsökt än",
+    "searched": "Genomsökt",
+    "partly": "Sökte igenom de {{read}} mest relevanta av {{parts}} delar",
+    "table_one": "{{name}}: {{rows}} rad",
+    "table_other": "{{name}}: {{rows}} rader",
+    "note": {
+      "cut": "Bara den första delen lästes, eftersom filen är mycket lång",
+      "scanned": "Text lästes från bilder"
+    },
+    "from": "Från {{file}}",
+    "place": {
+      "page": "sida {{where}}",
+      "section": "under ”{{where}}”",
+      "sheet": "blad {{where}}",
+      "text": "{{where}}",
+      "image": "{{where}}",
+      "table": "{{where}}"
+    },
+    "calculated": "Visa beräkningen",
+    "scanned": "Texten lästes från en bild, så tecken kan vara fel.",
+    "dates": "Filen ändrades senast {{changed}}. Hittat {{found}}.",
+    "attached_one": "{{count}} fil vald",
+    "attached_other": "{{count}} filer valda",
+    "choose": "Välj en fil",
+    "source": "Visa källan"
   }
 }

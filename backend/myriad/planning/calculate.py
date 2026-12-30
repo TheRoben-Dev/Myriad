@@ -7,7 +7,17 @@ import re
 from datetime import date, timedelta
 
 from ..config.estimates import CONVERSIONS, COSTS, DURATIONS
-from .schemas import Check, Deadline, Fact, PlannedStep, ProposedCheck, Range, Step
+from .schemas import (
+    CalculatedAmount,
+    Check,
+    Deadline,
+    Fact,
+    PlannedStep,
+    ProposedAmount,
+    ProposedCheck,
+    Range,
+    Step,
+)
 from .units import Amount, amount
 
 
@@ -155,6 +165,22 @@ def numeric_values(facts: list[Fact], days_left: int | None) -> dict[str, Amount
     if days_left is not None and days_left > 0:
         values["TIME_LEFT"] = Amount(days_left, {"days": 1})
     return values
+
+
+def run_amount(proposed: ProposedAmount, values: dict[str, Amount]) -> CalculatedAmount:
+    """A new number from the user's own ones, such as what is left after a sale."""
+    if len(set(re.findall(r"[A-Z_]+\d*", proposed.formula)) & values.keys()) < 2:
+        raise BadFormula("a calculation needs at least two different facts")
+    result = evaluate(proposed.formula, values)
+    if list(result.dimensions.values()) != [1]:
+        raise BadFormula("the result must be a total in one unit")
+    unit = next(iter(result.dimensions))
+    return CalculatedAmount(
+        name=proposed.name,
+        value=result.value,
+        unit=unit.upper() if len(unit) == 3 else unit,
+        formula=proposed.formula,
+    )
 
 
 def run_check(check: ProposedCheck, values: dict[str, Amount]) -> Check:

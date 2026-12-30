@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, isStartError, type Health, type Settings, type StartError } from "./api";
+import {
+  api,
+  isStartError,
+  type Health,
+  type Problem,
+  type Project,
+  type ProjectDetail,
+  type Settings,
+  type StartError,
+} from "./api";
+import { Core } from "./components/Core";
 import { applySettings } from "./i18n";
+import { change } from "./motion";
 import { Sky } from "./components/Sky";
 import { Computer } from "./screens/Computer";
 import { Home } from "./screens/Home";
@@ -29,18 +40,37 @@ export function App() {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ step: "starting" });
   const [screen, setScreen] = useState<Screen>("home");
-  const [project, setProject] = useState<string | null>(null);
-  const show = (name: Screen) => {
-    setScreen(name);
-    setProject(null);
+  const [project, setProject] = useState<{ data: ProjectDetail; problem?: Problem } | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [left, setLeft] = useState<string>(); // the goal that was open last
+  // What the next page shows is fetched first, so that it can glide into place whole.
+  const show = async (name: Screen) => {
+    const found = name === "home" ? await api.projects().catch(() => projects) : projects;
+    change(() => {
+      setProjects(found);
+      setLeft(project?.data.id);
+      setScreen(name);
+      setProject(null);
+    });
+  };
+  const open = async (id: string, problem?: Problem) => {
+    const data = await api.project(id);
+    change(() => setProject({ data, problem }));
   };
 
   const start = useCallback(async () => {
     setState({ step: "starting" });
     try {
-      const [health, settings] = await Promise.all([api.health(), api.settings()]);
+      const [health, settings, found] = await Promise.all([
+        api.health(),
+        api.settings(),
+        api.projects(),
+      ]);
       applySettings(settings);
-      setState({ step: "ready", health, settings });
+      change(() => {
+        setProjects(found);
+        setState({ step: "ready", health, settings });
+      });
     } catch (error) {
       setState({
         step: "failed",
@@ -54,6 +84,7 @@ export function App() {
   if (state.step === "starting") {
     return (
       <main className="center">
+        <Core mode="thinking" />
         <p role="status">{t("start.starting")}</p>
       </main>
     );
@@ -82,8 +113,10 @@ export function App() {
 
   const save = async (settings: Settings) => {
     const saved = await api.saveSettings(settings);
-    applySettings(saved);
-    setState({ ...state, settings: saved });
+    change(() => {
+      applySettings(saved);
+      setState({ ...state, settings: saved });
+    });
   };
 
   return (
@@ -108,13 +141,14 @@ export function App() {
         {screen === "home" &&
           (project ? (
             <ProjectScreen
-              key={project}
-              id={project}
-              onBack={() => setProject(null)}
+              key={project.data.id}
+              start={project.data}
+              problem={project.problem}
+              onBack={() => show("home")}
               onModels={() => show("models")}
             />
           ) : (
-            <Home onOpen={setProject} />
+            <Home start={projects} left={left} onOpen={open} />
           ))}
         {screen === "models" && <ModelsScreen />}
         {screen === "computer" && <Computer />}

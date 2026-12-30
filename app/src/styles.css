@@ -23,6 +23,10 @@
   --inside: light-dark(#d2f6ff, #b4f0ff);
   --core: light-dark(#5b8bf5, #93b8ff);
   --core-edge: light-dark(#1d2f80, #0c1238);
+  /* Every movement uses these. Quick for answers to a touch, calm for things that travel. */
+  --quick: 0.16s;
+  --calm: 0.42s;
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
   --display: "Avenir Next", system-ui, sans-serif;
   font: 15px/1.55 system-ui, sans-serif;
   color: var(--text);
@@ -64,7 +68,7 @@ button, select, input {
   border: 1px solid var(--control);
   border-radius: 10px;
 }
-button { border-radius: 22px; background: var(--field); transition: box-shadow 0.15s, border-color 0.15s; }
+button { border-radius: 22px; background: var(--field); transition: box-shadow var(--quick), border-color var(--quick), background-color var(--quick), color var(--quick), opacity var(--quick), transform var(--quick) var(--ease); }
 button:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-glow); }
 button:disabled { opacity: 0.55; }
 /* The main button carries a lit badge with a dotted ring around it. */
@@ -106,26 +110,43 @@ textarea::placeholder { color: var(--quiet); }
 .actions button { flex: none; }
 .actions p { margin: 0; font-size: 14px; }
 
-/* Goals are worlds to choose from. The lit one is larger, with a frame, and its title is underlined. */
+/* Each goal is one wide button that opens it. Deleting is outside of it, small and to the right. */
 .goals { list-style: none; margin: 0; padding: 0; }
-.goals li { display: grid; grid-template-columns: minmax(0, 1fr) auto 150px; align-items: center; gap: 12px; min-height: 124px; }
-.goal { position: relative; overflow-wrap: anywhere; text-align: left; border-color: transparent; background: none; padding: 6px 0; border-radius: 10px; }
-.goal:hover:not(:disabled) { border-color: transparent; box-shadow: none; }
-.title { display: block; font: 500 16px/1.4 var(--display); color: var(--quiet); white-space: pre-line; padding-bottom: 7px; border-bottom: 1px solid transparent; transition: color 0.2s; }
-.lit .title { color: var(--text); font-size: 20px; font-weight: 600; border-image: linear-gradient(90deg, var(--violet) 60%, transparent) 1; }
-.goal .quiet { display: block; margin-top: 6px; font-size: 13px; }
-.world, .world:hover:not(:disabled) { padding: 0; border: 0; background: none; box-shadow: none; width: 150px; height: 124px; display: grid; place-content: center; }
-.sphere { --hue: #4468ff; width: 118px; height: 118px; overflow: visible; opacity: 0.75; filter: drop-shadow(0 0 7px color-mix(in srgb, var(--hue) 60%, transparent)); transition: opacity 0.2s; }
-.sphere.open { --hue: #7a55ff; }
-.sphere.bad { --hue: #f0436c; }
-.sphere.unclear { --hue: #1fae9f; }
-.lit .sphere { width: 178px; height: 178px; margin: -27px -14px; opacity: 1; filter: drop-shadow(0 0 12px color-mix(in srgb, var(--hue) 75%, transparent)); }
-.ball { fill: color-mix(in srgb, var(--hue) 40%, #05071c); }
-.facet { fill: color-mix(in srgb, color-mix(in srgb, var(--hue) 45%, white) var(--lit), color-mix(in srgb, var(--hue) 48%, #05082a)); stroke: color-mix(in srgb, var(--hue) 40%, white); stroke-width: 0.35; stroke-opacity: 0.55; }
-.rim { fill: none; stroke: color-mix(in srgb, var(--hue) 35%, white); stroke-width: 1.2; }
-.frame { fill: none; stroke: var(--violet); stroke-width: 0.8; stroke-opacity: 0.7; }
-.frame .dot { fill: var(--violet); stroke: none; }
-.frame .edge { stroke: var(--accent); stroke-width: 1.4; stroke-opacity: 1; }
+.goals li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 12px; }
+.goal { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 18px; text-align: left; padding: 12px 22px 12px 16px; border-radius: 18px; border-color: var(--line); background: var(--panel); overflow-wrap: anywhere; }
+.title { font: 600 16px/1.4 var(--display); white-space: pre-line; }
+.goal .quiet { display: block; margin-top: 4px; font: 13px/1.5 system-ui, sans-serif; }
+.go { color: var(--accent); font-size: 14px; white-space: nowrap; }
+.goal:hover .go { text-decoration: underline; text-underline-offset: 4px; }
+.emblem { --hue: #4f7bff; width: 62px; overflow: visible; filter: drop-shadow(0 0 7px color-mix(in srgb, var(--hue) 65%, transparent)); }
+.emblem.open { --hue: #8463ff; }
+.emblem.bad { --hue: #f0436c; }
+.emblem.unclear { --hue: #1fae9f; }
+.cell { fill: color-mix(in srgb, var(--hue) 10%, transparent); stroke: var(--hue); stroke-width: 0.9; stroke-linejoin: round; }
+.side0 { fill: color-mix(in srgb, var(--hue) 55%, white); }
+.side1 { fill: color-mix(in srgb, var(--hue) 60%, #0c1238); }
+.side2 { fill: var(--hue); }
+.attached { list-style: none; margin: 14px 0 0; padding: 0; font-size: 14px; }
+.files { font-size: 14px; margin-top: 24px; padding: 16px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.files h2 { margin: 0 0 8px; }
+.files ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.files li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; justify-items: start; }
+.files .name { font-weight: 600; overflow-wrap: anywhere; }
+.files .problem { margin: 0; }
+.files .plain { padding: 0; min-height: 26px; }
+.source { margin-top: 2px; font-size: 13px; }
+.source p { margin: 6px 0 0; }
+.source blockquote { margin: 8px 0; }
+.source .mono { user-select: text; }
+.found-label { font-weight: 500; }
+.found-value { font-size: 19px; font-weight: 600; }
+.bubble .label { display: block; margin-top: 8px; }
+.bubble > .label:first-child { margin-top: 0; }
+.both { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 4px 0; }
+.bubble .both > div { display: block; padding: 0; border: 0; }
+.bubble .found-value { font-size: 19px; }
+.both dt { font-size: 13px; color: var(--quiet); }
+.both dd { margin: 0; }
 .confirm { display: flex; flex-wrap: wrap; gap: 8px; }
 
 dl { margin: 20px 0 24px; }
@@ -151,7 +172,10 @@ h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
 .state.loaded { color: var(--text); font-weight: 600; }
 .state.error, .state.missing { color: var(--danger); }
 .progress { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
-progress { display: block; width: 100%; height: 6px; margin-bottom: 6px; accent-color: var(--accent); }
+progress { display: block; width: 100%; height: 6px; margin-bottom: 6px; appearance: none; border: 0; border-radius: 6px; background: var(--line); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { border-radius: 6px; background: linear-gradient(90deg, var(--violet), var(--light)); transition: width 1s linear; }
+progress:indeterminate { background: linear-gradient(90deg, var(--line) 30%, var(--light), var(--line) 70%) 0 / 250% 100%; animation: sweep 1.6s linear infinite; }
 .ask { margin-top: 12px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
 details { margin-top: 12px; font-size: 14px; }
 summary { width: fit-content; color: var(--quiet); }
@@ -190,7 +214,7 @@ main h1 { max-width: fit-content; padding-bottom: 8px; border-bottom: 1px solid;
 .pair { display: flex; flex-wrap: wrap; column-gap: 40px; }
 .interview { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 32px; margin-top: 20px; }
 /* Core speaks from the left, the user answers from the right. */
-.talk { display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: 14px; align-items: start; }
+.talk { align-content: start; display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: 14px; align-items: start; }
 .talk .core { width: 128px; max-width: none; margin: -10px 0 0 -14px; position: sticky; top: 24px; }
 .talk .core > svg:last-child { width: 128px; height: auto; }
 .talk ol { list-style: none; margin: 0; padding: 0; }
@@ -200,7 +224,7 @@ main h1 { max-width: fit-content; padding-bottom: 8px; border-bottom: 1px solid;
 .bubble { position: relative; justify-self: start; max-width: 100%; padding: 14px 18px; background: var(--solid); border: 1px solid var(--control); border-radius: 18px; }
 .bubble p { margin: 4px 0 0; }
 .bubble::before { content: ""; position: absolute; left: -9px; top: 22px; width: 15px; height: 15px; background: var(--solid); border: solid var(--line); border-color: var(--control); border-width: 0 0 1px 1px; transform: rotate(45deg); }
-.now-asking { border-color: var(--light); box-shadow: 0 0 22px var(--glow); animation: speak 0.35s ease-out; }
+.now-asking { border-color: var(--light); box-shadow: 0 0 22px var(--glow); animation: speak var(--calm) var(--ease); }
 .now-asking::before { border-color: var(--light); }
 @keyframes speak { from { opacity: 0; transform: translateX(-10px); } }
 .reply { background: var(--panel); justify-self: stretch; margin-left: 28px; padding: 14px 18px; border: 1px solid var(--control); border-radius: 18px; }
@@ -227,6 +251,14 @@ main h1 { max-width: fit-content; padding-bottom: 8px; border-bottom: 1px solid;
 .verdict p { margin: 0; }
 .verdict p.quiet { margin-top: 14px; font-size: 14px; }
 .summary { font-size: 16px; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.options section { padding: 18px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+.options .chosen { border-color: var(--accent); box-shadow: 0 0 24px var(--accent-glow); }
+.options .tag { display: inline-block; margin: 4px 0 0; }
+.options h3 { font-size: 17px; }
+.options h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 500; color: var(--quiet); }
+.options ul { margin: 0; padding-left: 18px; }
+.amounts { margin-top: 28px; }
 .checks, .risks { list-style: none; padding: 0; }
 .checks li, .risks li { border-top: 1px solid var(--line); padding: 14px 0; }
 .checks p { margin: 2px 0; }
@@ -250,14 +282,63 @@ article { user-select: text; }
   nav svg { width: 30px; height: 30px; padding: 6px; }
   .wordmark { padding: 0 12px 0 0; }
   .shell main { padding: 28px 24px; }
-  .goals li { grid-template-columns: minmax(0, 1fr) 110px; }
-  .goals li > :is(.plain, .confirm) { grid-row: 2; justify-self: start; }
-  .world { width: 110px; }
-  .lit .sphere { width: 140px; height: 140px; margin: -10px -15px; }
+  .goals li { grid-template-columns: 1fr; gap: 0; }
+  .goals li > :is(.plain, .confirm) { justify-self: end; }
   .talk { grid-template-columns: 1fr; }
   .talk .core { position: static; }
   .talk .buttons { grid-column: 1; }
   .bubble::before { left: 24px; top: -9px; border-width: 1px 0 0 1px; }
 }
 .field:has(#version) { grid-template-columns: 140px minmax(0, max-content); }
-@media (prefers-reduced-motion: reduce) { .now-asking, .astrolabe { animation: none; } }
+
+
+/* Movement. Named things glide from their old place to the new one, and the page around them
+   leaves quickly and rises in. Nothing here delays a change or blocks a click for long. */
+.shell > main { view-transition-name: page; }
+.shell > nav { view-transition-name: menu; }
+.core > svg:last-child { view-transition-name: core; }
+.astrolabe { view-transition-name: astrolabe; }
+main h1[tabindex] { view-transition-name: title; }
+.words.moving { view-transition-name: title; width: fit-content; display: block; }
+.known { view-transition-name: known; }
+.files { view-transition-name: files; }
+::view-transition-group(*) { animation-duration: var(--calm); animation-timing-function: var(--ease); }
+::view-transition-old(*) { animation: leave var(--quick) ease-in both; }
+::view-transition-new(*) { animation: arrive var(--calm) var(--ease) both; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { display: none; }
+/* These only move, so they stay fully visible on the way. */
+::view-transition-old(core), ::view-transition-old(menu), ::view-transition-old(astrolabe) { animation: none; opacity: 0; }
+::view-transition-new(core), ::view-transition-new(menu), ::view-transition-new(astrolabe) { animation: none; }
+::view-transition-new(core):only-child, ::view-transition-new(astrolabe):only-child { animation: appear var(--calm) both; }
+::view-transition-old(core):only-child, ::view-transition-old(astrolabe):only-child { animation: leave var(--quick) both; opacity: 1; }
+::view-transition-old(title), ::view-transition-new(title) { height: 100%; width: auto; }
+@keyframes leave { to { opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@keyframes lit { from { box-shadow: 0 0 0 transparent; border-color: transparent; } }
+@keyframes draw { from { transform: scaleY(0); } }
+@keyframes fill { from { fill: transparent; } }
+
+button:active:not(:disabled) { transform: scale(0.97); }
+input, select, textarea { transition: border-color var(--quick), box-shadow var(--quick); }
+.option { transition: color var(--quick); }
+.option:hover { color: var(--accent); }
+nav svg { transition: background-color var(--calm), border-color var(--calm), box-shadow var(--calm), color var(--calm); }
+.go { transition: transform var(--calm) var(--ease); }
+.goal:hover .go { transform: translateX(5px); }
+.emblem { transition: transform var(--calm) var(--ease), filter var(--calm); }
+.goal:hover .emblem { transform: translateY(-3px) rotate(-2deg); filter: drop-shadow(0 0 14px color-mix(in srgb, var(--hue) 85%, transparent)); }
+.cell:is(.side0, .side1, .side2) { animation: fill 0.35s ease-out calc(var(--n) * 45ms + 0.1s) backwards; }
+.arrive, .problem, .notice, .ask, .confirm, details[open] > :not(summary), .models li, .attached li { animation: arrive var(--calm) var(--ease) backwards; }
+.verdict { animation: lit 0.9s ease-out backwards; }
+.working li { transition: color var(--calm); }
+/* A longer page builds itself up while it is read. */
+@supports (animation-timeline: view()) {
+  .steps li, .risks > li, .checks li, .options section { animation: arrive linear both; animation-timeline: view(); animation-range: entry 0% entry 45%; }
+  .steps li:not(:last-child)::before { transform-origin: top; animation: draw linear both; animation-timeline: view(); animation-range: entry 40% cover 45%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; }
+}

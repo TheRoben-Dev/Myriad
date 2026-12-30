@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from ..db import Database
 from ..db.store import NewProject, Project, Settings, Store
+from ..files.shelf import Shelf
 from ..hardware import Hardware, detect
 from ..inference.runtime import Runtime
 from ..models import ModelError
@@ -36,6 +37,7 @@ def create_app(
     library: Library,
     runtime: Runtime,
     planner: Planner,
+    shelf: Shelf,
     *,
     dev: bool = False,
     leftovers_stopped: int = 0,
@@ -67,7 +69,7 @@ def create_app(
         return JSONResponse({"error": error.as_dict()}, status_code=409)
 
     app.include_router(model_routes(library, runtime))
-    app.include_router(plan_routes(planner.plans, planner))
+    app.include_router(plan_routes(planner.plans, planner, shelf))
 
     @app.get("/health")
     def health() -> Health:
@@ -103,5 +105,6 @@ def create_app(
         planner.cancel(project_id)
         if not store.delete_project(project_id):
             raise HTTPException(404, "No such project")
+        shelf.forget(project_id)
 
     return app

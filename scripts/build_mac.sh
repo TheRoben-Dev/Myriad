@@ -18,6 +18,9 @@ wait $app_tests
   --add-data "myriad/db/migrations:myriad/db/migrations" \
   --add-data "myriad/config/models.json:myriad/config" \
   --collect-submodules uvicorn \
+  --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-data docx \
+  --collect-submodules duckdb \
+  --hidden-import Vision --hidden-import Foundation --hidden-import objc \
   launcher.py)
 
 (cd app && npx tauri build --bundles app)

@@ -167,9 +167,12 @@ export function Core({ mode }: { mode: CoreMode }) {
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
     let start = 0;
+    let odd = false;
     const draw = (now: number) => {
       start ||= now;
-      element.innerHTML = picture(mode, (now - start) / 1000);
+      // Hovering is slow, so every second frame is enough and spares the graphics chip.
+      odd = !odd;
+      if (mode !== "asking" || odd) element.innerHTML = picture(mode, (now - start) / 1000);
       frame = requestAnimationFrame(draw);
     };
     const restart = () => {

@@ -15,7 +15,7 @@ Rules are tried in order and the first that applies wins:
 from datetime import date
 
 from ..config.estimates import UNKNOWN_LIMIT
-from .schemas import Assessment, Check, Fact, Range, Reason, Understanding, Verdict
+from .schemas import Assessment, Check, Fact, Range, Reason, Understanding, Verdict, Weighing
 
 
 def _broken(check: Check) -> Reason:
@@ -53,6 +53,19 @@ def budget_of(facts: list[Fact]) -> float | None:
     ]
     # Two different budgets are contradictory. The lower one is the safe reading.
     return min(amounts) if amounts else None
+
+
+def recommend(weighing: Weighing, options: list[str]) -> Verdict:
+    """For a choice there is nothing to reach, so the result is an option instead of a chance."""
+    chosen = weighing.choice in options
+    return Verdict(
+        code="recommended" if chosen else "undetermined",
+        choice=weighing.choice if chosen else None,
+        source="estimate",
+        reasons=[Reason(code="model", text=text) for text in weighing.reasons],
+        change=Reason(code="model", text=weighing.would_change) if chosen else None,
+        missing=[] if chosen else weighing.missing,
+    )
 
 
 def decide(

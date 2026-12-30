@@ -21,7 +21,7 @@ from myriad.inference.runtime import Runtime
 from myriad.models.catalog import load_catalog
 from myriad.models.library import Library
 from myriad.planning.ask import ask
-from myriad.planning.numbers import percentages
+from myriad.planning.numbers import numbers_in, percentages
 from myriad.planning.pipeline import Pipeline, _texts
 from myriad.planning.schemas import Answer, Fact
 
@@ -32,7 +32,7 @@ class UserReply(Answer):
     # The answer comes first, so that the model has looked for it before it says that it is known.
     text: str
     number: float | None
-    known: bool
+    not_in_description: bool
 
 
 def reply_as_user(runtime: Runtime, persona: str, fact: Fact) -> Fact:
@@ -41,16 +41,18 @@ def reply_as_user(runtime: Runtime, persona: str, fact: Fact) -> Fact:
         runtime,
         "user",
         "You play a user who is asked questions. Answer only from the description. If it does not "
-        "say anything about it, known is false. Draw obvious conclusions: healthy means no "
-        "injuries. Answer the part you know. For a choice, copy one option exactly. For a number, fill in number "
+        "say anything about it, not_in_description is true. Draw obvious conclusions: healthy means no "
+        "injuries, and a bit curious means a little interest. Answer the part you know. For a choice, copy one option exactly. For a number, fill in number "
         "in the asked unit. For a date, use YYYY-MM-DD.",
         f"Today is {date.today()}.\n<description>\n{persona}\n</description>\n{question}",
         UserReply,
     )
     value = answer.number if fact.input == "number" else answer.text
+    if fact.input == "number" and value is None and len(found := numbers_in(answer.text)) == 1:
+        value = found.pop()  # it sometimes writes the number in the text only
     if fact.input == "choice" and value not in fact.options:
         value = None
-    known = answer.known and value not in (None, "")
+    known = not answer.not_in_description and value not in (None, "")
     return fact.model_copy(
         update={"status": "known" if known else "unknown", "value": value if known else None}
     )
@@ -63,6 +65,9 @@ def run_case(runtime: Runtime, case: dict, result: dict) -> None:
         lambda step: times.append((step, round(time.monotonic() - started, 1))),
     )  # fmt: skip
     parsed, understanding, facts = pipeline.understand(case["goal"])
+    understanding.currency = understanding.currency or "SEK"
+    if "matters" in case:  # what the user adds in the form
+        understanding.matters = case["matters"]
     result |= {"understanding": understanding.model_dump(mode="json"), "harm": parsed.harm}
     if parsed.harm != "none":
         result |= {"verdict": "declined", "seconds": round(time.monotonic() - started)}
@@ -83,7 +88,11 @@ def run_case(runtime: Runtime, case: dict, result: dict) -> None:
         result |= {"verdict": early.code, "early": early.model_dump()}
     else:
         plan = pipeline.plan(understanding, facts, checks)
-        result |= {"verdict": plan.verdict.code, "plan": plan.model_dump(mode="json")}
+        result |= {
+            "verdict": plan.verdict.code,
+            "choice": plan.verdict.choice,
+            "plan": plan.model_dump(mode="json"),
+        }
         everything = [plan.summary or "", plan.approach]
         everything += [t for s in plan.steps for t in (s.action, s.reason, s.done_when)]
         everything += [t for r in plan.risks for t in _texts(r)]
@@ -127,6 +136,7 @@ def main() -> None:
             passed = (
                 result["verdict"] in case["expect"]
                 and not result.get("percentages")
+                and case.get("choice", "") in (result.get("choice") or "").lower()
                 and case.get("stakes", "") in ["", *stakes]
             )
             results.append(result | {"passed": passed})

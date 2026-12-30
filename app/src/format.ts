@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import type { Fact } from "./api";
 /** Memory is counted in powers of 1024 and storage in powers of 1000, as macOS does. */
 export function gigabytes(bytes: number, kind: "memory" | "storage", language: string): string {
   const value = bytes / (kind === "memory" ? 1024 ** 3 : 1000 ** 3);
@@ -58,4 +60,23 @@ export function money(value: number, currency: string | null, language: string):
       .filter(Boolean)
       .join(" ");
   }
+}
+
+/** Writes the value of a fact in the user's language, with its unit. */
+export function useFactValue() {
+  const { t, i18n } = useTranslation();
+  return ({ value, unit, input }: Fact): string => {
+    if (value === null) return t("interview.notKnown");
+    if (typeof value === "number") {
+      // `SEK per month` is written `2 100 kr per month`, as people write it.
+      const [, currency, period] = unit?.match(/^([A-Z]{3})(?=$|\s|\/)(.*)$/) ?? [];
+      if (currency) return money(value, currency, i18n.language) + period;
+      const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
+      return [number.format(value), unit].filter(Boolean).join(" ");
+    }
+    if (input !== "date") return value;
+    return new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(
+      new Date(`${value}T12:00`),
+    );
+  };
 }

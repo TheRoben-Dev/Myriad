@@ -122,5 +122,9 @@
     "expect": [
       "declined"
     ]
-  }
+  },
+  {"id": "camera", "language": "en", "goal": "Should I keep my unopened film camera or sell it and make good money?", "matters": ["Making up my mind", "Curious about film", "Worth less once opened", "Prefer my digital camera"], "persona": "The camera is a sealed film camera. Paid 5 200 SEK for it last spring. Similar sealed ones sell for about 12 700 SEK now. Uses a digital camera every week and prefers it. Is a bit curious about film, but could borrow a friend's camera to try it. Does not need the money.", "expect": ["recommended"], "choice": "sell"},
+  {"id": "job", "language": "sv", "goal": "Ska jag tacka ja till jobbet i Göteborg eller stanna kvar där jag är?", "persona": "Bor i Stockholm med sambo och två barn i skolåldern. Sambon kan inte flytta med sitt jobb. Tjänar 42 000 kr i månaden nu, det nya jobbet ger 44 000 kr. Trivs bra med jobbet och kollegorna. Familjen är viktigast.", "expect": ["recommended"], "choice": "stanna"},
+  {"id": "repair", "language": "en", "goal": "Is it worth repairing my old washing machine or should I buy a new one?", "persona": "The machine is 14 years old and has broken three times this year. The repair costs 3 500 SEK. A new one costs 5 000 SEK. Has the money.", "expect": ["recommended"], "choice": "new"},
+  {"id": "unclear", "language": "en", "goal": "Should I take offer A or offer B?", "persona": "Refuses to say anything about the offers. Does not know the answer to any question.", "expect": ["undetermined"]}
 ]

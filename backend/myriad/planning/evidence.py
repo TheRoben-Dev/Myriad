@@ -1,0 +1,469 @@
+"""Finds facts in the user's files. The model points, and code checks what it points at."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+
+from ..config.files import SEARCH_CALLS, SEARCH_SIZE
+from ..db.files import Passage, StoredFile
+from ..files.tables import BadQuery
+from ..models import ModelError
+from . import prompts
+from .numbers import numbers_in, unsupported
+from .schemas import (
+    Evidence,
+    Fact,
+    FoundFact,
+    FoundFacts,
+    FoundQueries,
+    FoundQuery,
+    SearchWords,
+    Understanding,
+)
+from .units import amount
+
+Query = Callable[[str], tuple[list[str], list[tuple]]]
+
+
+@dataclass
+class Source:
+    """One file with what is needed to search it."""
+
+    file: StoredFile
+    passages: list[Passage]
+    query: Query
+
+
+@dataclass
+class Found:
+    """A checked fact, before it is compared with what is known."""
+
+    label: str
+    input: str
+    value: str | float
+    unit: str | None
+    answers: str | None
+    evidence: Evidence
+
+
+def _plain(text: str) -> str:
+    text = re.sub(r"[‘’´`]", "'", re.sub(r"[“”„«»]", '"', text)).replace("\u00ad", "")
+    return " ".join(text.split()).casefold()
+
+
+# Choosing what to read
+
+
+def batches(passages: list[Passage], words: set[str], calls: int) -> list[list[Passage]]:
+    """The passages that fit in the calls: all of them, or those with the most of the words. They
+    are read in their own order."""
+    size = sum(len(p.text) for p in passages)
+    if size > calls * SEARCH_SIZE:
+
+        def score(passage: Passage) -> float:
+            text = passage.text.casefold()
+            return sum(min(text.count(w), 3) for w in words if len(w) > 2)
+
+        ranked = sorted(range(len(passages)), key=lambda n: (-score(passages[n]), n))
+        chosen, room = {0}, calls * SEARCH_SIZE - len(passages[0].text)
+        for n in ranked:
+            if n not in chosen and len(passages[n].text) <= room:
+                chosen.add(n)
+                room -= len(passages[n].text)
+        passages = [passages[n] for n in sorted(chosen)]
+    groups: list[list[Passage]] = []
+    room = 0
+    for passage in passages:
+        if len(passage.text) > room:
+            groups.append([])
+            room = SEARCH_SIZE
+        groups[-1].append(passage)
+        room -= len(passage.text)
+    return groups
+
+
+# Checking what the model points at
+
+
+def _currency(unit: str | None, currency: str | None) -> str | None:
+    """Files say `kr`, and the calculations need to know which one."""
+    if not unit:
+        return None
+    unit = re.sub(r"(?i)\bkr(?:onor)?\b\.?|:-", currency or "SEK", unit)
+    return unit.replace("€", "EUR").strip() or None
+
+
+def _doubt(text: str | None, allowed: set[float]) -> str | None:
+    """Left out if it names a number that nobody has checked."""
+    text = (text or "").strip()
+    return None if not text or unsupported(text, allowed) else text
+
+
+def _checked(
+    found: FoundFact, passages: list[Passage], file: StoredFile, currency: str | None
+) -> Found | str:
+    """The fact, or what is wrong with it."""
+    quote = _plain(found.quote).strip("\"'. ")
+    where = next((p for p in passages if quote and quote in _plain(p.text)), None)
+    if not where:
+        return f'The quote "{found.quote[:80]}" is not in the file word for word'
+    written = numbers_in(found.quote)
+    certain, value = found.certain and not where.scanned, None
+    if found.kind == "number":
+        if found.number is None or abs(found.number) not in {abs(n) for n in written}:
+            return f'"{found.label}": the number must be written in the quote'
+        value = found.number
+    elif found.kind == "date":
+        try:
+            day = date.fromisoformat(found.date or "")
+        except ValueError:
+            return f'"{found.label}": date must be a real date as YYYY-MM-DD'
+        # A year that is not written out was guessed.
+        certain, value = certain and day.year in written, day.isoformat()
+    else:
+        value = (found.text or "").strip()
+        if not value:
+            return f'"{found.label}": text is missing'
+        if made_up := unsupported(value, written):
+            return f'"{found.label}": the number {made_up[0]} is not in the quote'
+    return Found(
+        label=found.label,
+        input=found.kind,
+        value=value,
+        unit=_currency(found.unit, currency) if found.kind == "number" else None,
+        answers=found.answers,
+        evidence=Evidence(
+            file_id=file.id,
+            file=file.name,
+            place=where.place,
+            where=where.where,
+            quote=" ".join(found.quote.split()),
+            doubt=_doubt(found.doubt, written),
+            scanned=where.scanned,
+            certain=certain,
+            file_changed_at=file.changed_at,
+            found_at=datetime.now(UTC).isoformat(),
+        ),
+    )
+
+
+_BALANCE = re.compile(
+    r"(?i)\b(?:saldo\w*|balance|på (?:ditt |mitt )?konto\w*|in (?:your|my) account|savings?|sparat)\b"
+)
+_PERIODS = {
+    "en": {"dag": "day", "vecka": "week", "månad": "month", "år": "year"},
+    "sv": {"day": "dag", "week": "vecka", "month": "månad", "year": "år"},
+}
+
+
+def in_language(unit: str | None, language: str) -> str | None:
+    """`SEK per month` or `SEK per månad`. The calculations understand both."""
+    words = _PERIODS[language]
+    return unit and re.sub(
+        rf"(?i)(?<=per )(?:{'|'.join(words)})\b", lambda m: words[m[0].lower()], unit
+    )
+
+
+def _misread(
+    sql: str, found: FoundQuery, question: str | None, query: Query, file: StoredFile
+) -> str | None:
+    """What is wrong with a query that runs but does not say what it seems to."""
+    if not any(re.search(rf"(?i)\b{re.escape(t['name'])}\b", sql) for t in file.tables):
+        return "the query must read one of the tables, not numbers you wrote yourself"
+
+    def is_signed(table: dict, column: dict) -> bool:
+        if column["type"] in ("DATE", "TIMESTAMP", "VARCHAR", "BOOLEAN"):
+            return False
+        name = column["name"].replace('"', '""')
+        try:
+            _, [(low, high)] = query(f'SELECT min("{name}"), max("{name}") FROM "{table["name"]}"')
+            return low is not None and float(low) < 0 < float(high)
+        except (BadQuery, TypeError, ValueError):
+            return False
+
+    signed = any(is_signed(t, c) for t in file.tables for c in t["columns"])
+    if signed and "abs(" not in sql.lower() and re.search(r"(?i)\)\s*-\s*\(*\s*sum\s*\(", sql):
+        return "costs are negative in this table already, so add the sums instead of subtracting"
+    columns = " ".join(c["name"] for t in file.tables for c in t["columns"])
+    about = f"{found.label} {found.how} {question or ''}"
+    if (
+        re.search(r"(?i)\bsum\s*\(", sql)
+        and _BALANCE.search(about)
+        and not _BALANCE.search(columns)
+    ):
+        return "payments added up are not a balance. Leave this out, the user is asked instead"
+    monthly = re.search(r"(?i)\b(?:month|månad)", found.unit or "")
+    if monthly and re.search(r"(?i)\bavg\s*\(", sql) and "group by" not in sql.lower():
+        for table in file.tables:
+            for column in (
+                c["name"] for c in table["columns"] if c["type"] in ("DATE", "TIMESTAMP")
+            ):
+                name = column.replace('"', '""')
+                _, [(rows, months)] = query(
+                    f"""SELECT count(*), count(DISTINCT strftime("{name}", '%Y-%m'))
+                    FROM "{table["name"]}" """
+                )
+                if rows > months:
+                    return (
+                        "avg gives the average per row, and there are several rows per month. Divide "
+                        f"the sum by count(DISTINCT strftime(\"{column}\", '%Y-%m'))"
+                    )
+    return None
+
+
+def _calculated(
+    found: FoundQuery,
+    query: Query,
+    file: StoredFile,
+    currency: str | None,
+    question: str | None = None,
+) -> Found | str:
+    sql = found.sql.strip().rstrip(";")
+    try:
+        _, rows = query(sql)
+    except BadQuery as error:
+        return f'"{found.label}": {error}'
+    if len(rows) != 1 or len(rows[0]) != 1:
+        return f'"{found.label}": the query must return exactly one row with one column'
+    if wrong := _misread(sql, found, question, query, file):
+        return f'"{found.label}": {wrong}'
+    if made_up := unsupported(found.how, numbers_in(sql)):
+        return f'"{found.label}": how may not name the number {made_up[0]}'
+    value = rows[0][0]
+    if value is None or value == "":
+        return f'"{found.label}": the result is empty'
+    kind = "text"
+    if isinstance(value, bool):
+        value = str(value).lower()
+    elif isinstance(value, int | float):
+        kind, value = "number", round(float(value), 2)
+    elif re.fullmatch(r"\d{4}-\d\d-\d\d(?: 00:00:00)?", value):
+        kind, value = "date", value[:10]
+    return Found(
+        label=found.label,
+        input=kind,
+        value=value,
+        unit=_currency(found.unit, currency) if kind == "number" else None,
+        answers=found.answers,
+        evidence=Evidence(
+            file_id=file.id,
+            file=file.name,
+            place="table",
+            where="",
+            sql=sql,
+            how=found.how.strip(),
+            doubt=_doubt(found.doubt, numbers_in(sql)),
+            scanned=False,
+            # Code can check the sum but not that it is the right sum, so the user always confirms.
+            certain=False,
+            file_changed_at=file.changed_at,
+            found_at=datetime.now(UTC).isoformat(),
+        ),
+    )
+
+
+# Comparing with what is known
+
+
+def agree(fact: Fact, found: Found) -> bool | None:
+    """Whether two values say the same. None if they cannot be about the same thing."""
+    numbers = isinstance(fact.value, int | float), isinstance(found.value, int | float)
+    if numbers == (True, True):
+        a, b = amount(fact.value, fact.unit), amount(found.value, found.unit)
+        if a.dimensions != b.dimensions:
+            return None
+        return abs(a.value - b.value) <= 0.01 * max(abs(a.value), abs(b.value), 1e-9)
+    if any(numbers):
+        return None
+    return _plain(str(fact.value)) == _plain(str(found.value))
+
+
+def merge(facts: list[Fact], found: list[Found]) -> list[Fact]:
+    """New and changed facts. A file never overrides what is known. If they differ, both are kept
+    until the user has chosen."""
+    all_facts = {f.number: f for f in facts}
+    changed: dict[int, Fact] = {}
+    for item in found:
+        status = "known" if item.evidence.certain else "unsure"
+        target = next((f for f in all_facts.values() if f.ref == item.answers), None)
+        conflict = None
+        if target and target.status in ("asked", "unknown"):
+            fits = target.input == item.input or target.input == "text"
+            if target.input == "choice":
+                fits = item.value in target.options
+            if target.input == "number" and fits:
+                asked, given = amount(1, target.unit), amount(1, item.unit)
+                fits = asked.dimensions == given.dimensions
+            if fits:
+                all_facts[target.number] = changed[target.number] = target.model_copy(
+                    update={
+                        "source": "file",
+                        "status": status,
+                        "value": str(item.value) if target.input == "text" else item.value,
+                        "unit": item.unit if target.input == "number" else target.unit,
+                        "evidence": item.evidence,
+                    }
+                )
+                continue
+        elif target:
+            same = agree(target, item)
+            if same:
+                continue
+            if same is False:
+                status, conflict = "unsure", target.number
+        # The model does not always say that it is a fact that is known.
+        if conflict is None and any(
+            f.value is not None and agree(f, item) and _similar(f.label, item.label)
+            for f in all_facts.values()
+        ):
+            continue
+        number = max(all_facts, default=0) + 1
+        all_facts[number] = changed[number] = Fact(
+            number=number,
+            source="file",
+            status=status,
+            label=item.label,
+            input=item.input,
+            unit=item.unit,
+            value=item.value,
+            evidence=item.evidence,
+            conflicts_with=conflict,
+        )
+    return list(changed.values())
+
+
+def _similar(a: str, b: str) -> bool:
+    one, other = (set(re.findall(r"\w+", text.lower())) for text in (a, b))
+    return len(one & other) >= 0.5 * min(len(one), len(other))
+
+
+# Searching
+
+
+class Search:
+    """`ask` is the pipeline's way to call the model."""
+
+    def __init__(self, ask: Callable, understanding: Understanding, today: date, language: str):
+        self._ask, self._understanding, self._today = ask, understanding, today
+        self._language = language
+
+    def __call__(
+        self, source: Source, facts: list[Fact], questions: list[Fact] | None = None
+    ) -> tuple[list[Fact], dict]:
+        """Changed facts, and how much was read. With `questions`, only answers to them."""
+        found: list[Found] = []
+        read = {"parts": len(source.passages), "read": 0}
+        if source.passages:
+            calls = 1 if questions else SEARCH_CALLS
+            groups = batches(source.passages, self._words(source, questions, calls), calls)
+            read["read"] = sum(map(len, groups))
+            for group in groups:
+                found += self._in_text(source.file, group, facts, questions)
+        # A sum cannot answer an open question in words.
+        fitting = [q for q in questions or [] if q.input != "text"]
+        if source.file.tables and (fitting or not questions):
+            found += self._in_tables(source, facts, fitting)
+        if questions:
+            wanted = {q.ref for q in questions}
+            found = [f for f in found if f.answers in wanted]
+        return merge(facts, found), read
+
+    def _words(self, source: Source, questions: list[Fact] | None, calls: int) -> set[str]:
+        """Words to look for, in the language of the file. Only needed when it is long."""
+        if sum(len(p.text) for p in source.passages) <= calls * SEARCH_SIZE:
+            return set()
+        wanted = [q.label for q in questions or []] or [
+            self._understanding.target,
+            *self._understanding.success,
+            *self._understanding.constraints,
+        ]
+        try:
+            answer = self._ask(
+                "read_files",
+                prompts.words_in(source.file.name, source.passages[0].text[:1500], wanted),
+                prompts.SEARCH_WORDS,
+                SearchWords,
+            )
+            words = answer.words
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            words = []
+        return {w.casefold() for text in [*words, *wanted] for w in re.findall(r"\w+", text)}
+
+    def _in_text(self, file, passages, facts, questions) -> list[Found]:
+        results: list[Found] = []
+        currency = self._understanding.currency
+
+        def check(answer: FoundFacts) -> list[str]:
+            results.clear()
+            for f in answer.facts:
+                f.unit = in_language(f.unit, self._language)
+            checked = [_checked(f, passages, file, currency) for f in answer.facts]
+            results.extend(f for f in checked if isinstance(f, Found))
+            return [problem for problem in checked if isinstance(problem, str)]
+
+        def drop_wrong(answer: FoundFacts) -> None:
+            answer.facts = [
+                f for f in answer.facts if isinstance(_checked(f, passages, file, currency), Found)
+            ]
+
+        return self._run(
+            prompts.file_text(file.name, passages),
+            prompts.FIND_FACTS,
+            FoundFacts,
+            facts,
+            questions,
+            results,
+            check=check,
+            without=drop_wrong,
+        )
+
+    def _in_tables(self, source: Source, facts, questions) -> list[Found]:
+        results: list[Found] = []
+        currency = self._understanding.currency
+
+        asked = {q.ref: q.label for q in questions or []}
+
+        def calculated(q: FoundQuery) -> Found | str:
+            return _calculated(q, source.query, source.file, currency, asked.get(q.answers))
+
+        def check(answer: FoundQueries) -> list[str]:
+            results.clear()
+            for q in answer.queries:
+                q.unit = in_language(q.unit, self._language)
+            checked = [calculated(q) for q in answer.queries]
+            results.extend(f for f in checked if isinstance(f, Found))
+            return [problem for problem in checked if isinstance(problem, str)]
+
+        def drop_wrong(answer: FoundQueries) -> None:
+            answer.queries = [q for q in answer.queries if isinstance(calculated(q), Found)]
+
+        return self._run(
+            prompts.tables_text(source.file.name, source.file.tables),
+            prompts.FIND_IN_TABLES,
+            FoundQueries,
+            facts,
+            questions,
+            results,
+            check=check,
+            without=drop_wrong,
+        )
+
+    def _run(self, content, instructions, shape, facts, questions, results, **options):
+        user = prompts.situation(self._understanding, facts, self._today) + "\n" + content
+        instructions += prompts.FIND_ANSWERS if questions else prompts.FIND_NEW
+        instructions += prompts.FIND_LANGUAGE.format(language=prompts.LANGUAGES[self._language])
+        if questions:
+            user += "\n" + prompts.open_questions(questions)
+        try:
+            self._ask(
+                "read_files", user, instructions, shape, self._understanding.stakes, **options
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            # The file is no use to the model, but the plan can still be made.
+            return []
+        return results

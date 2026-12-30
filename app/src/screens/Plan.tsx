@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Level, Plan, Range, SavedPlan } from "../api";
-import { Checks, VerdictBox } from "../components/Verdict";
+import { Checks, Options, VerdictBox } from "../components/Verdict";
 import { money, timeRange } from "../format";
 
 export function PlanView({ saved }: { saved: SavedPlan }) {
@@ -33,8 +33,13 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
         </p>
       )}
 
-      <VerdictBox verdict={plan.verdict} currency={currency} />
+      <VerdictBox
+        verdict={plan.verdict}
+        currency={currency}
+        choosing={plan.options?.length > 0}
+      />
       {plan.summary && <p className="summary">{plan.summary}</p>}
+      {plan.options?.length > 0 && <Options plan={plan} />}
 
       <dl>
         <div>

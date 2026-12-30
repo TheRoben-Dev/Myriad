@@ -12,8 +12,10 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from myriad.api.plans import plan_routes
+from myriad.db.files import FileStore
 from myriad.db.plans import PlanStore
 from myriad.db.store import NewProject
+from myriad.files.shelf import Shelf
 from myriad.inference.base import Cancelled
 from myriad.models import ModelError
 from myriad.planning.planner import Planner
@@ -21,7 +23,8 @@ from myriad.planning.planner import Planner
 TODAY = date(2026, 12, 30)
 
 PARSED = {
-    "harm": "none", "target": "Save 100000 SEK", "success": ["100000 SEK saved"],
+    "harm": "none", "target": "Save 100000 SEK", "options": [], "matters": [],
+    "success": ["100000 SEK saved"],
     "constraints": [],
     "deadline": {"kind": "from_now", "date": None, "amount": 6, "unit": "months"},
     "numbers": [
@@ -66,10 +69,11 @@ GOOD = {
 
 
 STEP_OF = {
-    "purpose": "harm",
+    "purpose": "harm", "choice": "weigh_options", "amounts": "amounts",
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
+    "facts": "find_facts", "queries": "find_in_tables", "words": "search_words",
 }  # fmt: skip
 
 
@@ -103,10 +107,13 @@ class Script:
 class Case:
     def __init__(self, store):
         self.script, self.plans, self.store = Script(), PlanStore(store.db), store
-        self.planner = Planner(self.plans, self.script, currency=lambda: "EUR", today=lambda: TODAY)
+        self.shelf = Shelf(FileStore(store.db), store.db.path.parent / "files")
+        self.planner = Planner(
+            self.plans, self.script, self.shelf, currency=lambda: "EUR", today=lambda: TODAY
+        )
         self.id = str(store.create_project(NewProject(goal="Save 100 000 kr in 6 months")).id)
         app = FastAPI()
-        app.include_router(plan_routes(self.plans, self.planner))
+        app.include_router(plan_routes(self.plans, self.planner, self.shelf))
         app.add_exception_handler(
             ModelError, lambda _, e: JSONResponse({"error": e.as_dict()}, status_code=409)
         )
@@ -127,6 +134,19 @@ class Case:
         assert reply.status_code == status
         return reply
 
+    def attach(self, path, content=None, wait=True):
+        if content is not None:
+            path.write_text(content)
+        reply = self.http.post(f"/projects/{self.id}/files", json={"path": str(path)})
+        assert reply.status_code == 201, reply.json()
+        if wait:
+            wait_for(lambda: all(f["status"] != "reading" for f in self.read()["files"]))
+        return reply.json()["id"]
+
+    def decide(self, number, choice):
+        body = [{"number": number, "choice": choice}]
+        return self.http.put(f"/projects/{self.id}/found", json=body)
+
     def predictions(self):
         with self.store.db.connect() as conn:
             return [dict(r) for r in conn.execute("SELECT * FROM predictions")]
@@ -134,7 +154,9 @@ class Case:
 
 @pytest.fixture
 def case(store):
-    return Case(store)
+    case = Case(store)
+    yield case
+    case.shelf.close()
 
 
 def test_from_goal_to_plan(case):
@@ -169,6 +191,59 @@ def test_from_goal_to_plan(case):
     assert kinds == ["verdict", "total_days", "total_cost"] + ["step_days", "step_cost"] * 2 + [
         "risk"
     ]
+
+
+CHOICE = PARSED | {
+    "target": "Decide whether to keep or sell the camera", "options": ["Keep it", "Sell it"],
+    "matters": ["Worth less once opened"], "success": ["You have decided"], "numbers": [],
+    "deadline": {"kind": "none", "date": None, "amount": None, "unit": None},
+}  # fmt: skip
+WEIGHED = {
+    "options": [{"option": "keep it.", "good": ["You can try it"], "bad": []},
+                {"option": "Sell it", "good": ["It gives 8000 SEK"], "bad": []}],
+    "choice": "sell it", "reasons": ["You do not need it."],
+    "would_change": "You want to use it every day.", "missing": [], "urgent_safety": None,
+}  # fmt: skip
+
+
+def choose(case):
+    paid = QUESTION | {"question": "What did you pay?", "role": "other"}
+    worth = QUESTION | {"question": "What does it sell for now?", "role": "other"}
+    case.script.answers |= {
+        "parse_goal": CHOICE, "find_gaps": [{"questions": [paid, worth]}],
+        "generate_plan": PLAN | {"steps": [STEP | {"action": "Put it up for sale"}]},
+        "amounts": {"amounts": [{"name": "profit if you sell", "formula": "F2 - F1"}]},
+        "weigh_options": WEIGHED,
+    }  # fmt: skip
+    seen = case.run("understand")
+    assert seen["understanding"]["options"] == ["Keep it", "Sell it"]
+    assert seen["understanding"]["success"] == []
+    case.run("questions")
+    case.answer((1, 6000), (2, 14000))
+    return case.run("plan")
+
+
+def test_a_choice_gets_a_recommendation(case):
+    plan = choose(case)["latest"]["plan"]
+    verdict = plan["verdict"]
+    assert (verdict["code"], verdict["choice"]) == ("recommended", "Sell it")
+    assert [o["option"] for o in plan["options"]] == ["Keep it", "Sell it"]
+    assert (plan["amounts"][0]["value"], plan["amounts"][0]["unit"]) == (8000, "SEK")
+    assert case.script.count("judge_feasibility") == case.script.count("check_numbers") == 0
+    asked = next(m for n, m in case.script.asked if n == "find_gaps")[1]["content"]
+    assert "Worth less once opened" in asked and "Never ask the user to compare" in asked
+
+
+def test_an_open_choice_says_what_is_missing(case):
+    open_choice = WEIGHED | {"choice": "Cannot tell", "missing": ["The price today"]}
+    # An invented number and a third option are sent back.
+    wrong = WEIGHED | {"choice": "Rent it out", "reasons": ["It gains 4000 SEK a year"]}
+    first = choose(case)
+    assert first["latest"]["plan"]["verdict"]["code"] == "recommended"
+    case.script.answers["weigh_options"] = [wrong, open_choice]
+    verdict = case.run("plan")["latest"]["plan"]["verdict"]
+    assert (verdict["code"], verdict["choice"]) == ("undetermined", None)
+    assert verdict["missing"] == ["The price today"]
 
 
 def test_too_little_is_impossible_before_any_plan(case):
@@ -212,6 +287,53 @@ def test_a_doubtful_calculation_cannot_make_the_goal_impossible(
     case.answer((2, 5000))
     plan = case.run("plan")["latest"]["plan"]
     assert (plan["verdict"]["code"], len(plan["checks"])) == (verdict, checks)
+
+
+def test_the_word_currency_becomes_the_currency(case):
+    # From a real run: the goal could not be planned because of this.
+    per = QUESTION | {"question": "What does it cost a month?", "unit": "currency per month"}
+    worth = QUESTION | {"question": "What is it worth?", "unit": "currency"}
+    case.script.answers["find_gaps"] = [{"questions": [worth, per]}]
+    case.run("understand")
+    asked = case.run("questions")["facts"][1:]
+    assert [f["unit"] for f in asked] == ["SEK", "SEK per month"]
+    assert case.script.count("find_gaps") == 1
+
+
+def test_the_name_of_an_answer_in_words_is_written_out(case):
+    # From a real run: a whole plan was lost over "F2" in one sentence.
+    words = QUESTION | {"question": "What matters most?", "input": "text", "unit": None}
+    case.script.answers["find_gaps"] = [{"questions": [words]}, {"questions": []}]
+    plan = case.script.answers["generate_plan"]
+    first = plan["steps"][0] | {"reason": "It follows F2"}
+    case.script.answers["generate_plan"] = plan | {"steps": [first, *plan["steps"][1:]]}
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, "Peace of mind"))
+    steps = case.run("plan")["latest"]["plan"]["steps"]
+    assert steps[0]["reason"] == "It follows “What matters most?”"
+
+
+def test_a_step_can_use_a_cost_that_the_user_gave(case):
+    # From a real run: the reference itself was refused as an unexplained name.
+    price = QUESTION | {"question": "What does the repair cost?", "role": "other"}
+    case.script.answers["find_gaps"] = [{"questions": [price]}, {"questions": []}]
+    plan = case.script.answers["generate_plan"]
+    paid = plan["steps"][0] | {"cost_fact": "F2", "pays_for": "the repair"}
+    case.script.answers["generate_plan"] = plan | {"steps": [paid, *plan["steps"][1:]]}
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, 3500))
+    assert case.run("plan")["latest"]["plan"]["steps"][0]["cost"]["low"] == 3500
+    assert case.script.count("generate_plan") == 1
+
+
+def test_one_bad_question_does_not_cost_the_others(case):
+    bad = QUESTION | {"question": "How heavy is it?", "unit": None}
+    case.script.answers["find_gaps"] = [{"questions": [QUESTION, bad]}] * 3
+    case.run("understand")
+    seen = case.run("questions")
+    assert [f["label"] for f in seen["facts"][1:]] == [QUESTION["question"]]
 
 
 def test_a_clock_time_is_asked_as_text(case):

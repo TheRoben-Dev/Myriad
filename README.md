@@ -3,13 +3,25 @@
 A local-first planning app for Mac. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 3 of 9 (first real plan).** Describe a goal, check how Myriad understood it, answer
-a few questions, and get a verdict and one plan with steps, risks and assumptions. Change an answer
-to get a new version. Everything runs on this computer. The app only uses the internet to download a
-model, and only when you ask it to.
+**Status: milestone 4 of 9 (your own files).** Describe a goal, check how Myriad understood it, answer
+a few questions, and get a verdict and one plan with steps, risks and assumptions. If the goal is to
+choose, such as keeping or selling something, you get the options side by side and a recommendation.
+Change an answer to get a new version.
 
-Times, costs and likelihoods are still estimates by the model, and are marked as such. Files, live
-data and published statistics come in later milestones.
+Attach files to a goal, and Myriad looks there before it asks you:
+
+| Kind | Formats |
+| --- | --- |
+| Tables | CSV, TSV, XLSX, JSON, Parquet |
+| Documents | PDF, DOCX, TXT, Markdown |
+| Images | PNG, JPG (only the text in them, read by macOS) |
+
+Each fact from a file shows its source. You confirm the uncertain ones, and choose when a file and
+your own words disagree.
+
+Everything runs on this computer. The app only uses the internet to download a model, and only when
+you ask it to. Times, costs and likelihoods are still estimates by the model, and are marked as such.
+Live data and published statistics come in later milestones.
 
 ## Open the app
 
@@ -42,7 +54,7 @@ installed app, so close that first.
 | Backend | `cd backend && uv run pytest` |
 | Interface | `cd app && npm test` |
 | App shell | `cd app/src-tauri && cargo test` |
-| Verdicts on 13 goals, with a real model (about 10 minutes) | see below |
+| Verdicts on 17 goals, with a real model (about 15 minutes) | see below |
 
 ```bash
 cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application Support/dev.roben.myriad" --model gemma-4-26b
@@ -59,6 +71,9 @@ goals are saved.
 | App shell, starts and stops the backend | `app/src-tauri/src` |
 | Backend | `backend/myriad` |
 | Model list, with sources and checksums | `backend/myriad/config/models.json` |
+| Reading files, and the guard around model-written SQL | `backend/myriad/files` |
+| Limits for files | `backend/myriad/config/files.py` |
+| Colours, shapes and timings for movement | `app/src/styles.css`, `app/src/motion.ts` |
 | Limits for memory and loading | `backend/myriad/config/memory.py` |
 | Prompts, one for each step | `backend/myriad/planning/prompts.py` |
 | Rules for the verdict | `backend/myriad/planning/verdict.py` |

@@ -22,7 +22,8 @@ export type VerdictCode =
   | "with_changes"
   | "unrealistic"
   | "impossible"
-  | "undetermined";
+  | "undetermined"
+  | "recommended";
 
 export type Project = {
   id: string;
@@ -37,6 +38,9 @@ export type Understanding = {
   target: string;
   success: string[];
   constraints: string[];
+  /** Only for a choice between things. */
+  options: string[];
+  matters: string[];
   deadline: string | null;
   currency: string | null;
   stakes: string[];
@@ -44,15 +48,46 @@ export type Understanding = {
 
 export type Fact = {
   number: number;
-  source: "goal" | "answer";
-  status: "asked" | "known" | "unknown";
+  source: "goal" | "answer" | "file";
+  /** unsure: found in a file, and waits for the user. unused: another value was chosen. */
+  status: "asked" | "known" | "unknown" | "unsure" | "unused";
   label: string;
   why: string | null;
-  input: "choice" | "number" | "date" | "text";
+  input: "choice" | "number" | "date" | "text" | "file";
   options: string[];
   unit: string | null;
   value: string | number | null;
+  evidence: Evidence | null;
+  conflicts_with: number | null;
 };
+
+export type Evidence = {
+  file_id: string;
+  file: string;
+  place: "page" | "section" | "sheet" | "text" | "image" | "table";
+  where: string;
+  quote: string | null;
+  sql: string | null;
+  /** In plain words. Missing for facts from before these were added. */
+  how?: string | null;
+  doubt?: string | null;
+  scanned: boolean;
+  file_changed_at: string;
+  found_at: string;
+};
+
+export type UserFile = {
+  id: string;
+  name: string;
+  status: "reading" | "ready" | "failed";
+  error: string | null;
+  tables: { name: string; rows: number }[];
+  notes: ("cut" | "scanned")[];
+  searched: { parts: number; read: number } | null;
+};
+
+/** What the user says about a value from a file. */
+export type Decision = { number: number; choice: "use" | "both" | "skip" };
 
 /** Where a number or a likelihood comes from. */
 export type Source = "calculated" | "estimate";
@@ -62,6 +97,7 @@ export type Reason = { code: string; values: Record<string, number | string>; te
 
 export type Verdict = {
   code: VerdictCode;
+  choice: string | null;
   source: Source;
   reasons: Reason[];
   change: Reason | null;
@@ -100,6 +136,8 @@ export type Plan = {
   days_left: number | null;
   budget: number | null;
   checks: Check[];
+  options: { option: string; good: string[]; bad: string[] }[];
+  amounts: { name: string; value: number; unit: string; formula: string }[];
   risks: {
     description: string;
     cause: string;
@@ -127,6 +165,7 @@ export type ProjectDetail = {
   stage: Stage;
   understanding: Understanding | null;
   facts: Fact[];
+  files: UserFile[];
   job: {
     kind: JobKind;
     state: "running" | "stopping" | "failed";
@@ -308,6 +347,12 @@ export const api = {
     request<void>("PUT", `/projects/${id}/understanding`, understanding),
   saveAnswers: (id: string, answers: GivenAnswer[]) =>
     request<void>("PUT", `/projects/${id}/answers`, answers),
+  saveDecisions: (id: string, decisions: Decision[]) =>
+    request<void>("PUT", `/projects/${id}/found`, decisions),
+  addFile: (id: string, path: string) =>
+    request<{ id: string }>("POST", `/projects/${id}/files`, { path }),
+  removeFile: (id: string, file: string) =>
+    request<void>("DELETE", `/projects/${id}/files/${file}`),
   plan: (id: string, version: number) =>
     request<SavedPlan>("GET", `/projects/${id}/plans/${version}`),
   models: () => request<Models>("GET", "/models"),

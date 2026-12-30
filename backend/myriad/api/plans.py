@@ -1,12 +1,14 @@
 """Routes for the interview and the plan."""
 
 from datetime import date
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ..db.plans import PlanStore
+from ..files.shelf import Shelf
 from ..models import ModelError
 from ..planning.numbers import numbers_in
 from ..planning.planner import Planner
@@ -26,11 +28,43 @@ class GivenAnswer(BaseModel):
     value: str | float | None = Field(default=None)
 
 
+class NewFile(BaseModel):
+    path: str = Field(max_length=4096)
+
+
+class Decision(BaseModel):
+    """What the user says about something found in a file. `use` replaces the value it conflicts
+    with, `both` keeps the two as different things, and `skip` leaves it out."""
+
+    number: int
+    choice: Literal["use", "both", "skip"]
+
+
+def _decide(facts: dict[int, Fact], decision: Decision) -> list[Fact]:
+    fact = facts[decision.number]
+    if decision.choice == "skip":
+        if fact.why and fact.conflicts_with is None:
+            # A question that the file tried to answer. The user is asked instead.
+            back = {"status": "asked", "source": "answer", "value": None, "evidence": None}
+            return [fact.model_copy(update=back)]
+        return [fact.model_copy(update={"status": "unused"})]
+    changed = [fact.model_copy(update={"status": "known"})]
+    other = facts.get(fact.conflicts_with or 0)
+    if other and decision.choice == "use":
+        if other.source == "goal":
+            # The goal's own words would still say something else.
+            raise ModelError("change_goal_instead", other.label)
+        changed.append(other.model_copy(update={"status": "unused"}))
+    return changed
+
+
 def _checked(fact: Fact, value: str | float | None) -> Fact:
     if isinstance(value, str):
         value = value.strip()[:2000]
+    # From now on it is the user's own answer, also if it came from a file.
+    own = {"source": "goal" if fact.source == "goal" else "answer", "evidence": None}
     if value in (None, ""):
-        return fact.model_copy(update={"status": "unknown", "value": None})
+        return fact.model_copy(update=own | {"status": "unknown", "value": None})
     try:
         if fact.input == "number":
             value = float(value)
@@ -42,7 +76,7 @@ def _checked(fact: Fact, value: str | float | None) -> Fact:
             raise ValueError
     except ValueError as error:
         raise ModelError("wrong_answer", fact.label) from error
-    return fact.model_copy(update={"status": "known", "value": value})
+    return fact.model_copy(update=own | {"status": "known", "value": value})
 
 
 def _follow_goal(facts: list[Fact], before: Understanding, after: Understanding) -> list[Fact]:
@@ -60,7 +94,7 @@ def _follow_goal(facts: list[Fact], before: Understanding, after: Understanding)
     return [f.model_copy(update={"status": "unknown", "value": None}) for f in gone]
 
 
-def plan_routes(plans: PlanStore, planner: Planner) -> APIRouter:
+def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
     routes = APIRouter(prefix="/projects/{project_id}")
 
     def must_exist(project_id: str) -> None:
@@ -93,6 +127,7 @@ def plan_routes(plans: PlanStore, planner: Planner) -> APIRouter:
             "stage": plans.stage(project_id),
             "understanding": understanding,
             "facts": plans.facts(project_id),
+            "files": shelf.store.files(project_id),
             "job": job,
             "blocker": early,
             "blocker_checks": found[1] if found else [],
@@ -126,6 +161,29 @@ def plan_routes(plans: PlanStore, planner: Planner) -> APIRouter:
         if any(a.number not in facts for a in answers):
             raise HTTPException(404, "No such question")
         plans.save_facts(project_id, [_checked(facts[a.number], a.value) for a in answers])
+        planner.blockers.pop(project_id, None)
+
+    @routes.put("/found", status_code=204)
+    def decide(project_id: str, decisions: list[Decision]) -> None:
+        must_be_still(project_id)
+        for decision in decisions:
+            facts = {f.number: f for f in plans.facts(project_id)}
+            if decision.number not in facts or facts[decision.number].source != "file":
+                raise HTTPException(404, "Nothing found with this number")
+            plans.save_facts(project_id, _decide(facts, decision))
+        planner.blockers.pop(project_id, None)
+
+    @routes.post("/files", status_code=201)
+    def add_file(project_id: str, new: NewFile) -> dict:
+        must_exist(project_id)
+        return {"id": shelf.add(project_id, Path(new.path)).id}
+
+    @routes.delete("/files/{file_id}", status_code=204)
+    def remove_file(project_id: str, file_id: str) -> None:
+        must_be_still(project_id)
+        if not shelf.remove(project_id, file_id):
+            raise HTTPException(404, "No such file")
+        plans.drop_file(project_id, file_id)
         planner.blockers.pop(project_id, None)
 
     @routes.get("/plans/{version}")

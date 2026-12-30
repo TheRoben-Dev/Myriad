@@ -14,15 +14,18 @@ from .calculate import (
     BadFormula,
     deadline_date,
     numeric_values,
+    run_amount,
     run_check,
     steps_with_ranges,
     total_cost,
     total_days,
 )
+from .evidence import Search
 from .numbers import numbers_in, percentages, unsupported
 from .schemas import (
     Answer,
     Assessment,
+    CalculatedAmount,
     Check,
     CheckReview,
     Critique,
@@ -33,6 +36,7 @@ from .schemas import (
     HarmReview,
     ParsedGoal,
     Plan,
+    ProposedAmounts,
     ProposedChecks,
     Question,
     Questions,
@@ -40,9 +44,10 @@ from .schemas import (
     Role,
     Understanding,
     Verdict,
+    Weighing,
 )
 from .units import amount, is_calendar, with_period
-from .verdict import blocker, budget_of, decide
+from .verdict import blocker, budget_of, decide, recommend
 
 
 def _texts(value) -> Iterable[str]:
@@ -50,7 +55,8 @@ def _texts(value) -> Iterable[str]:
         yield value
     elif isinstance(value, Answer):
         for name in type(value).model_fields:
-            yield from _texts(getattr(value, name))
+            if name != "cost_fact":  # the name of a fact, which the user never sees
+                yield from _texts(getattr(value, name))
     elif isinstance(value, list):
         for item in value:
             yield from _texts(item)
@@ -59,7 +65,13 @@ def _texts(value) -> Iterable[str]:
 def supported_numbers(understanding: Understanding, facts: list[Fact], today: date) -> set[float]:
     """The numbers a text may contain: from the goal, the answers and the calendar."""
     allowed: set[float] = set()
-    texts = [understanding.target, *understanding.success, *understanding.constraints]
+    texts = [
+        understanding.target,
+        *understanding.success,
+        *understanding.constraints,
+        *understanding.options,
+        *understanding.matters,
+    ]
     for fact in facts:
         texts.append(fact.label)
         if fact.status == "known":
@@ -102,6 +114,7 @@ def invented(answer, allowed: set[float], *, fields: str = "the texts") -> list[
 # The start of every month in English and Swedish, and no unit at all.
 _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "sep", "oct", "okt",
            "nov", "dec")  # fmt: skip
+_MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
 _IMPOSSIBLE = re.compile(r"\b(?:impossible|omöjlig\w*)\b", re.IGNORECASE)
 _VERDICT = re.compile(
     r"\b(?:(?:im|un)?possible|(?:un)?realistic|(?:in|un)?feasible|(?:o)?möjligt?|(?:o)?realistiskt?"
@@ -148,8 +161,9 @@ class Pipeline:
             cancelled=self._cancelled,
             names={
                 f.ref: f"{prompts.number_text(f.value)} {f.unit or ''}".strip()
-                for f in facts
                 if f.status == "known" and isinstance(f.value, int | float)
+                else f"“{f.label}”"
+                for f in facts
             },
             **options,
         )
@@ -182,7 +196,17 @@ class Pipeline:
             allowed = in_goal | {self.today.year}
             if day := parsed.deadline.date:
                 allowed |= numbers_in(day.replace("-", " "))
-            described = [parsed.target, *parsed.success, *parsed.constraints]
+            if len(parsed.options) == 1:
+                problems.append("options must list everything to choose between, or be empty")
+            if not parsed.options and not parsed.success:
+                problems.append("success is empty")
+            described = [
+                parsed.target,
+                *parsed.success,
+                *parsed.constraints,
+                *parsed.options,
+                *parsed.matters,
+            ]
             return problems + invented(described, allowed)
 
         parsed = self._ask(
@@ -200,8 +224,11 @@ class Pipeline:
             parsed.harm = review.harm
         understanding = Understanding(
             target=parsed.target,
-            success=parsed.success,
+            # That a choice has been made says nothing about how to make it.
+            success=[] if parsed.options else parsed.success,
             constraints=parsed.constraints,
+            options=list(dict.fromkeys(parsed.options)),
+            matters=parsed.matters if parsed.options else [],
             deadline=deadline_date(parsed.deadline, self.today),
             currency=parsed.currency,
             stakes=sorted(set(parsed.stakes)),
@@ -243,7 +270,15 @@ class Pipeline:
 
     # Interview
 
-    def questions(self, understanding: Understanding, facts: list[Fact]) -> list[Fact]:
+    def search(self, understanding: Understanding) -> Search:
+        """Looks for facts in the user's files."""
+        self._progress("read_files")
+        return Search(self._ask, understanding, self.today, self.language)
+
+    def questions(
+        self, understanding: Understanding, facts: list[Fact], files: Iterable[str] = ()
+    ) -> list[Fact]:
+        """`files` are the names of files that have been read already."""
         self._progress("find_gaps")
         asked = [f for f in facts if f.source == "answer"]
         limit = min(QUESTIONS_PER_ROUND, QUESTIONS_MAX - len(asked))
@@ -253,31 +288,59 @@ class Pipeline:
         def asked_before(question: Question) -> bool:
             return any(same_question(question.question, f.label) for f in facts)
 
+        first = []
+        if understanding.options and not understanding.matters and not asked:
+            question, why = prompts.WHAT_MATTERS[self.language]
+            limit -= 1
+            first = [
+                Question(
+                    question=question, why=why, impact="high", input="text", options=[], unit=None,
+                    role="other",
+                )
+            ]  # fmt: skip
+        currency = understanding.currency or "EUR"
+
+        def problem(q: Question) -> str | None:
+            if q.input == "number" and ":" in (q.unit or ""):
+                q.input = "text"  # a time such as 3:45 is not one number
+            if q.input == "number" and q.unit:
+                # The model often writes the word instead of which currency it is.
+                q.unit = _MONEY.sub(currency, q.unit).strip()
+            if q.input == "choice" and not 2 <= len(set(q.options)) <= 6:
+                return f'"{q.question}" needs 2 to 6 different options'
+            if q.input == "number" and not q.unit:
+                return f'"{q.question}" needs a unit, such as {currency} or hours per week'
+            return None
+
         def check(answer: Questions) -> list[str]:
-            problems = []
-            for q in answer.questions:
-                if q.input == "number" and ":" in (q.unit or ""):
-                    q.input = "text"  # a time such as 3:45 is not one number
-                if q.input == "choice" and not 2 <= len(set(q.options)) <= 6:
-                    problems.append(f'"{q.question}" needs 2 to 6 different options')
-                if q.input == "number" and (q.unit or "").strip().lower() in ("", "currency"):
-                    problems.append(f'"{q.question}" needs a unit')
-            return problems
+            return [text for q in answer.questions if (text := problem(q))]
+
+        def drop_wrong(answer: Questions) -> None:
+            """One bad question must not cost the user the good ones."""
+            answer.questions = [q for q in answer.questions if not problem(q)]
 
         user = (
             prompts.situation(understanding, facts, self.today)
             + "\n<earlier_questions>\n"
             + ("\n".join(f"- {f.label}" for f in asked) or "- none")
-            + "\n</earlier_questions>"
+            + "\n</earlier_questions>\n<files_already_read>\n"
+            + ("\n".join(f"- {name}" for name in files) or "- none")
+            + "\n</files_already_read>"
         )
         answer = self._ask(
             "find_gaps",
             user,
-            prompts.NEXT_QUESTIONS.format(limit=limit, currency=understanding.currency or "EUR"),
+            prompts.NEXT_QUESTIONS.format(limit=limit, currency=currency)
+            + (
+                prompts.CHOOSE_QUESTIONS.format(language=prompts.LANGUAGES[self.language])
+                if understanding.options
+                else ""
+            ),
             Questions,
             understanding.stakes,
             facts,
             check=check,
+            without=drop_wrong,
         )
         rank = {"high": 0, "medium": 1, "low": 2}
         # A question with little influence on the plan is not worth the user's time.
@@ -299,7 +362,7 @@ class Pipeline:
                 unit=with_period(q.unit, q.question) if q.input == "number" else None,
                 role=self._role(q),
             )
-            for n, q in enumerate(useful[:limit], start)
+            for n, q in enumerate(first + useful[:limit], start)
         ]
 
     @staticmethod
@@ -315,6 +378,8 @@ class Pipeline:
     def checks(self, understanding: Understanding, facts: list[Fact]) -> list[Check]:
         """Calculations on the user's own numbers. A broken one is reviewed separately, because
         it can make the goal impossible."""
+        if understanding.options:
+            return []  # there is no target to fall short of
         left = (understanding.deadline - self.today).days if understanding.deadline else None
         values = numeric_values(facts, left)
         if len(values) < 2:
@@ -372,6 +437,30 @@ class Pipeline:
             for value in (c.needed, c.available):
                 allowed |= {value, round(value), float(prompts.number_text(value))}
 
+        options, amounts, weighing, carry_out = [], [], None, ""
+        if understanding.options:
+            amounts = self._amounts(understanding, facts, situation)
+            situation += "\n" + prompts.amounts_text(amounts)
+            for a in amounts:
+                shown = float(prompts.number_text(a.value))
+                # A loss is written without its minus sign.
+                allowed |= {abs(a.value), abs(round(a.value)), abs(shown)}
+            weighing = self._weigh(understanding, facts, situation, allowed)
+            options = weighing.options
+            situation += "\n" + prompts.choice_text(weighing)
+            chosen = weighing.choice in understanding.options
+            carry_out = prompts.PLAN_CHOICE if chosen else prompts.PLAN_UNDECIDED
+
+        def drop_references(answer: GeneratedPlan) -> None:
+            """The size that the model chose is used when it points at something without a cost."""
+            for n, step in enumerate(answer.steps, 1):
+                step.after = [earlier for earlier in step.after if 1 <= earlier < n]
+                if self._plan_problems(
+                    answer.model_copy(update={"steps": [step.model_copy(update={"after": []})]}),
+                    facts, allowed, (understanding.currency or "").lower(),
+                ):  # fmt: skip
+                    step.cost_fact = None
+
         self._progress("generate_plan")
         generated = self._ask(
             "generate_plan",
@@ -379,13 +468,15 @@ class Pipeline:
             prompts.GENERATE_PLAN.format(
                 currency=understanding.currency or "the user's currency",
                 language=prompts.LANGUAGES[self.language],
-            ),
+            )
+            + carry_out,
             GeneratedPlan,
             stakes,
             facts,
             check=lambda answer: self._plan_problems(
                 answer, facts, allowed, (understanding.currency or "").lower()
             ),
+            without=drop_references,
             max_tokens=3500,
         )
         steps = steps_with_ranges(generated.steps, facts)
@@ -425,6 +516,123 @@ class Pipeline:
             max_tokens=3500,
         )
 
+        if weighing:
+            verdict, urgent = recommend(weighing, understanding.options), weighing.urgent_safety
+        else:
+            verdict, urgent = self._judge(
+                understanding, facts, checks, days, cost, situation, allowed
+            )
+
+        plan = Plan(
+            verdict=verdict,
+            summary=None,
+            urgent_safety=(urgent or "").strip() or None,
+            title=generated.title,
+            approach=generated.approach,
+            steps=steps,
+            total_days=days,
+            total_cost=cost,
+            days_left=(understanding.deadline - self.today).days
+            if understanding.deadline
+            else None,
+            budget=budget_of(facts),
+            checks=checks,
+            options=options,
+            amounts=amounts,
+            risks=critique.risks,
+            side_effects=critique.side_effects,
+            assumptions=critique.hidden_assumptions,
+            understanding=understanding,
+            facts=facts,
+        )
+        plan.summary = self._explain(plan, critique, allowed)
+        return plan
+
+    def _amounts(
+        self, understanding: Understanding, facts: list[Fact], situation: str
+    ) -> list[CalculatedAmount]:
+        """Sums that separate the options, such as a profit. The model never calculates them."""
+        values = numeric_values(facts, None)
+        self._progress("weigh_options")
+        if len(values) < 2:
+            return []
+        results: list[CalculatedAmount] = []
+
+        def check(answer: ProposedAmounts) -> list[str]:
+            results.clear()
+            problems = []
+            for proposed in answer.amounts:
+                try:
+                    results.append(run_amount(proposed, values))
+                except BadFormula as error:
+                    problems.append(f'"{proposed.name}": {error}, or leave it out')
+            return problems
+
+        user = f"{situation}\n<numbers>\n{', '.join(values)}\n</numbers>"
+        try:
+            self._ask("weigh_options", user, prompts.PROPOSE_AMOUNTS, ProposedAmounts, check=check)
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+        return results
+
+    def _weigh(
+        self, understanding: Understanding, facts: list[Fact], situation: str, allowed: set[float]
+    ) -> Weighing:
+        self._progress("weigh_options")
+        listed = {" ".join(o.split()).casefold().rstrip("."): o for o in understanding.options}
+
+        def as_listed(text: str) -> str:
+            """The model shortens and rewords, so the listed option with the most of its words is
+            meant, if there is only one."""
+            if exact := listed.get(" ".join(text.split()).casefold().rstrip(".")):
+                return exact
+            words = set(re.findall(r"\w+", text.lower()))
+            shared = [
+                (len(words & set(re.findall(r"\w+", o.lower()))), o) for o in understanding.options
+            ]
+            most = max(shared)[0]
+            meant = [o for n, o in shared if n == most and n >= len(words) / 2]
+            return meant[0] if len(meant) == 1 else text
+
+        def check(answer: Weighing) -> list[str]:
+            answer.choice = as_listed(answer.choice)
+            for option in answer.options:
+                option.option = as_listed(option.option)
+            problems = invented(answer, allowed)
+            if sorted(o.option for o in answer.options) != sorted(understanding.options):
+                names = "; ".join(understanding.options)
+                problems.append(f"options must be these, word for word, once each: {names}")
+            if answer.choice not in understanding.options:
+                if answer.choice.casefold() != "cannot tell":
+                    problems.append(
+                        'choice must be a listed option word for word, or "cannot tell"'
+                    )
+                elif not answer.missing:
+                    problems.append("missing must list the facts that would settle it")
+            return problems
+
+        def drop_invented(answer: Weighing) -> None:
+            answer.reasons = [r for r in answer.reasons if not invented(r, allowed)]
+            for option in answer.options:
+                option.good = [t for t in option.good if not invented(t, allowed)]
+                option.bad = [t for t in option.bad if not invented(t, allowed)]
+
+        return self._ask(
+            "weigh_options",
+            situation,
+            prompts.WEIGH_OPTIONS,
+            Weighing,
+            understanding.stakes,
+            facts,
+            check=check,
+            without=drop_invented,
+            max_tokens=2000,
+        )
+
+    def _judge(
+        self, understanding, facts, checks, days, cost, situation, allowed
+    ) -> tuple[Verdict, str | None]:
         self._progress("judge_feasibility")
 
         def assessment_problems(answer: Assessment) -> list[str]:
@@ -446,7 +654,7 @@ class Pipeline:
             situation,
             prompts.ASSESS_GOAL,
             Assessment,
-            stakes,
+            understanding.stakes,
             facts,
             check=assessment_problems,
             wording=lambda a: claims(a, _IMPOSSIBLE),
@@ -456,29 +664,7 @@ class Pipeline:
         fitting = [r for r in assessment.reasons if not _IMPOSSIBLE.search(r)]
         assessment.reasons = fitting or assessment.reasons
         verdict = decide(understanding, facts, checks, days, cost, assessment, self.today)
-
-        plan = Plan(
-            verdict=verdict,
-            summary=None,
-            urgent_safety=(assessment.urgent_safety or "").strip() or None,
-            title=generated.title,
-            approach=generated.approach,
-            steps=steps,
-            total_days=days,
-            total_cost=cost,
-            days_left=(understanding.deadline - self.today).days
-            if understanding.deadline
-            else None,
-            budget=budget_of(facts),
-            checks=checks,
-            risks=critique.risks,
-            side_effects=critique.side_effects,
-            assumptions=critique.hidden_assumptions,
-            understanding=understanding,
-            facts=facts,
-        )
-        plan.summary = self._explain(plan, critique, allowed)
-        return plan
+        return verdict, assessment.urgent_safety
 
     def _plan_problems(
         self, answer: GeneratedPlan, facts: list[Fact], allowed: set[float], currency: str
@@ -490,6 +676,7 @@ class Pipeline:
             if f.status == "known"
             and f.role != "spending_limit"
             and isinstance(f.value, int | float)
+            and f.value >= 0
             and amount(1, f.unit).dimensions == {currency: 1}
         }
         for n, step in enumerate(answer.steps, 1):

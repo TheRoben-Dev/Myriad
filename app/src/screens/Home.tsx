@@ -1,28 +1,41 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type Project } from "../api";
+import { api, type Problem, type Project } from "../api";
 import { Core } from "../components/Core";
-import { Sphere, type Tone } from "../components/Sphere";
+import { Emblem, type Tone } from "../components/Emblem";
+import { change } from "../motion";
+import { chooseFiles, fileName } from "../components/Files";
+import { asProblem } from "../components/ProblemText";
 
 const tone = ({ verdict }: Project): Tone => {
   if (!verdict) return "open";
-  if (verdict === "feasible" || verdict === "with_changes") return "good";
+  if (verdict === "recommended" || verdict === "feasible" || verdict === "with_changes") return "good";
   return verdict === "undetermined" ? "unclear" : "bad";
 };
+/** How much of the cube is filled: understood, asked about, ready, planned. */
+const FILLED: Record<Project["stage"], number> = {
+  new: 0, declined: 0, support: 0, understood: 2, interview: 4, ready: 8, blocked: 8, planned: 12,
+};
 
-export function Home({ onOpen }: { onOpen: (id: string) => void }) {
+export function Home(props: {
+  start: Project[];
+  /** The goal that was open last. Its title glides back into the list. */
+  left?: string;
+  onOpen: (id: string, problem?: Problem) => Promise<void>;
+}) {
   const { t, i18n } = useTranslation();
   const [goal, setGoal] = useState("");
-  const [projects, setProjects] = useState<Project[] | null>(null);
-  // The goal that is pointed at is the lit one. At first it is the latest.
-  const [lit, setLit] = useState<string | null>(null);
+  const [projects, setProjects] = useState(props.start);
+  const [moving, setMoving] = useState(props.left);
+  const [files, setFiles] = useState<string[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [problem, setProblem] = useState<"saveFailed" | "deleteFailed" | null>(null);
+  const [problem, setProblem] = useState<"saveFailed" | "deleteFailed" | "openFailed" | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    api.projects().then(setProjects, () => setProjects([]));
-  }, []);
+  const open = (id: string) => {
+    setMoving(id);
+    props.onOpen(id).catch(() => setProblem("openFailed"));
+  };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -31,9 +44,13 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
     setProblem(null);
     try {
       const project = await api.createProject(goal);
+      let refused: Problem | undefined;
+      for (const path of files) {
+        await api.addFile(project.id, path).catch((error) => (refused = asProblem(error)));
+      }
       // If this fails, the goal is saved and its page offers to start again.
       await api.run(project.id, "understand", i18n.language).catch(() => {});
-      onOpen(project.id);
+      await props.onOpen(project.id, refused);
     } catch {
       setProblem("saveFailed");
       setSaving(false);
@@ -44,7 +61,7 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
     setProblem(null);
     try {
       await api.deleteProject(id);
-      setProjects((all) => (all ?? []).filter((p) => p.id !== id));
+      change(() => setProjects((all) => all.filter((p) => p.id !== id)));
     } catch {
       setProblem("deleteFailed");
     } finally {
@@ -76,8 +93,34 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
           <button className="primary" disabled={!goal.trim() || saving}>
             {t("home.save")}
           </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const more = await chooseFiles(t("files.filter")).catch(() => []);
+              change(() => setFiles((all) => [...new Set([...all, ...more])]));
+            }}
+          >
+            {t("home.attach")}
+          </button>
           <p className="quiet">{t("home.notice")}</p>
         </div>
+        {files.length > 0 && (
+          <ul className="attached">
+            {files.map((path) => (
+              <li key={path}>
+                {fileName(path)}
+                <button
+                  type="button"
+                  className="plain"
+                  aria-label={t("files.removeThis", { name: fileName(path) })}
+                  onClick={() => change(() => setFiles((all) => all.filter((p) => p !== path)))}
+                >
+                  {t("files.remove")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </form>
       {problem && (
         <p className="problem" role="alert">
@@ -85,24 +128,27 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
         </p>
       )}
       <h2>{t("home.recent")}</h2>
-      {projects?.length === 0 && <p className="quiet">{t("home.empty")}</p>}
+      {projects.length === 0 && <p className="quiet">{t("home.empty")}</p>}
       <ul className="goals">
-        {projects?.map((project) => (
-          <li
-            key={project.id}
-            className={project.id === (lit ?? projects[0].id) ? "lit" : undefined}
-            onPointerEnter={() => setLit(project.id)}
-            onFocus={() => setLit(project.id)}
-          >
-            <button className="goal" onClick={() => onOpen(project.id)}>
-              <span className="title">{project.goal}</span>
-              <span className="quiet">
-                {project.verdict
-                  ? t(`verdict.short.${project.verdict}`)
-                  : t(`home.stage.${project.stage}`)}
-                {" · "}
-                {date.format(new Date(project.updated_at))}
+        {projects.map((project) => (
+          <li key={project.id} style={{ viewTransitionName: `goal-${project.id}` }}>
+            <button className="goal" onClick={() => open(project.id)}>
+              <Emblem tone={tone(project)} filled={FILLED[project.stage]} />
+              <span className="title">
+                <span
+                  className={project.id === moving ? "words moving" : "words"}
+                >
+                  {project.goal}
+                </span>
+                <span className="quiet">
+                  {project.verdict
+                    ? t(`verdict.short.${project.verdict}`)
+                    : t(`home.stage.${project.stage}`)}
+                  {" · "}
+                  {date.format(new Date(project.updated_at))}
+                </span>
               </span>
+              <span className="go">{t("home.open")} →</span>
             </button>
             {confirming === project.id ? (
               <span className="confirm">
@@ -122,9 +168,6 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
                 {t("home.delete")}
               </button>
             )}
-            <button className="world" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(project.id)}>
-              <Sphere tone={tone(project)} open={project.id === (lit ?? projects[0].id)} />
-            </button>
           </li>
         ))}
       </ul>

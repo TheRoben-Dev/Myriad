@@ -38,7 +38,10 @@
       "planned": "Has a plan",
       "declined": "Not planned",
       "support": "Not planned"
-    }
+    },
+    "attach": "Attach files",
+    "open": "Open",
+    "openFailed": "The goal could not be opened. Try again."
   },
   "computer": {
     "title": "This computer",
@@ -179,10 +182,23 @@
     "answer_failed": "The model could not answer.",
     "other": "Something went wrong. Try again.",
     "already_planning": "Myriad is already working on a goal. Wait for it to finish, or stop it first.",
-    "bad_answer": "The model did not give a usable answer after three tries. Try again, or use a larger model. Your answers are saved.",
+    "bad_answer": "The model did not give a usable answer after three tries. Try again. If it happens again, describe the goal in other words. Your answers are saved.",
     "planning_failed": "The planning stopped because of an error. Your answers are saved.",
     "not_understood": "Myriad has not read this goal yet.",
-    "wrong_answer": "This answer could not be used. Check it and try again."
+    "wrong_answer": "This answer could not be used. Check it and try again.",
+    "file_kind": "Myriad cannot read this kind of file. It reads CSV, TSV, Excel, JSON, Parquet, PDF, Word, text, Markdown, PNG and JPG.",
+    "file_too_large": "The file is larger than 300 MB.",
+    "file_unreadable": "Myriad is not allowed to open this file.",
+    "file_added_already": "This file has been added already.",
+    "too_many_files": "A goal can have at most 20 files. Remove one first.",
+    "file_broken": "The file could not be read. It may be damaged.",
+    "file_empty": "The file is empty.",
+    "file_locked": "The file is locked with a password.",
+    "file_too_slow": "Reading took too long and was stopped.",
+    "no_text": "No text was found in the pictures.",
+    "no_image_reader": "Myriad cannot read text in pictures on this computer yet.",
+    "interrupted": "Myriad was closed while it was reading. Add the file again.",
+    "change_goal_instead": "Your goal says something else. Change the goal if the file is right."
   },
   "project": {
     "back": "All goals",
@@ -213,7 +229,11 @@
     "limits": "Limits",
     "lines": "One per line.",
     "deadline": "Deadline",
-    "currency": "Currency"
+    "currency": "Currency",
+    "question": "What you want to decide",
+    "options": "Choose between",
+    "matters": "What matters to you",
+    "mattersNote": "What you hope for, worry about or prefer. One per line."
   },
   "interview": {
     "why": "Why: {{why}}",
@@ -224,7 +244,30 @@
     "from_goal": "From your goal",
     "from_answer": "Your answer",
     "count": "Question {{number}} of {{total}}",
-    "changeThis": "Change your answer: {{answer}}"
+    "changeThis": "Change your answer: {{answer}}",
+    "from_file": "From your file",
+    "notConfirmed": "Not confirmed",
+    "notUsed": "Not used: {{value}}",
+    "your_goal": "your goal",
+    "your_answer": "your answer",
+    "your_file": "{{file}}",
+    "use": "Yes, use it",
+    "skip": "No, leave it out",
+    "askMe": "No, ask me instead",
+    "both": "Both, they are different things",
+    "found": "In {{file}} I found:",
+    "useIt": "Should I use this in your plan?",
+    "calculated": "I worked it out from the rows in the table.",
+    "unsure": "I am asking because I am not sure that I understood the file right.",
+    "because": "I am asking because this is unclear: {{doubt}}",
+    "says": "The file says: “{{quote}}”",
+    "differs": "I found two different answers for this:",
+    "inFile": "In {{file}}",
+    "inOther": "In {{other}}",
+    "which": "Which one should I use?",
+    "useThis": "{{value}} (from {{file}})",
+    "keepOther": "{{value}} (from {{other}})",
+    "goalFixed": "If {{value}} is right, change it in your goal at the top of the page."
   },
   "work": {
     "loading": "Loading the model…",
@@ -245,8 +288,12 @@
       "generate_plan": "Write the plan",
       "critique_plan": "Challenge it",
       "judge_feasibility": "Judge the goal",
-      "explain": "Sum it up"
-    }
+      "explain": "Sum it up",
+      "read_files": "Search your files",
+      "weigh_options": "Weigh the options"
+    },
+    "read_files": "Looking for answers in your files…",
+    "weigh_options": "Weighing the options…"
   },
   "verdict": {
     "feasible": "This goal is feasible.",
@@ -263,8 +310,12 @@
       "with_changes": "Feasible with changes",
       "unrealistic": "Unrealistic",
       "impossible": "Impossible as stated",
-      "undetermined": "Can't be determined"
-    }
+      "undetermined": "Can't be determined",
+      "recommended": "Has a recommendation"
+    },
+    "recommended": "Recommendation: {{choice}}",
+    "undecided": "There is not enough to choose yet.",
+    "wouldChange": "What would change this"
   },
   "reasons": {
     "deadline_passed": "The deadline, {{date}}, has passed.",
@@ -339,6 +390,46 @@
     "sideEffects": "Side effects",
     "good": "Good:",
     "bad": "Bad:",
-    "assumptions": "What the plan takes for granted"
+    "assumptions": "What the plan takes for granted",
+    "compare": "The options side by side",
+    "for": "Speaks for it",
+    "against": "Speaks against it",
+    "recommended": "Recommended",
+    "amounts": "Calculated from your numbers"
+  },
+  "files": {
+    "title": "Your files",
+    "empty": "Add a budget, a contract, notes or a photo of a page, and Myriad looks for the answers there.",
+    "add": "Add files",
+    "filter": "Tables, documents and pictures",
+    "remove": "Remove",
+    "removeThis": "Remove {{name}}",
+    "removeNote": "What Myriad found in it is removed too. Your own file is not touched.",
+    "reading": "Reading…",
+    "new": "Not searched yet",
+    "searched": "Searched",
+    "partly": "Searched the {{read}} most relevant of {{parts}} parts",
+    "table_one": "{{name}}: {{rows}} row",
+    "table_other": "{{name}}: {{rows}} rows",
+    "note": {
+      "cut": "Only the first part was read, because the file is very long",
+      "scanned": "Text was read from pictures"
+    },
+    "from": "From {{file}}",
+    "place": {
+      "page": "page {{where}}",
+      "section": "under “{{where}}”",
+      "sheet": "sheet {{where}}",
+      "text": "{{where}}",
+      "image": "{{where}}",
+      "table": "{{where}}"
+    },
+    "calculated": "Show calculation",
+    "scanned": "This text was read from a picture, so characters can be wrong.",
+    "dates": "File last changed {{changed}}. Found {{found}}.",
+    "attached_one": "{{count}} file chosen",
+    "attached_other": "{{count}} files chosen",
+    "choose": "Choose a file",
+    "source": "Show source"
   }
 }

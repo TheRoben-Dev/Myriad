@@ -61,6 +61,10 @@ def _fields(value, name=""):
                 "pays_for",
                 "way_around",
                 "urgent_safety",
+                "answers",
+                "sql",
+                "formula",
+                "options",
             ):
                 yield from _fields(getattr(value, field), f"{name}.{field}".strip("."))
     elif isinstance(value, list):
@@ -90,7 +94,14 @@ def _write_out(value, names: dict[str, str]):
                 if isinstance(item, Answer):
                     _write_out(item, names)
             setattr(value, field, [written(i) if isinstance(i, str) else i for i in old])
-        elif isinstance(old, str) and field not in ("cost_fact", "needed", "available"):
+        elif isinstance(old, str) and field not in (
+            "cost_fact",
+            "needed",
+            "available",
+            "answers",
+            "sql",
+            "formula",
+        ):
             setattr(value, field, written(old))
 
 

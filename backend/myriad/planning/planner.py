@@ -7,11 +7,14 @@ from collections.abc import Callable
 from datetime import date
 
 from ..db.plans import PlanStore
+from ..files.shelf import Shelf
+from ..files.tables import query
 from ..inference.base import Cancelled
 from ..inference.runtime import Runtime
 from ..models import ModelError
+from .evidence import Source
 from .pipeline import Pipeline
-from .schemas import Check, Verdict
+from .schemas import Check, Fact, Understanding, Verdict
 
 log = logging.getLogger("myriad.planning")
 
@@ -29,12 +32,15 @@ class Planner:
         self,
         plans: PlanStore,
         runtime: Runtime,
+        shelf: Shelf,
         *,
         currency: Callable[[], str | None] = lambda: None,
         today: Callable[[], date] = date.today,
     ):
         self.plans = plans
         self.runtime = runtime
+        self.shelf = shelf
+        self._steps: list[str] = []
         self._currency = currency
         self._today = today
         self._lock = threading.Lock()
@@ -54,7 +60,7 @@ class Planner:
         return {
             "kind": self.kind,
             "state": self.state,
-            "steps": STEPS[self.kind],
+            "steps": self._steps,
             "step": self.step,
             "loading": self.runtime.state == "loading",
             "error": self.error.as_dict() if self.error else None,
@@ -73,7 +79,13 @@ class Planner:
         with self._lock:
             if self.running_project:
                 raise ModelError("already_planning")
-            self.project_id, self.kind, self.step = project_id, kind, STEPS[kind][0]
+            self._steps = [*STEPS[kind]]
+            understanding = self.plans.understanding(project_id)
+            if kind == "plan" and understanding and understanding.options:
+                self._steps = ["weigh_options", "generate_plan", "critique_plan", "explain"]
+            if kind != "understand" and self._new_files(project_id):
+                self._steps.insert(0, "read_files")
+            self.project_id, self.kind, self.step = project_id, kind, self._steps[0]
             self.state, self.error = "running", None
             self._cancel = threading.Event()
 
@@ -132,14 +144,36 @@ class Planner:
             understanding.currency = self._currency()
         self.blockers.pop(project_id, None)
         self.plans.start_over(project_id, understanding, facts)
+        for file in self.shelf.store.files(project_id):
+            self.shelf.store.set_searched(file.id, None)
 
     def _questions(self, pipeline: Pipeline, project_id: str) -> None:
         understanding, facts = self._known(project_id)
-        new = pipeline.questions(understanding, facts)
-        self.plans.save_facts(project_id, new, "interview" if new else "ready")
+        facts = self._read_files(pipeline, project_id, understanding, facts)
+        files = [f for f in self.shelf.store.files(project_id) if f.status == "ready"]
+        new = pipeline.questions(understanding, facts, [f.name for f in files])
+        if new and files:
+            # Nothing is asked that a file can answer.
+            search = pipeline.search(understanding)
+            for file in files:
+                wanted = [q for q in new if q.status == "asked" and q.input != "file"]
+                if not wanted:
+                    break
+                source = self._source(project_id, file)
+                found, _ = search(source, [*facts, *new], wanted)
+                new = list(({f.number: f for f in new} | {f.number: f for f in found}).values())
+        self.plans.save_facts(project_id, new)
+        self.plans.set_stage(project_id, "interview" if self._waiting(project_id) else "ready")
 
     def _plan(self, pipeline: Pipeline, project_id: str, go_on: bool) -> None:
         understanding, facts = self._known(project_id)
+        if self._new_files(project_id):
+            self._read_files(pipeline, project_id, understanding, facts)
+            if any(f.status == "unsure" for f in self.plans.facts(project_id)):
+                # The user decides about these first. The next time, the plan is made.
+                self.plans.set_stage(project_id, "interview")
+                return
+            facts = self.plans.facts(project_id)
         # An open question that is skipped counts as not known.
         facts = [f.model_copy(update={"status": "unknown"}) if f.status == "asked" else f
                  for f in facts]  # fmt: skip
@@ -155,6 +189,41 @@ class Planner:
         plan = pipeline.plan(understanding, facts, checks)
         self.plans.save_facts(project_id, facts)
         self.plans.add_plan(project_id, self.runtime.model_id or "", plan)
+
+    # Files
+
+    def _new_files(self, project_id: str) -> bool:
+        return any(
+            f.status == "reading" or (f.status == "ready" and f.searched is None)
+            for f in self.shelf.store.files(project_id)
+        )
+
+    def _waiting(self, project_id: str) -> bool:
+        return any(f.status in ("asked", "unsure") for f in self.plans.facts(project_id))
+
+    def _source(self, project_id: str, file) -> Source:
+        database = self.shelf.folder_of(project_id, file.id) / "tables.duckdb"
+        tables = {t["name"]: (database, t["name"]) for t in file.tables}
+        return Source(file, self.shelf.store.passages(file.id), lambda sql: query(tables, sql))
+
+    def _read_files(
+        self, pipeline: Pipeline, project_id: str, understanding: Understanding, facts: list[Fact]
+    ) -> list[Fact]:
+        """Searches the files that are new. What each of them gave is saved at once."""
+        if not self._new_files(project_id):
+            return facts
+        search = pipeline.search(understanding)
+        while any(f.status == "reading" for f in self.shelf.store.files(project_id)):
+            if self._cancel.wait(0.2):
+                raise Cancelled
+        for file in self.shelf.store.files(project_id):
+            if file.status != "ready" or file.searched is not None:
+                continue
+            found, read = search(self._source(project_id, file), facts)
+            self.plans.save_facts(project_id, found)
+            self.shelf.store.set_searched(file.id, read)
+            facts = self.plans.facts(project_id)
+        return facts
 
     def _known(self, project_id: str):
         understanding = self.plans.understanding(project_id)

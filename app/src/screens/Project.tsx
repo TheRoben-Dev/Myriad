@@ -11,21 +11,36 @@ import {
   type Understanding,
 } from "../api";
 import { Answers } from "../components/Answers";
-import { Conversation } from "../components/Conversation";
+import { Conversation, type Said } from "../components/Conversation";
 import { Core } from "../components/Core";
+import { chooseFiles, fileName, Files, SourceOf } from "../components/Files";
 import { asProblem, ProblemText } from "../components/ProblemText";
 import { Checks, VerdictBox } from "../components/Verdict";
+import { useFactValue } from "../format";
+import { change } from "../motion";
 import { PlanView } from "./Plan";
 
 const REFRESH_MS = 1000;
 
-type Props = { id: string; onBack: () => void; onModels: () => void };
+type Props = { start: ProjectDetail; problem?: Problem; onBack: () => void; onModels: () => void };
 
-export function ProjectScreen({ id, onBack, onModels }: Props) {
+const isWorking = ({ job }: ProjectDetail) =>
+  job?.state === "running" || job?.state === "stopping";
+/** What decides how the page is laid out. */
+const shapeOf = (data: ProjectDetail) =>
+  JSON.stringify([
+    data.stage, isWorking(data), data.job?.error?.code, data.versions.length,
+    data.files.map((f) => f.id), data.facts.map((f) => [f.number, f.status]),
+  ]);
+
+export function ProjectScreen({ start, problem: before, onBack, onModels }: Props) {
   const { t, i18n } = useTranslation();
-  const [data, setData] = useState<ProjectDetail | null>(null);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [editing, setEditing] = useState(false);
+  const { id } = start;
+  const [data, setData] = useState(start);
+  const shape = useRef(shapeOf(start));
+  const [problem, setProblem] = useState<Problem | null>(before ?? null);
+  const [editing, setEditingNow] = useState(false);
+  const setEditing = (on: boolean) => change(() => setEditingNow(on));
   const newest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -33,26 +48,33 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
     // An older answer that arrives late must not replace a newer one.
     const number = ++newest.current;
     const found = await api.project(id);
-    if (number === newest.current) setData(found);
+    if (number !== newest.current) return;
+    // Only a new page moves. A clock that ticks once a second does not.
+    const same = shapeOf(found) === shape.current;
+    shape.current = shapeOf(found);
+    if (same) setData(found);
+    else change(() => setData(found));
   }, [id]);
 
-  const working = data?.job?.state === "running" || data?.job?.state === "stopping";
+  const working = isWorking(data);
+  const reading = data.files.some((f) => f.status === "reading");
+  const busy = working || reading;
   useEffect(() => {
     refresh().catch((error) => setProblem(asProblem(error)));
-    if (!working) return;
+    if (!busy) return;
     const timer = window.setInterval(() => {
       refresh().then(
-        () => setProblem(null),
+        () => undefined,
         (error) => setProblem(asProblem(error)),
       );
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [refresh, working]);
+  }, [refresh, busy]);
 
   // A new step replaces the page, so reading starts from the top again.
-  const place = data && `${data.stage} ${working} ${editing} ${data.versions.length}`;
+  const place = `${data.stage} ${working} ${editing} ${data.versions.length}`;
   useEffect(() => {
-    if (place) heading.current?.focus();
+    heading.current?.focus();
   }, [place]);
 
   const act = async (action: () => Promise<unknown>) => {
@@ -66,13 +88,16 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
   };
   const run = (kind: JobKind, goOn = false) => api.run(id, kind, i18n.language, goOn);
 
-  if (!data) return problem ? <ProblemText problem={problem} /> : null;
-
   const { stage, understanding, facts, job, latest } = data;
-  const open = facts.filter((f) => f.status === "asked");
+  const open = [
+    ...facts.filter((f) => f.status === "unsure"),
+    ...facts.filter((f) => f.status === "asked"),
+  ];
+  const files = <Files id={id} files={data.files} onChange={refresh} />;
   const currency = understanding?.currency ?? null;
-  const saveAndRun = (kind: JobKind, answers: GivenAnswer[]) =>
+  const saveAndRun = (kind: JobKind, { answers, decisions }: Said) =>
     act(async () => {
+      await api.saveDecisions(id, decisions);
       await api.saveAnswers(id, answers);
       await run(kind);
       setEditing(false);
@@ -153,6 +178,7 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
               </div>
             )}
           </GoalForm>
+          {files}
         </>
       );
     }
@@ -162,10 +188,25 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
           <Conversation
             key={open.map((f) => f.number).join()}
             facts={open}
-            onDone={(answers) => saveAndRun("questions", answers)}
-            onPlan={(answers) => saveAndRun("plan", answers)}
+            all={facts}
+            onFiles={async () => {
+              const paths = await chooseFiles(t("files.filter"));
+              const added: string[] = [];
+              await act(async () => {
+                for (const path of paths) {
+                  await api.addFile(id, path);
+                  added.push(fileName(path));
+                }
+              });
+              return added.join(", ");
+            }}
+            onDone={(said) => saveAndRun("questions", said)}
+            onPlan={(said) => saveAndRun("plan", said)}
           />
-          <Known understanding={understanding} facts={facts} />
+          <div>
+            <Known understanding={understanding} facts={facts} />
+            {files}
+          </div>
         </div>
       );
     }
@@ -181,6 +222,7 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
             {change}
           </div>
           <Known understanding={understanding} facts={facts} />
+          {files}
         </>
       );
     }
@@ -214,6 +256,7 @@ export function ProjectScreen({ id, onBack, onModels }: Props) {
             {change}
             <button onClick={() => act(() => run("plan"))}>{t("project.again")}</button>
           </div>
+          {files}
         </>
       )
     );
@@ -265,7 +308,7 @@ function Working({ job, onStop }: { job: NonNullable<ProjectDetail["job"]>; onSt
   return (
     <section className="working">
       <Core mode={job.state === "stopping" ? "still" : planning ? "planning" : "thinking"} />
-      <p role="status">
+      <p role="status" key={`${job.state} ${job.step} ${job.loading}`} className="arrive">
         {t(
           job.state === "stopping"
             ? "work.stopping"
@@ -301,19 +344,24 @@ function GoalForm(props: {
   const [draft, setDraft] = useState(props.understanding);
   const [success, setSuccess] = useState(draft.success.join("\n"));
   const [limits, setLimits] = useState(draft.constraints.join("\n"));
+  const choosing = props.understanding.options.length > 0;
+  const [options, setOptions] = useState(draft.options.join("\n"));
+  const [matters, setMatters] = useState(draft.matters.join("\n"));
   const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
   const collect = () => ({
     ...draft,
     target: draft.target.trim() || props.understanding.target,
     success: lines(success),
     constraints: lines(limits),
+    options: lines(options),
+    matters: lines(matters),
     deadline: draft.deadline || null,
     currency: draft.currency?.trim().toUpperCase() || null,
   });
   return (
     <form onSubmit={(event: FormEvent) => event.preventDefault()}>
       <div className="question">
-        <label htmlFor="target">{t("goal.target")}</label>
+        <label htmlFor="target">{t(choosing ? "goal.question" : "goal.target")}</label>
         <textarea
           id="target"
           rows={2}
@@ -322,10 +370,35 @@ function GoalForm(props: {
           onChange={(e) => setDraft({ ...draft, target: e.target.value })}
         />
       </div>
-      <div className="question">
-        <label htmlFor="success">{t("goal.success")}</label>
-        <textarea id="success" rows={2} value={success} onChange={(e) => setSuccess(e.target.value)} />
-      </div>
+      {choosing ? (
+        <>
+          <div className="question">
+            <label htmlFor="options">{t("goal.options")}</label>
+            <textarea
+              id="options"
+              rows={3}
+              value={options}
+              onChange={(e) => setOptions(e.target.value)}
+            />
+            <p className="quiet">{t("goal.lines")}</p>
+          </div>
+          <div className="question">
+            <label htmlFor="matters">{t("goal.matters")}</label>
+            <textarea
+              id="matters"
+              rows={3}
+              value={matters}
+              onChange={(e) => setMatters(e.target.value)}
+            />
+            <p className="quiet">{t("goal.mattersNote")}</p>
+          </div>
+        </>
+      ) : (
+        <div className="question">
+          <label htmlFor="success">{t("goal.success")}</label>
+          <textarea id="success" rows={2} value={success} onChange={(e) => setSuccess(e.target.value)} />
+        </div>
+      )}
       <div className="question">
         <label htmlFor="limits">{t("goal.limits")}</label>
         <textarea id="limits" rows={2} value={limits} onChange={(e) => setLimits(e.target.value)} />
@@ -367,7 +440,7 @@ function Edit(props: {
   return (
     <GoalForm understanding={props.understanding}>
       {(goal) => (
-        <Answers facts={props.facts}>
+        <Answers facts={props.facts.filter((f) => !["unsure", "unused"].includes(f.status))}>
           {(answers) => (
             <div className="buttons">
               <button className="primary" onClick={() => props.onSave(goal(), answers())}>
@@ -384,16 +457,14 @@ function Edit(props: {
 
 function Known({ understanding, facts }: { understanding: Understanding; facts: Fact[] }) {
   const { t, i18n } = useTranslation();
-  const number = new Intl.NumberFormat(i18n.language);
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" });
-  const show = (fact: Fact) =>
-    fact.status !== "known" || fact.value === null
-      ? t("interview.notKnown")
-      : typeof fact.value === "number"
-        ? [number.format(fact.value), fact.unit].filter(Boolean).join(" ")
-        : fact.input === "date"
-          ? date.format(new Date(`${fact.value}T12:00`))
-          : fact.value;
+  const value = useFactValue();
+  const show = (fact: Fact) => {
+    if (fact.status === "known") return value(fact);
+    if (fact.status === "unsure") return t("interview.notConfirmed");
+    if (fact.status === "unused") return t("interview.notUsed", { value: value(fact) });
+    return t("interview.notKnown");
+  };
   return (
     <aside className="known" aria-labelledby="known">
       <h2 id="known">{t("interview.known")}</h2>
@@ -402,6 +473,12 @@ function Known({ understanding, facts }: { understanding: Understanding; facts: 
           <div>
             <dt>{t("goal.deadline")}</dt>
             <dd>{date.format(new Date(`${understanding.deadline}T12:00`))}</dd>
+          </div>
+        )}
+        {(understanding.matters ?? []).length > 0 && (
+          <div>
+            <dt>{t("goal.matters")}</dt>
+            <dd>{understanding.matters.join(", ")}</dd>
           </div>
         )}
         {understanding.constraints.length > 0 && (
@@ -417,7 +494,11 @@ function Known({ understanding, facts }: { understanding: Understanding; facts: 
               <dt>{fact.label}</dt>
               <dd>
                 {show(fact)}
-                <span className="quiet">{t(`interview.from_${fact.source}`)}</span>
+                {fact.evidence ? (
+                  <SourceOf evidence={fact.evidence} />
+                ) : (
+                  <span className="quiet">{t(`interview.from_${fact.source}`)}</span>
+                )}
               </dd>
             </div>
           ))}
@@ -445,7 +526,7 @@ function Versions({ data, latest }: { data: ProjectDetail; latest: SavedPlan }) 
               api.plan(data.id, Number(e.target.value)).then(
                 (found) => {
                   setProblem(null);
-                  setShown(found);
+                  change(() => setShown(found));
                 },
                 (error) => setProblem(asProblem(error)),
               )

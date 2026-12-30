@@ -52,7 +52,9 @@ class GoalNumber(Answer):
 class ParsedGoal(Answer):
     harm: Literal["none", "others", "self"]
     target: Text
-    success: list[Text] = Field(min_length=1, max_length=3)
+    options: list[Text] = Field(max_length=4)
+    matters: list[Text] = Field(max_length=5)
+    success: list[Text] = Field(max_length=3)
     constraints: list[Text] = Field(max_length=5)
     deadline: Deadline
     numbers: list[GoalNumber] = Field(max_length=8)
@@ -72,7 +74,7 @@ class Question(Answer):
     question: Text
     why: Text
     impact: Level
-    input: Literal["choice", "number", "date", "text"]
+    input: Literal["choice", "number", "date", "text", "file"]
     options: list[Text] = Field(max_length=6)
     unit: str | None
     role: Role
@@ -80,6 +82,44 @@ class Question(Answer):
 
 class Questions(Answer):
     questions: list[Question] = Field(max_length=3)
+
+
+# Files
+
+
+class SearchWords(Answer):
+    words: list[Text] = Field(max_length=15)
+
+
+class FoundFact(Answer):
+    quote: Text
+    label: Text
+    kind: Literal["number", "date", "text"]
+    number: float | None
+    unit: str | None
+    date: str | None
+    text: str | None
+    answers: str | None
+    certain: bool
+    doubt: str | None
+
+
+class FoundFacts(Answer):
+    facts: list[FoundFact] = Field(max_length=6)
+
+
+class FoundQuery(Answer):
+    label: Text
+    sql: str
+    how: Text
+    unit: str | None
+    answers: str | None
+    certain: bool
+    doubt: str | None
+
+
+class FoundQueries(Answer):
+    queries: list[FoundQuery] = Field(max_length=5)
 
 
 # 3. propose_checks
@@ -99,6 +139,33 @@ class CheckReview(Answer):
     reason: Text
     calculation_right: bool
     way_around: str | None
+
+
+class ProposedAmount(Answer):
+    name: Text
+    formula: str
+
+
+class ProposedAmounts(Answer):
+    amounts: list[ProposedAmount] = Field(max_length=3)
+
+
+# weigh_options, when the goal is to choose
+
+
+class WeighedOption(Answer):
+    option: Text
+    good: list[Text] = Field(max_length=3)
+    bad: list[Text] = Field(max_length=3)
+
+
+class Weighing(Answer):
+    options: list[WeighedOption] = Field(max_length=4)
+    choice: Text
+    reasons: list[Text] = Field(min_length=1, max_length=3)
+    would_change: Text
+    missing: list[Text] = Field(max_length=4)
+    urgent_safety: str | None
 
 
 # 4. generate_plan
@@ -185,23 +252,47 @@ class Understanding(BaseModel):
     target: Text
     success: list[Text] = Field(max_length=6)
     constraints: list[Text] = Field(max_length=10)
+    # For a choice between things: what to choose between, and what the user cares about in it.
+    options: list[Text] = Field(default=[], max_length=6)
+    matters: list[Text] = Field(default=[], max_length=10)
     deadline: date | None
     currency: str | None = Field(default=None, max_length=12)
     stakes: list[Stakes]
 
 
+class Evidence(BaseModel):
+    """Where in a file a fact was found. Either a quote or a query, both checked by code."""
+
+    file_id: str
+    file: str
+    place: Literal["page", "section", "sheet", "text", "image", "table"]
+    where: str
+    quote: str | None = None
+    sql: str | None = None
+    # In plain words: how a query got its result, and what is uncertain.
+    how: str | None = None
+    doubt: str | None = None
+    scanned: bool
+    certain: bool
+    file_changed_at: str
+    found_at: str
+
+
 class Fact(BaseModel):
     number: int
-    source: Literal["goal", "answer"]
-    status: Literal["asked", "known", "unknown"]
+    source: Literal["goal", "answer", "file"]
+    # unsure: found in a file, and waits for the user. unused: another value was chosen.
+    status: Literal["asked", "known", "unknown", "unsure", "unused"]
     label: str
     why: str | None = None
     impact: Level | None = None
-    input: Literal["choice", "number", "date", "text"]
+    input: Literal["choice", "number", "date", "text", "file"]
     options: list[str] = []
     unit: str | None = None
     role: Role = "other"
     value: str | float | None = None
+    evidence: Evidence | None = None
+    conflicts_with: int | None = None  # the number of the fact that says something else
 
     @property
     def ref(self) -> str:
@@ -249,11 +340,23 @@ class Reason(BaseModel):
 
 
 class Verdict(BaseModel):
-    code: Literal["feasible", "with_changes", "unrealistic", "impossible", "undetermined"]
+    code: Literal[
+        "feasible", "with_changes", "unrealistic", "impossible", "undetermined", "recommended"
+    ]
+    choice: str | None = None  # the recommended option, when the goal is to choose
     source: Literal["calculated", "estimate"]
     reasons: list[Reason]
     change: Reason | None = None
     missing: list[str] = []
+
+
+class CalculatedAmount(BaseModel):
+    """Something that code calculated from the user's numbers, such as a profit."""
+
+    name: str
+    value: float
+    unit: str
+    formula: str
 
 
 class Plan(BaseModel):
@@ -268,6 +371,8 @@ class Plan(BaseModel):
     days_left: int | None
     budget: float | None
     checks: list[Check]
+    options: list[WeighedOption] = []
+    amounts: list[CalculatedAmount] = []
     risks: list[Risk]
     side_effects: list[SideEffect]
     assumptions: list[str]

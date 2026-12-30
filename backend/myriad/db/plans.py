@@ -120,6 +120,31 @@ class PlanStore:
             if stage:
                 self._set_stage(conn, project_id, stage)
 
+    def drop_file(self, project_id: str, file_id: str) -> None:
+        """Takes back what a removed file has said. Plans that are made keep their own copy."""
+        facts = self.facts(project_id)
+        gone = [f for f in facts if f.evidence and f.evidence.file_id == file_id]
+        # A question that the file had answered is open again.
+        back = [
+            f.model_copy(
+                update={"source": "answer", "status": "asked", "value": None, "evidence": None}
+            )
+            for f in gone
+            if f.why
+        ]
+        replaced = {f.conflicts_with for f in gone}
+        back += [
+            f.model_copy(update={"status": "known"})
+            for f in facts
+            if f.number in replaced and f.status == "unused"
+        ]
+        with self.db.connect() as conn:
+            conn.executemany(
+                "DELETE FROM facts WHERE project_id = ? AND number = ?",
+                [(project_id, f.number) for f in gone],
+            )
+        self.save_facts(project_id, back)
+
     def start_over(self, project_id: str, understanding: Understanding, facts: list[Fact]) -> None:
         """Stores a new reading of the goal. Answers to earlier questions no longer apply."""
         self.save_understanding(project_id, understanding)

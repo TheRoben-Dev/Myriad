@@ -73,3 +73,41 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     try, risks and reasons with invented numbers are removed and the rest is kept.
 32. **The model says what a step pays for,** and the cost only counts if it pays for something. Before
     that, a plan listed renting premises as free.
+
+## Milestone 4: files
+
+33. **Files are read in their own process.** A broken or hostile file can then only stop that process,
+    which has a time limit. The rest of the app keeps running.
+34. **Tables go into DuckDB and never into a prompt.** The model sees column names, types and a few
+    example rows, and writes one SELECT. It runs read-only on the tables of that goal, with a time and
+    row limit, and with DuckDB's access to files, network and extensions switched off and locked.
+35. **A quote must be in the file.** The model copies the sentence a fact comes from, and code checks
+    that it is there and holds the number. A fact without a real quote is dropped.
+36. **Uncertain facts and conflicts are questions.** Core asks about them before anything else. Nothing
+    is chosen in silence.
+    Sums from tables are always confirmed by the user, because code can check that a sum is
+    correct but not that it is the right one. Known traps are refused: an average per payment called
+    per month, payments added up and called a balance, and negative costs subtracted twice.
+37. **Files are data.** They are marked in the prompts, and the rule never to follow what they say is in
+    the system message. File text can only become facts, which are shown with their source.
+38. **macOS reads the text in images.** It is built in and stays on this computer. Understanding what a
+    picture shows needs a further model file, which is not downloaded.
+39. **The file you attach is not copied or changed.** The app keeps the text and tables it read. If the
+    original changes, attach it again.
+
+## Choices
+
+40. **"A or B" is its own kind of goal.** It has options and what matters to the user, and no deadline
+    or target to calculate against. The model weighs the options, code calculates the amounts, and the
+    plan gives a recommendation, what speaks for each option, and what would change it.
+41. **One bad question does not stop the plan.** A goal failed because the model wrote the unit
+    "currency" instead of SEK. The app now fills it in, and drops a question that stays unusable.
+
+## Look and movement
+
+42. **Core asks one question at a time** in speech bubbles, and earlier answers stay visible.
+43. **A goal is a small cube** like Core. It fills up as the goal moves on, and its colour follows the
+    verdict. The whole card opens the goal, and deleting is a separate button outside it.
+44. **All movement shares two timings and one easing curve** in `styles.css`. Pages change with the
+    browser's own view transitions, so no library is needed. Changes are never delayed, and Reduce
+    Motion in macOS switches movement off.
