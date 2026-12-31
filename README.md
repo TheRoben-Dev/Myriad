@@ -3,7 +3,7 @@
 A local-first planning app for Mac. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 6 of 9 (estimation).** Describe a goal, check how Myriad understood it, answer
+**Status: milestone 7 of 9 (more sources and watched values).** Describe a goal, check how Myriad understood it, answer
 a few questions, and get a verdict and up to three different plans side by side, with one recommended.
 If the goal is to choose, such as keeping or selling something, you get the options side by side and a
 recommendation. Change an answer to get a new version.
@@ -16,8 +16,8 @@ Attach files to a goal, and Myriad looks there before it asks you:
 | Documents | PDF, DOCX, TXT, Markdown |
 | Images | PNG, JPG (only the text in them, read by macOS) |
 
-Each fact from a file shows its source. You confirm the uncertain ones, and choose when a file and
-your own words disagree.
+Each fact from a file shows its source, and you confirm the uncertain ones. When sources differ, Myriad picks
+one and shows why, and you can change it. What you have said yourself always counts most.
 
 The AI runs on this computer, and your goals and files are stored on it.
 
@@ -38,7 +38,8 @@ the app and works offline. If none fits, Myriad says so.
 
 ## Live data
 
-Myriad can look up exchange rates, search the web and read web pages before it makes a plan. Each
+Myriad can look up exchange rates, weather and official statistics, search the web and read web pages
+before it makes a plan. Each
 fact shows where it came from, the sentence it was found in, and its date. Under Settings you choose:
 
 | Look things up | What happens |
@@ -50,15 +51,25 @@ fact shows where it came from, the sentence it was found in, and its date. Under
 | Source | Setup | What is sent |
 | --- | --- | --- |
 | Exchange rates from the European Central Bank | None | Nothing about you |
+| Weather from [Open-Meteo](https://open-meteo.com), when the goal is outdoors and has a date | None | The place you named, and then where it is on the map |
+| Statistics from Eurostat, or the World Bank outside Europe | None | Which figure, and for which country |
+| Your own address that answers with JSON | Under Settings, where you pick the value from its answer | The address, and your key if it needs one |
 | Web pages you link to in a goal | None | The address of the page |
 | Web search with Brave Search | A key from [brave.com/search/api](https://brave.com/search/api/) | The search words and the key |
 | Web search with your own [SearXNG](https://docs.searxng.org) | Its address | The search words |
 
-Without a search service, exchange rates and your own links still work. SearXNG must allow JSON: add
+Without a search service, everything else still works. SearXNG must allow JSON: add
 `json` under `search: formats:` in its `settings.yml`. A SearXNG on your own computer or network works
 after you allow that one address in Settings.
 
 Keys are kept in the macOS keychain, never in the database, the logs or what the model reads.
+
+### Watched values
+
+Under a plan you can choose a value that came from a source, and a limit for it. While the app is open,
+Myriad asks the source again, from every 15 minutes to once a week depending on how often it changes. When the
+limit is reached, the goal is flagged and Core asks if the plan should be made again. The plan never changes
+by itself. Web pages cannot be watched.
 
 ## Open the app
 
@@ -130,6 +141,9 @@ Never commit your own goals, files or the database. The examples in the tests ar
 | Sources for live data, one file each | `backend/myriad/live/connectors` |
 | The only code that fetches live data, and its address checks | `backend/myriad/live/net.py` |
 | What may not be in a search | `backend/myriad/planning/privacy.py` |
+| Statistics, with the words that bring them up, their names and tables | `backend/myriad/config/statistics.json` |
+| Which weather, statistics and own sources are offered, and what they mean | `backend/myriad/planning/sources.py` |
+| Watched values | `backend/myriad/planning/watching.py` |
 | Limits for live data | `backend/myriad/config/live.py` |
 | Colours, shapes and timings for movement | `app/src/styles.css`, `app/src/motion.ts` |
 | Limits for memory and loading | `backend/myriad/config/memory.py` |
@@ -150,5 +164,8 @@ that use saved answers. It is found by itself. Its texts go in `app/src/locales`
 
 To add a published figure, read it in its source first, and add who, when, a link and the date you checked
 it to `base_rates.json`, in English and Swedish.
+
+To add a statistic, look at its table at the source first, and add it to `statistics.json` in both languages.
+Its choices must leave one number for each period.
 
 Decisions and their reasons are in [DECISIONS.md](DECISIONS.md).

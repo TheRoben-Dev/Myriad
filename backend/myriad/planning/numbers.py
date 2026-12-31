@@ -52,13 +52,46 @@ def numbers_in(text: str) -> set[float]:
             found.add(_WORDS[word])
             if after in _SCALES:
                 found.add(_WORDS[word] * _SCALES[after])
-    return found
+    return found | {day for _, day in _dates_in_words(text)}
+
+
+_ORDINALS = [
+    ("first", "första"), ("second", "andra"), ("third", "tredje"), ("fourth", "fjärde"),
+    ("fifth", "femte"), ("sixth", "sjätte"), ("seventh", "sjunde"), ("eighth", "åttonde"),
+    ("ninth", "nionde"), ("tenth", "tionde"), ("eleventh", "elfte"), ("twelfth", "tolfte"),
+    ("thirteenth", "trettonde"), ("fourteenth", "fjortonde"), ("fifteenth", "femtonde"),
+    ("sixteenth", "sextonde"), ("seventeenth", "sjuttonde"), ("eighteenth", "artonde"),
+    ("nineteenth", "nittonde"), ("twentieth", "tjugonde"),
+    *((f"twenty[- ]{en}", f"tjugo{sv}") for en, sv in (
+        ("first", "första"), ("second", "andra"), ("third", "tredje"), ("fourth", "fjärde"),
+        ("fifth", "femte"), ("sixth", "sjätte"), ("seventh", "sjunde"), ("eighth", "åttonde"),
+        ("ninth", "nionde"))),
+    ("thirtieth", "trettionde"), ("thirty[- ]first", "trettioförsta"),
+]  # fmt: skip
+_DAY = "|".join(f"(?P<d{n}>{en}|{sv})" for n, (en, sv) in enumerate(_ORDINALS, 1))
+_MONTH = (
+    r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"januari|februari|mars|maj|juni|juli|augusti|oktober)"
+)
+_DATES = [
+    re.compile(rf"\b(?:{_DAY})\s+(?:of\s+)?{_MONTH}\b", re.IGNORECASE),
+    re.compile(rf"\b{_MONTH}\s+(?:the\s+)?(?:{_DAY})\b", re.IGNORECASE),
+]
+
+
+def _dates_in_words(text: str) -> list[tuple[str, int]]:
+    """Days such as `the thirteenth of March`. Other uses of first and second are ordinary words."""
+    return [
+        (m[0], int(next(name for name, day in m.groupdict().items() if day)[1:]))
+        for pattern in _DATES
+        for m in pattern.finditer(text)
+    ]
 
 
 def unsupported(text: str, allowed: Iterable[float]) -> list[str]:
-    """Numbers in digits that are not among the allowed ones."""
+    """Numbers in digits, and dates in words, that are not among the allowed ones."""
     allowed = list(allowed)
-    return [
+    return [words for words, day in _dates_in_words(text) if day not in allowed] + [
         m[0]
         for m in _NUMBER.finditer(text)
         if not any(abs(v - a) < 1e-6 * max(1, abs(a)) for v in _readings(m[0]) for a in allowed)

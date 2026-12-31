@@ -12,12 +12,28 @@ export type Settings = {
   searxng_local: boolean;
   /** Which services have a key. Only the backend changes this. */
   keys_saved: string[];
+  /** Also only changed in its own place. */
+  custom: { id: string; name: string; url: string }[];
+};
+
+/** One value in the answer of an address, and the way to it. */
+export type Leaf = { path: (string | number)[]; value: string | number };
+/** A source of the user's own. The path is chosen from what it answers. */
+export type NewSource = {
+  name: string;
+  url: string;
+  path?: Leaf["path"];
+  unit: string | null;
+  key_in: "header" | "address" | null;
+  header: string;
+  key: string | null;
+  local: boolean;
 };
 
 /** A service that Myriad can get live data from. */
 export type LiveSource = {
   name: string;
-  kind: "search" | "page" | "rate";
+  kind: "search" | "page" | "rate" | "weather" | "statistic" | "custom";
   needs_key: boolean;
   fresh_seconds: number;
   may_store: boolean;
@@ -51,6 +67,8 @@ export type Project = {
   updated_at: string;
   stage: Stage;
   verdict: VerdictCode | null;
+  /** A watched value has reached its limit, and waits for the user. */
+  flagged: boolean;
 };
 
 export type Understanding = {
@@ -81,12 +99,14 @@ export type Fact = {
   value: string | number | null;
   evidence: Evidence | null;
   conflicts_with: number | null;
+  /** Why another one was picked. Only for facts that are not used. */
+  left_out?: "own_words" | "own_file" | "official" | "clearer" | "newer" | "first" | "unsure" | "you" | null;
 };
 
 export type Evidence = {
   file_id: string;
   file: string;
-  place: "page" | "section" | "sheet" | "text" | "image" | "table" | "rate";
+  place: "page" | "section" | "sheet" | "text" | "image" | "table" | "rate" | "weather" | "statistic" | "custom";
   where: string;
   quote: string | null;
   sql: string | null;
@@ -103,19 +123,58 @@ export type Evidence = {
     observed: string | null;
     fetched_at: string;
     old_after: string;
+    /** Missing for facts from before these were added. */
+    key?: string | null;
+    span?: "month" | "quarter" | "half" | "year" | null;
+    days?: WeatherDay[];
   } | null;
+};
+
+/** In °C, mm, percent and m/s. */
+export type WeatherDay = {
+  day: string;
+  low: number;
+  high: number;
+  rain: number | null;
+  rain_chance: number | null;
+  wind: number | null;
+};
+
+export type Metric = "value" | "low" | "high" | "rain" | "wind";
+/** A value that Myriad asks for again while the app is open. */
+export type Watch = {
+  id: string;
+  state: "watching" | "crossed" | "kept" | "ended";
+  label: string;
+  unit: string | null;
+  metric: Metric;
+  side: "above" | "below";
+  threshold: number;
+  value: number;
+  /** What the plan was made with. */
+  planned: number;
+  checked_at: string;
+  error: string | null;
 };
 
 /** Something to look up online, and what was sent for it. */
 export type Lookup = {
   number: number;
-  kind: "search" | "page" | "rate";
+  kind: "search" | "page" | "rate" | "weather" | "statistic" | "custom";
   status: "proposed" | "approved" | "skipped" | "done" | "failed";
   query: string | null;
   url: string | null;
   base: string | null;
   quote: string | null;
+  place: string | null;
+  custom: string | null;
+  /** What a statistic or a source of the user's own is called. */
+  name: string | null;
   reason: string | null;
+  /** The same as in the fact it gave. */
+  key: string | null;
+  /** How many seconds there are between checks when it is watched. */
+  every: number | null;
   sent: { url: string; at: string; cached: boolean; error: string | null }[];
   found: number;
   error: string | null;
@@ -293,7 +352,8 @@ export type ProjectDetail = {
   facts: Fact[];
   files: UserFile[];
   lookups: Lookup[];
-  online: { mode: Settings["network"]; search: string | null };
+  watches: Watch[];
+  online: { mode: Settings["network"]; search: string | null; custom: { id: string; name: string }[] };
   job: {
     kind: JobKind;
     state: "running" | "stopping" | "failed";
@@ -487,6 +547,21 @@ export const api = {
   addLink: (id: string, url: string) => request<void>("POST", `/projects/${id}/links`, { url }),
   removeLookup: (id: string, number: number) =>
     request<void>("DELETE", `/projects/${id}/lookups/${number}`),
+  addOwnSource: (id: string, custom: string) =>
+    request<void>("POST", `/projects/${id}/sources`, { custom }),
+  addWatch: (id: string, watch: { fact: number; metric: Metric; side: Watch["side"]; threshold: number }) =>
+    request<void>("POST", `/projects/${id}/watches`, watch),
+  removeWatch: (id: string, watch: string) =>
+    request<void>("DELETE", `/projects/${id}/watches/${watch}`),
+  checkWatch: (id: string, watch: string) =>
+    request<Watch>("POST", `/projects/${id}/watches/${watch}/check`),
+  useWatched: (id: string, language: string) =>
+    request<void>("POST", `/projects/${id}/watches/use`, { language }),
+  keepPlan: (id: string) => request<void>("POST", `/projects/${id}/watches/keep`),
+  lookAtSource: (source: NewSource) =>
+    request<{ values: Leaf[] }>("POST", "/live/custom/look", source),
+  addSource: (source: NewSource) => request<void>("POST", "/live/custom", source),
+  removeSource: (id: string) => request<void>("DELETE", `/live/custom/${id}`),
   sources: () => request<LiveSource[]>("GET", "/live"),
   saveKey: (name: string, key: string) => request<void>("PUT", `/live/keys/${name}`, { key }),
   removeKey: (name: string) => request<void>("DELETE", `/live/keys/${name}`),

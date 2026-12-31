@@ -68,6 +68,7 @@ def _fields(value, name=""):
                 "aim",
                 "known_from",
                 "options",
+                "place",
             ):
                 yield from _fields(getattr(value, field), f"{name}.{field}".strip("."))
     elif isinstance(value, list):

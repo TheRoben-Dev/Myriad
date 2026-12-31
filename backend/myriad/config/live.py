@@ -20,3 +20,9 @@ PAGES_PER_SEARCH = 2
 RESULTS_SHOWN = 8  # to the model, for each search
 LINKS_MAX = 10  # that the user has added to a goal
 QUERY_WORDS_MAX = 14
+
+# Watched values. How often the app looks which ones it is time for, not how often it asks a source.
+WATCH_LOOK_SECONDS = 30
+WATCH_RETRY_MINUTES = 30
+WATCHES_MAX = 10  # for one goal
+CUSTOM_MAX = 20

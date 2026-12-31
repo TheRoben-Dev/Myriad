@@ -304,6 +304,19 @@ CHOOSE_SEARCHES = """Choose what to search for on the web before a plan is made.
 - reason: one short sentence to the user on what you hope to find and how it helps the plan. No
   technical words."""
 
+CHOOSE_SOURCES = """These sources give current figures. Choose those that would help this plan.
+
+- Choose a source only if its figure would clearly change what the user should do, when, or what it
+  costs. Most goals need none or one of them. An empty list is a good answer.
+- source: its name in the list, such as S1.
+- place: the town, area or country where it happens, copied exactly as it stands in the goal or the
+  facts. null if none is named there. Then do not choose the weather. Never guess one.
+- country: the country that the place is in, in English, such as "Denmark" for Roskilde. null if place
+  is null.
+- day: only for the weather, and only if the goal gives the day of what happens outdoors as well as
+  another deadline. Then that day as YYYY-MM-DD. Else null.
+- reason: one short sentence to the user on how it helps the plan. No technical words."""
+
 REVIEW_QUERIES = """These queries are about to be sent to a search service on the internet. Decide for
 each one if it gives away something private.
 
@@ -369,6 +382,13 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - assumptions: what you took for granted without a fact. Often empty.
 - Never write prices, percentages or probabilities in the texts.
 - If the goal looks unrealistic, still plan honestly for it. Do not pretend that it is easy."""
+
+# Only sent when there are prices from websites.
+KNOWN_PRICES = """
+- {names}: prices that are known already, from the websites in their names. Do not add a step to find out
+  or ask for them again. If a step pays for what one of them is the price of, cost_fact is its name. If
+  several are offers for the same thing and the plan does not choose one of them, write all their names in
+  cost_fact, such as "{example}"."""
 
 OUTLINE_PLANS = """Think of different ways to reach this goal. Each one becomes a plan, and the user
 compares them.
@@ -578,6 +598,8 @@ def situation(
     if understanding.deadline:
         left = (understanding.deadline - today).days
         deadline = f"{understanding.deadline.isoformat()}, {left} days from today"
+        if not left:
+            deadline = f"{understanding.deadline.isoformat()}, today. The rest of the day is left"
     choice = ""
     if understanding.options:
         choice = f"""To choose between:
@@ -599,6 +621,10 @@ Deadline: {deadline}
 <unknown_to_the_user>
 {_lines(unknown)}
 </unknown_to_the_user>"""
+
+
+def sources_text(options: list) -> str:
+    return f"<sources>\n{_lines(_data(f'{o.ref}: {o.text}') for o in options)}\n</sources>"
 
 
 def options_text(text: str, options: list[str], matters: list[str]) -> str:

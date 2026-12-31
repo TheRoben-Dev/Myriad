@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from myriad.api.plans import plan_routes
+from myriad.api.watches import watch_routes
 from myriad.db.files import FileStore
 from myriad.db.plans import PlanStore
 from myriad.db.store import NewProject
@@ -21,10 +22,13 @@ from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
-from myriad.planning.periods import too_short
+from myriad.planning.numbers import numbers_in, unsupported
+from myriad.planning.periods import next_season, periods_in, time_given, too_short
+from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
-from myriad.planning.schemas import Understanding
+from myriad.planning.schemas import GoalNumber, Understanding
+from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
 
@@ -92,7 +96,7 @@ STEP_OF = {
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
     "searches": "choose_searches", "queries.private": "review_queries", "pages": "pick_pages",
-    "facts": "find_facts", "queries": "find_in_tables", "words": "search_words",
+    "facts": "find_facts", "sources": "choose_sources", "queries": "find_in_tables", "words": "search_words",
 }  # fmt: skip
 
 
@@ -101,7 +105,8 @@ class Script:
 
     def __init__(self):
         self.answers = {k: v for k, v in GOOD.items()} | {
-            "find_gaps": [{"questions": [QUESTION]}, {"questions": []}]
+            "find_gaps": [{"questions": [QUESTION]}, {"questions": []}],
+            "choose_sources": {"sources": []},
         }
         self.model_id, self.state = "test-model", "loaded"
         self.asked: list[tuple[str, list[dict]]] = []
@@ -152,11 +157,14 @@ class Case:
             self.shelf,
             self.live,
             currency=lambda: "EUR",
+            country=lambda: "SE",
             today=lambda: TODAY,
         )
+        self.watcher = Watcher(store.db, self.planner, today=lambda: TODAY)
         self.id = str(store.create_project(NewProject(goal="Save 100 000 kr in 6 months")).id)
         app = FastAPI()
-        app.include_router(plan_routes(self.plans, self.planner, self.shelf))
+        app.include_router(plan_routes(self.plans, self.planner, self.shelf, self.watcher))
+        app.include_router(watch_routes(self.watcher))
         app.add_exception_handler(
             ModelError, lambda _, e: JSONResponse({"error": e.as_dict()}, status_code=409)
         )
@@ -167,6 +175,12 @@ class Case:
         assert self.http.post(f"/projects/{self.id}/run", json=body).status_code == 202
         self.planner.wait(5)
         return self.read()
+
+    def understood(self, text):
+        """What becomes of a goal in the first step."""
+        return Pipeline(self.script, "en", TODAY, threading.Event(), lambda *a: None).understand(
+            text
+        )
 
     def read(self):
         return self.http.get(f"/projects/{self.id}").json()
@@ -1043,7 +1057,146 @@ def test_plans_from_before_can_still_be_read(case):
     assert (plan["others"], plan["chance"], plan["risks"][0]["effect"]) == ([], None, None)
 
 
+def test_an_errand_today_is_feasible_without_a_risk_that_repeats_the_deadline(case):
+    risk = CRITIQUE["risks"][0] | {"description": "Du hinner inte genomföra köpet"}
+    step = STEP | {"action": "Buy it", "done_when": "Bought", "duration": "up to an hour"}
+    case.script.answers |= {
+        "parse_goal": dated("2026-12-30") | {"numbers": []}, "check_numbers": {"checks": []},
+        "outline_plans": OUTLINES | {"size": "errand"},
+        "generate_plan": PLAN | {"steps": [step]}, "critique_plan": CRITIQUE | {"risks": [risk]},
+    }  # fmt: skip
+    case.run("understand")
+    plan = case.run("plan")["latest"]["plan"]
+    assert (plan["verdict"]["code"], plan["days_left"], plan["risks"]) == ("feasible", 0, [])
+    assert plan["chance"]["level_low"] == "high"
+    prompts = [m[1]["content"] for n, m in case.script.asked if n in ("generate_plan", "explain")]
+    assert all("2026-12-30, today. The rest of the day is left" in p for p in prompts)
+    assert "Du hinner inte" not in prompts[-1]
+
+
 def test_unexpected_errors_are_shown(case):
     case.script.answers.pop("parse_goal")
     assert case.run("understand")["job"]["error"]["code"] == "planning_failed"
     assert threading.active_count() < 20
+
+
+@pytest.mark.parametrize(
+    ("answer", "verdict", "reason"),
+    [({"outlook": "if_changed"}, "feasible", "judgement"),
+     ({"outlook": "cannot_tell"}, "undetermined", "judgement"),
+     ({"reasons": ["It costs 98765."]}, "undetermined", "not_judged"),
+     ({"reasons": ["It costs 98765."], "urgent_safety": "See a doctor first."}, "undetermined", "not_judged")],
+)  # fmt: skip
+def test_a_judgement_that_makes_no_sense_does_not_cost_the_plan(case, answer, verdict, reason):
+    # The change is "nothing" and nothing is missing, which fits none of these.
+    case.script.answers["judge_feasibility"] = ASSESSED | answer
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, 20000))
+    seen = case.run("plan")
+    assert (seen["stage"], case.script.count("judge_feasibility")) == ("planned", 3)
+    plan = seen["latest"]["plan"]
+    assert (plan["verdict"]["code"], plan["verdict"]["reasons"][0]["code"]) == (verdict, reason)
+    assert plan["urgent_safety"] == answer.get("urgent_safety")
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "unit"),
+    [("Byta jobb i Sverige inom ett halvår", 6, "months"),
+     ("Byta jobb inom det närmaste halvåret", 6, "months"),
+     ("Byta jobb inom ett halvt år", 6, "months"),
+     ("Change jobs within half a year", 6, "months"),
+     ("Change jobs within a year and a half", 18, "months"),
+     ("Byta jobb inom ett och ett halvt år", 18, "months"),
+     ("Learn to swim within the next 6 weeks", 6, "weeks"),
+     ("Learn to swim within a year", 1, "years"),
+     ("Köpa bil inom två år", 2, "years"), ("Köpa bil inom två kvartal", 6, "months"),
+     ("Köpa bil inom 1,5 år", 18, "months"),
+     ("Köpa bil inom året", None, None), ("Answer customers within two days", None, None),
+     ("Get a permit within two years of moving", None, None),
+     ("Finish within 1 year and 6 months", None, None),
+     ("Byta jobb om ett halvår", None, None)],
+)  # fmt: skip
+def test_the_time_given_for_a_goal(text, amount, unit):
+    given = time_given(text, [])
+    assert (given and given.amount, given and given.unit) == (amount, unit)
+
+
+def test_a_time_with_another_word_counts_when_the_model_calls_it_a_limit():
+    text = "Byta jobb om ett halvår"
+    assert periods_in(text)[0].amount == time_given(text, ["Om ett halvår"]).amount == 6
+
+
+NO_TIME = {"kind": "none", "date": None, "amount": None, "unit": None}
+
+
+@pytest.mark.parametrize(
+    "deadline",
+    [NO_TIME, {"kind": "from_now", "date": None, "amount": 1, "unit": "years"},
+     {"kind": "from_now", "date": None, "amount": 6, "unit": "months"}],
+)  # fmt: skip
+def test_half_a_year_becomes_a_deadline(case, deadline):
+    text = "Byta jobb i Sverige inom ett halvår"
+    case.script.answers["parse_goal"] = PARSED | {
+        "target": "Byta jobb i Sverige", "success": ["Du har ett nytt jobb inom 6 månader"],
+        "constraints": ["Inom ett halvår"], "deadline": deadline, "numbers": [],
+    }  # fmt: skip
+    _, understanding, _ = case.understood(text)
+    assert understanding.deadline == date(2027, 6, 30)
+    assert case.script.count("parse_goal") == 1
+    assert understanding.constraints == ([] if deadline["amount"] != 6 else ["Inom ett halvår"])
+
+
+GUITAR = "earn to play guitar well enough to play five songs by summer"
+
+
+@pytest.mark.parametrize(
+    ("text", "written", "target"),
+    [(f"L{GUITAR}", "Play five songs by summer", f"L{GUITAR}"),
+     (f"I want to l{GUITAR}", "Play five songs by summer", f"L{GUITAR}"),
+     (f"L{GUITAR}, trust me!", "Play five songs by summer", "Play five songs by summer"),
+     ("Learn to play guitar by summer", "Learn to play the guitar by summer", None),
+     ("Byta jobb i Sverige", "Change jobs in Sweden", None)],
+)  # fmt: skip
+def test_the_target_keeps_what_the_goal_is_about(case, text, written, target):
+    case.script.answers["parse_goal"] = PARSED | {
+        "target": written, "success": ["Done"], "numbers": [], "deadline": NO_TIME
+    }  # fmt: skip
+    _, understanding, _ = case.understood(text)
+    assert understanding.target == (target or written)
+
+
+@pytest.mark.parametrize(
+    ("text", "deadline", "expected"),
+    [("Change to a heat pump before winter", date(2026, 12, 31), date(2027, 11, 30)),
+     ("Byta till värmepump innan vintern", date(2027, 2, 28), date(2027, 11, 30)),
+     ("Learn to ski by winter", date(2027, 2, 28), date(2028, 2, 29)),
+     ("Change to a heat pump before winter", date(2027, 5, 31), None),  # in the south
+     ("Learn to ski this winter", date(2027, 2, 28), None),
+     ("Öppna kafé till sommaren", date(2027, 8, 31), None)],
+)  # fmt: skip
+def test_before_a_season_that_has_begun_means_the_next_one(text, deadline, expected):
+    assert next_season(text, deadline, date(2026, 12, 31)) == expected
+
+
+def test_a_date_in_words_is_checked_like_one_in_digits():
+    allowed = {1, 3, 2027}
+    assert unsupported("Den trettonde mars är för sent.", allowed) == ["trettonde mars"]
+    assert unsupported("It closes on the thirteenth of March", allowed) == ["thirteenth of March"]
+    assert unsupported("Ready by March twenty-first", allowed) == ["March twenty-first"]
+    assert not unsupported("Den första mars, och i andra hand den tredje mars", allowed)
+    assert not unsupported("Den andra butiken är den fjärde", allowed)
+    assert 13 in numbers_in("before the thirteenth of March")
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "quote", "part"),
+    [(2027, "YYYY-MM-DD", "on 2027-01-06", True), (6, "", "on 2027-01-06", True),
+     (2027, "year", "den 9 januari 2027", True), (9, "", "den 9 januari 2027", True),
+     (15, "people", "15 people on 2027-01-06", False), (15, "", "15 people on 2027-01-06", False),
+     (2027, "year", "before 2027", True), (2027, "words", "2027 words", False), (2, "years", "in 2 years", False),
+     (1, "year", "within 1 year", False), (6, "SEK", "6 SEK on 6 January", False)],
+)  # fmt: skip
+def test_a_part_of_a_date_is_no_number_of_the_goal(value, unit, quote, part):
+    number = GoalNumber(label="x", value=value, unit=unit, quote=quote, role="other")
+    assert is_date_part(number) == part

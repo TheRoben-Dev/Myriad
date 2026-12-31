@@ -24,6 +24,8 @@ function useAbout() {
   const { t } = useTranslation();
   return (lookup: Lookup) => {
     if (lookup.kind === "rate") return t("online.rate", { base: lookup.base, quote: lookup.quote });
+    if (lookup.kind === "weather") return t("online.weather", { place: lookup.place });
+    if (lookup.name) return lookup.name;
     if (lookup.kind === "page") return t("online.page", { site: hostOf(lookup.url ?? "") });
     return t("online.search", { query: lookup.query });
   };
@@ -93,7 +95,7 @@ export function Approval(props: { lookups: Lookup[]; onDone: (choices: LookupCho
                   />
                   <strong>{about({ ...lookup, query })}</strong>
                 </label>
-                <p>{kind === "search" ? reason : t(`online.why_${kind}`)}</p>
+                <p>{reason ?? t(`online.why_${kind}`)}</p>
                 <details>
                   <summary>{t("online.details")}</summary>
                   {kind === "search" && (
@@ -147,7 +149,11 @@ export function OnlinePanel(props: {
   const about = useAbout();
   const { id, lookups, online } = props;
   const [link, setLink] = useState("");
+  const [own, setOwn] = useState("");
   const [problem, setProblem] = useState<Problem | null>(null);
+  const waiting = lookups.filter((l) => l.status === "approved").map((l) => l.custom);
+  const sources = online.custom.filter((s) => !waiting.includes(s.id));
+  const chosen = sources.find((s) => s.id === own) ?? sources[0];
   const time = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const offline = online.mode === "offline";
 
@@ -230,6 +236,27 @@ export function OnlinePanel(props: {
               onChange={(e) => setLink(e.target.value)}
             />
             <button disabled={!link.trim()}>{t("online.addLink")}</button>
+          </span>
+        </form>
+      )}
+      {!offline && chosen && (
+        <form
+          className="link"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act(() => api.addOwnSource(id, chosen.id));
+          }}
+        >
+          <label htmlFor="own">{t("online.own")}</label>
+          <span className="measured">
+            <select id="own" value={chosen.id} onChange={(e) => setOwn(e.target.value)}>
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <button>{t("online.addLink")}</button>
           </span>
         </form>
       )}

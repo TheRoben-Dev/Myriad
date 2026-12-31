@@ -78,13 +78,16 @@ export function Span({ range, max, limit }: { range: Range; max: number; limit: 
   );
 }
 
+/** Days until the deadline. When it is today, the rest of the day is left. */
+export const daysUntil = (plan: Plan) => (plan.days_left === 0 ? 0.5 : plan.days_left);
+
 /** The scale that all ways share, so that their ranges can be compared. */
 export function scales(ways: Way[], plan: Plan) {
   const top = (values: number[], limit: number | null) =>
     // A limit far away would squeeze the ranges into a corner.
     Math.max(...values, limit !== null && limit < 3 * Math.max(...values) ? limit * 1.05 : 0);
   return {
-    days: top(ways.map((w) => w.total_days.high), plan.days_left),
+    days: top(ways.map((w) => w.total_days.high), daysUntil(plan)),
     cost: top(ways.map((w) => w.total_cost.high), plan.budget),
   };
 }
@@ -135,7 +138,7 @@ export function Ways(props: {
             <span className="measure">
               <span className="quiet">{t("plan.time")}</span>
               {days(way.total_days.low, way.total_days.high)}
-              <Span range={way.total_days} max={max.days} limit={plan.days_left} />
+              <Span range={way.total_days} max={max.days} limit={daysUntil(plan)} />
             </span>
             <span className="measure">
               <span className="quiet">{t("plan.cost")}</span>

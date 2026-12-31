@@ -12,12 +12,12 @@ from pydantic import BaseModel, ValidationError
 
 from ..config.live import KEEP_DAYS
 from ..db import Database
-from ..db.store import Settings
+from ..db.store import CustomSource, Settings
 from ..inference.base import Cancelled
 from ..models import ModelError
 from .base import Connector, connectors
 from .keys import Keys
-from .net import Net, origin
+from .net import Net, Response, origin
 
 log = logging.getLogger("myriad.live")
 
@@ -55,6 +55,10 @@ class Live:
     def mode(self) -> str:
         return self._settings().network
 
+    @property
+    def custom(self) -> list[CustomSource]:
+        return self._settings().custom
+
     def search_name(self) -> str | None:
         """The search service that the user has set up, if it has all it needs."""
         settings = self._settings()
@@ -68,16 +72,25 @@ class Live:
         if not connector:
             raise ModelError("unknown_source")
         try:
-            return connector, connector.request(
-                connector.Input.model_validate(wanted), self._settings(), key
-            )
+            given = connector.Input.model_validate(wanted)
         except ValidationError as error:
             raise ModelError("bad_request") from error
+        return connector, given, connector.request(given, self._settings(), key)
 
     def preview(self, name: str, wanted: dict) -> dict:
         """What would be sent and to whom. Nothing is sent."""
-        _, request = self._request(name, wanted)
+        _, _, request = self._request(name, wanted)
         return {"url": request.url, "host": origin(request.url)[1]}
+
+    def look(self, source, key: str | None) -> list:
+        """Everything in the answer of a source of the user's own, so that they can choose a value from
+        it. Nothing is kept."""
+        from .connectors.custom import Custom, leaves, request_for
+
+        if self.mode == "offline":
+            raise ModelError("offline")
+        request = request_for(source, key)
+        return self._send(self.connectors[Custom.name], request, threading.Event(), leaves)
 
     def fetch(
         self,
@@ -91,29 +104,43 @@ class Live:
         # Read for every request, so that switching to offline takes effect at once.
         if self.mode == "offline":
             raise ModelError("offline")
-        connector, request = self._request(name, wanted)
+        connector, given, request = self._request(name, wanted)
         # Without the key: the same question has the same answer.
-        cache_key = hashlib.sha256(f"{name} {request.url}".encode()).hexdigest()
+        cache_key = hashlib.sha256(
+            f"{name} {request.url} {request.part}".strip().encode()
+        ).hexdigest()
         kept = self._kept(connector, cache_key)
         age = self._now() - kept[1] if kept else None
         if kept and not fresh and age < timedelta(seconds=connector.fresh_seconds):
             return Fetched(kept[0], request.url, kept[1], cached=True)
-        if connector.needs_key:
-            key = self.keys.get(name)
+        shown = request.url  # without the key
+        if key_name := connector.key_name(given, self._settings()):
+            key = self.keys.get(key_name)
             if not key:
                 raise ModelError("key_missing")
-            _, request = self._request(name, wanted, key)
+            _, _, request = self._request(name, wanted, key)
         try:
-            answer = self._send(connector, request, cancelled or threading.Event())
+            answer = self._send(
+                connector,
+                request,
+                cancelled or threading.Event(),
+                lambda response: connector.answer(response, given, self._settings()),
+            )
         except ModelError as error:
             if error.code in _TEMPORARY and kept and not fresh and age < timedelta(days=KEEP_DAYS):
                 return Fetched(kept[0], request.url, kept[1], cached=True, outdated=True)
             raise
         now = self._now()
         self._keep(connector, cache_key, answer, now)
-        return Fetched(answer, request.url, now)
+        return Fetched(answer, shown, now)
 
-    def _send(self, connector: Connector, request, cancelled: threading.Event) -> BaseModel:
+    def _send(
+        self,
+        connector: Connector,
+        request,
+        cancelled: threading.Event,
+        read: Callable[[Response], BaseModel],
+    ) -> BaseModel:
         host = origin(request.url)[1]
         with self._turns[connector.name]:
             for attempt in range(2):
@@ -137,7 +164,7 @@ class Live:
                 if attempt or code not in ("site_unreachable", "site_down"):
                     raise ModelError(code, host)
         try:
-            return connector.read(response)
+            return read(response)
         except ModelError:
             raise
         except Exception as error:

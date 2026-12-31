@@ -17,19 +17,22 @@ from . import prompts
 from .ask import ask
 from .calculate import (
     BadFormula,
+    cost_facts,
     deadline_date,
     effects,
     numeric_values,
+    only_repeats_deadline,
     plenty_of_time,
     run_check,
     steps_with_ranges,
+    time_left,
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
-from .evidence import Search
+from .evidence import Search, shop_price, written_out
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
-from .periods import too_short
+from .periods import next_season, periods_in, time_given, too_short
 from .pick import pick
 from .privacy import private_details
 from .rates import base_rate, between, candidates, for_plan
@@ -39,6 +42,7 @@ from .schemas import (
     Assessment,
     BaseRate,
     CalculatedAmount,
+    Change,
     Check,
     CheckReview,
     Comparison,
@@ -53,6 +57,8 @@ from .schemas import (
     Outlines,
     ParsedGoal,
     PickedPages,
+    PickedSource,
+    PickedSources,
     Plan,
     PlanRisk,
     ProposedAmounts,
@@ -76,6 +82,7 @@ from .schemas import (
 )
 from .schemas import Search as WebSearch
 from .simulate import shortest, simulate
+from .sources import Option, countries_in, in_country
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -92,6 +99,19 @@ def _texts(value) -> Iterable[str]:
     elif isinstance(value, list):
         for item in value:
             yield from _texts(item)
+
+
+def _payable(facts: list[Fact], currency: str) -> set[str]:
+    """The facts that can be what a step costs."""
+    return {
+        f.ref
+        for f in facts
+        if f.status == "known"
+        and f.role != "spending_limit"
+        and isinstance(f.value, int | float)
+        and f.value >= 0
+        and is_cost_in(f.unit, currency)
+    }
 
 
 def supported_numbers(understanding: Understanding, facts: list[Fact], today: date) -> set[float]:
@@ -149,6 +169,15 @@ _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "s
 _CURRENCY = re.compile(
     r"[$€£¥₹]|(?i:\b\d*(?:kr|kronor|sek|nok|dkk|eur|euros?|usd|dollars?|bucks|gbp|pounds?|pund|chf|francs?|"
     r"yen|jpy|zloty|pln|rupees?|inr|cad|aud)\b)"
+)
+_DATE_UNIT = re.compile(
+    r"yyyy|åååå|mm-dd|^(?:the )?(?:date|datum|year|år|calendar year)$", re.IGNORECASE
+)
+_DATE_TEXT = re.compile(
+    r"\d{4}-\d\d(?:-\d\d)?|\d{1,2}[./]\d{1,2}(?:[./ -]\d{2,4})?|"
+    r"(?:\d{1,2}(?:st|nd|rd|th|:?e)?\s+(?:of\s+)?)?\b(?:jan|feb|mar|apr|maj|may|jun|jul|aug|sep|o[ck]t|nov|dec)[a-zåäö]*"
+    r"\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?(?:,?\s+\d{4})?",
+    re.IGNORECASE,
 )
 _MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
 _NO_RATE = (
@@ -217,6 +246,59 @@ class Draft:
         return f"{self.name}. {plan.approach}", " ".join(step.action for step in plan.steps)
 
 
+# Words that say nothing about what the goal is.
+_SMALL_WORDS = {
+    "about", "actually", "after", "also", "before", "could", "every", "from", "have", "just",
+    "like", "need", "really", "should", "some", "that", "the", "their", "them", "then", "this",
+    "today", "tomorrow", "very", "want", "well", "will", "with", "within", "without", "would",
+    "enough", "next", "year", "years", "month", "months", "week", "weeks", "day", "days", "half",
+    "and", "for", "can", "get", "how", "into", "more", "than", "until", "when", "alla", "att",
+    "bara", "det", "den", "dessa", "efter", "eller", "ett", "från", "för", "gärna", "göra",
+    "halvår", "halvt", "han", "hon", "hur", "igen", "innan", "inom", "jag", "kan", "ska",
+    "skulle", "kunna", "lite", "med", "mer", "min", "mina", "mitt", "måste", "måndag", "månad",
+    "månader", "några", "nästa", "när", "och", "också", "om", "sedan", "sig", "som", "till",
+    "under", "utan", "vara", "vecka", "veckor", "verkligen", "vill", "året", "åren",
+}  # fmt: skip
+_WISH = re.compile(
+    r"^(?:(?:i|we)(?:'d| would)? (?:want|like|need|wish|plan) to|(?:jag|vi) (?:vill|skulle vilja|ska|behöver))\s+",
+    re.IGNORECASE,
+)
+# Someone who argues for the goal. That must not reach the step that judges it.
+_TALK = re.compile(r"[!?%]|[.;:]\s|\b(?:i|i'm|me|we|us|you|jag|mig|vi|oss|du|dig)\b", re.IGNORECASE)
+
+
+def is_date_part(number: GoalNumber) -> bool:
+    """2027 in "on 2027-01-06" is no amount. The model sometimes gives it as one."""
+    unit = number.unit.strip()
+    if unit and not _DATE_UNIT.search(unit):
+        return False
+    if unit and 1900 <= number.value <= 2100:
+        return True
+    dates = " ".join(_DATE_TEXT.findall(number.quote))
+    return number.value in {float(n) for n in re.findall(r"\d+", dates)}
+
+
+def own_words(text: str, parsed: ParsedGoal) -> str | None:
+    """The goal as the user wrote it, if the model lost something the user named, such as the guitar in
+    "learn guitar well enough to play five songs". Only for a short goal that is nothing but a goal."""
+    text = _WISH.sub("", " ".join(text.split()))
+    if len(text) > 160 or _TALK.search(text):
+        return None
+    words = {w for w in re.findall(r"[^\W\d_]{3,}", text.lower()) if w not in _SMALL_WORDS}
+    written = [
+        parsed.target,
+        *parsed.success,
+        *parsed.constraints,
+        *(n.label for n in parsed.numbers),
+    ]
+    kept = " ".join(written).lower()
+    gone = {w for w in words if w[:4] not in kept and w[:3] not in kept.split()}
+    # When most of it is gone, the description is in another language.
+    if not gone or len(gone) > len(words) / 2:
+        return None
+    return text[0].upper() + text[1:]
+
+
 class Pipeline:
     def __init__(
         self,
@@ -266,11 +348,16 @@ class Pipeline:
             return f"“{about}: {fact.value}”" if fact.name else f"“{fact.value}”"
         return f"“{about}”"
 
+    def _best_if(self, text: str) -> str:
+        """The model sometimes starts a Swedish sentence with the English word."""
+        return re.sub(r"^if\b", "om", text, flags=re.IGNORECASE) if self.language == "sv" else text
+
     # Understand
 
     def understand(self, text: str) -> tuple[ParsedGoal, Understanding, list[Fact]]:
         self._progress("parse_goal")
-        in_goal = numbers_in(text)
+        # Half a year is also 6 months.
+        in_goal = numbers_in(text) | {p.amount for p in periods_in(text)}
 
         def passed(parsed: ParsedGoal) -> date | None:
             """A deadline before today, unless the user wrote that year."""
@@ -344,6 +431,13 @@ class Pipeline:
             parsed.harm = review.harm
         elif parsed.options:
             parsed.options = self._split(text, list(dict.fromkeys(parsed.options)), parsed.matters)
+        if parsed.harm == "none" and not parsed.options:
+            self._keep_time(text, parsed)
+            parsed.target = own_words(text, parsed) or parsed.target
+            if day := next_season(text, deadline_date(parsed.deadline, self.today), self.today):
+                parsed.deadline = Deadline(
+                    kind="date", date=day.isoformat(), amount=None, unit=None
+                )
         understanding = Understanding(
             target=parsed.target,
             # That a choice has been made says nothing about how to make it.
@@ -372,6 +466,22 @@ class Pipeline:
             for n, found in enumerate(self._wanted(parsed, left), 1)
         ]
         return parsed, understanding, facts
+
+    @staticmethod
+    def _keep_time(text: str, parsed: ParsedGoal) -> None:
+        """A time that the model wrote as a limit, or took for a whole year instead of half of one."""
+        given = time_given(text, parsed.constraints)
+        deadline = parsed.deadline
+        a_year = (deadline.kind, deadline.amount, deadline.unit) == ("from_now", 1, "years")
+        half_a_year = given and (given.amount, given.unit) == (6, "months")
+        if given and (deadline.kind == "none" or (a_year and half_a_year)):
+            parsed.deadline = Deadline(
+                kind="from_now", date=None, amount=given.amount, unit=given.unit
+            )
+            # The deadline says it now.
+            parsed.constraints = [
+                c for c in parsed.constraints if c.strip(" .").lower() != given.text.lower()
+            ]
 
     def _split(self, text: str, options: list[str], matters: list[str]) -> list[str]:
         """Keeping a sealed thing and opening it have different results, so they are two options."""
@@ -435,6 +545,7 @@ class Pipeline:
                 and abs(amount(n.value, n.unit).value - left) <= max(3, left * 0.05)
             )
             and not (n.value in day and n.unit.strip()[:3].lower() in _MONTHS)
+            and not is_date_part(n)
         ]
 
     # Interview
@@ -633,6 +744,101 @@ class Pipeline:
         fine -= {q.number for q in review.queries if q.private}
         return [s for n, s in enumerate(chosen, 1) if n in fine]
 
+    def sources(
+        self, understanding: Understanding, facts: list[Fact], offered: list[Option]
+    ) -> list[dict]:
+        """Which of the offered sources would help. Without any, the model is not asked."""
+        sure = [o.lookup for o in offered if o.sure]
+        offered = [o for o in offered if not o.sure]
+        if not offered:
+            return sure
+        self._progress("choose_searches")
+        known = {o.ref: o for o in offered}
+        told = [understanding.target, *understanding.success, *understanding.constraints]
+        told += [*understanding.options, *understanding.matters]
+        told += [f"{f.label} {f.value or ''}" for f in facts if f.source in ("goal", "answer")]
+        said = " ".join(" ".join(told).split()).casefold()
+
+        def problem(picked: PickedSource) -> str | None:
+            if picked.source not in known:
+                return f"{picked.source} is not in the list"
+            option, place = known[picked.source], " ".join((picked.place or "").split())
+            kind = option.lookup["kind"]
+            if kind not in ("weather", "statistic"):
+                return None
+            unnamed = place.casefold() in ("", "null", "none")
+            if kind == "statistic":
+                where = countries_in(picked.country or "")
+                if unnamed:
+                    # Without a place it is about the user's own country, or the one that code found.
+                    if where - {option.lookup["country"]}:
+                        return (
+                            "Copy the place that is in that country from the goal, or leave it out"
+                        )
+                    return None
+                if place.casefold() not in said:
+                    return f'"{place}" is not in the goal or the facts. Copy it or write null'
+                if len(where) != 1:
+                    return f'Write the country that "{place}" is in, or leave the source out'
+                (country,) = where
+                if not option.home and country != option.lookup["country"]:
+                    return "The figure is for another country. Leave it out"
+                if not in_country(option, country, self.language):
+                    return "There is no figure for that country. Leave it out"
+                return None
+            if unnamed:
+                return "The weather needs a place. Leave it out if none is named"
+            if place.casefold() not in said:
+                return f'"{place}" is not in the goal or the facts. Copy it exactly or leave it out'
+            if (
+                len(place) > 60
+                or private_details(place, facts, self.today.year)
+                or re.search(r"\d", place)
+            ):
+                return "Name only the town or area, without numbers or names of people"
+            return None
+
+        def check(answer: PickedSources) -> list[str]:
+            return [text for s in answer.sources if (text := problem(s))]
+
+        def drop_wrong(answer: PickedSources) -> None:
+            answer.sources = [s for s in answer.sources if not problem(s)]
+
+        try:
+            answer = self._ask(
+                "choose_searches",
+                f"{prompts.situation(understanding, facts, self.today)}\n{prompts.sources_text(offered)}",
+                prompts.CHOOSE_SOURCES,
+                PickedSources,
+                check=check,
+                without=drop_wrong,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return sure
+        chosen = {}
+        for picked in answer.sources:
+            option, more = known[picked.source], {"reason": picked.reason}
+            if option.lookup["kind"] == "statistic" and (
+                where := countries_in(picked.country or "")
+            ):
+                option = in_country(option, where.pop(), self.language) or option
+            if option.lookup["kind"] == "weather":
+                place = " ".join(picked.place.split())
+                until = self._day_in(picked.day, " ".join(told)) or understanding.deadline
+                more |= {"place": place, "until": until, "language": self.language}
+            chosen.setdefault(picked.source, option.lookup | more)
+        return [*sure, *chosen.values()]
+
+    def _day_in(self, day: str | None, text: str) -> date | None:
+        """The day that the model found, if it is still to come and written in the text."""
+        try:
+            found = date.fromisoformat(day or "")
+        except ValueError:
+            return None
+        return found if found >= self.today and written_out(found, text, numbers_in(text)) else None
+
     def pick_pages(self, query: str, reason: str | None, results: list[Result]) -> list[Result]:
         """The model only chooses numbers, so it cannot come up with an address of its own."""
         shown = results[:RESULTS_SHOWN]
@@ -678,6 +884,7 @@ class Pipeline:
         it can make the goal impossible."""
         if understanding.options:
             return []  # there is no target to fall short of
+        # A pace per week says nothing about the rest of today, so then there is no TIME_LEFT.
         left = (understanding.deadline - self.today).days if understanding.deadline else None
         values = numeric_values(facts, left)
         if len(values) < 2:
@@ -777,6 +984,14 @@ class Pipeline:
                 understanding, facts, situation, allowed, draft, meaning,
                 (lambda t: misnamed(t, amounts, comparisons, facts)) if weighing else None,
             )  # fmt: skip
+            if (deadline := understanding.deadline) and plenty_of_time(
+                draft.steps, time_left(deadline, self.today)
+            ):
+                draft.critique.risks = [
+                    r
+                    for r in draft.critique.risks
+                    if not only_repeats_deadline(r, deadline, self.today)
+                ]
             return draft
 
         drafts = self._each("critique_plan", drafts, challenge)
@@ -785,10 +1000,9 @@ class Pipeline:
             draft.sizes = self._size_risks(understanding, situation, draft)
         rates, of_risks = self._match_rates(understanding, facts, allowed, drafts)
 
-        left = (understanding.deadline - self.today).days if understanding.deadline else None
         budget = budget_of(facts)
         variants = [
-            self._variant(draft, of_risks.get(n, {}), left, budget)
+            self._variant(draft, of_risks.get(n, {}), understanding.deadline, budget)
             for n, draft in enumerate(drafts)
         ]
         best, picked_for = pick(variants)
@@ -806,7 +1020,9 @@ class Pipeline:
             verdict=verdict,
             summary=None,
             urgent_safety=(urgent or "").strip() or None,
-            days_left=left,
+            days_left=(understanding.deadline - self.today).days
+            if understanding.deadline
+            else None,
             budget=budget,
             checks=checks,
             options=options,
@@ -929,6 +1145,27 @@ class Pipeline:
                     )
             return found
 
+        payable = _payable(facts, currency)
+        prices = [f.ref for f in facts if f.ref in payable and shop_price(f.label, f.evidence)]
+        rule, reminded = "", False
+        if prices:
+            example = ", ".join(prices[:2]) if len(prices) > 1 else prices[0]
+            rule = prompts.KNOWN_PRICES.format(names=", ".join(prices), example=example)
+
+        def price_not_used(answer: GeneratedPlan) -> list[str]:
+            """Only asked once, because the prices can be about something that this plan does not buy."""
+            nonlocal reminded
+            used = {ref for step in answer.steps for ref in cost_facts(step)}
+            if reminded or not prices or used & {*prices}:
+                return []
+            reminded = True
+            return [
+                (
+                    f"No step has {' or '.join(prices)} as cost_fact, although the price is known. If a step "
+                    f'pays for that, write its name, or all names if none is chosen, such as "{example}"'
+                )
+            ]
+
         generated = self._ask(
             "generate_plan",
             f"{situation}\n{prompts.way_text(outline)}" if outline else situation,
@@ -937,12 +1174,15 @@ class Pipeline:
                 language=prompts.LANGUAGES[self.language],
             )
             + (prompts.PLAN_APPROACH if outline else "")
-            + carry_out,
+            + carry_out
+            + rule,
             GeneratedPlan,
             understanding.stakes,
             facts,
             check=lambda answer: self._plan_problems(answer, facts, allowed, currency),
-            wording=lambda answer: meaning(answer) + shorter_than_said(answer),
+            wording=lambda answer: (
+                meaning(answer) + shorter_than_said(answer) + price_not_used(answer)
+            ),
             without=drop_references,
             max_tokens=3500,
         )
@@ -1005,6 +1245,8 @@ class Pipeline:
         """What the risks do to time and cost. Asked on its own, so that finding the risks is not mixed
         with measuring them."""
         risks = draft.critique.risks
+        if not risks:
+            return []
 
         def tidy(answer: RiskSizes) -> None:
             first = {s.risk: s for s in reversed(answer.sizes) if 1 <= s.risk <= len(risks)}
@@ -1149,25 +1391,28 @@ class Pipeline:
                 for_risks.setdefault(n, {}).setdefault(risk + 1, base_rate(match, rate, False))
         return [*for_goal.values()], for_risks
 
-    @staticmethod
     def _variant(
-        draft: Draft, rates: dict[int, BaseRate], left: int | None, budget: float | None
+        self,
+        draft: Draft,
+        rates: dict[int, BaseRate],
+        deadline: date | None,
+        budget: float | None,
     ) -> Variant:
         generated, critique = draft.generated, draft.critique
         risks = [
             PlanRisk(**risk.model_dump(), effect=effect)
             for risk, effect in zip(
                 critique.risks,
-                effects(draft.sizes, critique.risks, rates, plenty_of_time(draft.steps, left)),
+                effects(draft.sizes, critique.risks, rates, deadline, self.today),
                 strict=True,
             )
         ]
-        outcome = simulate(draft.steps, risks, left, budget)
+        outcome = simulate(draft.steps, risks, time_left(deadline, self.today), budget)
         return Variant(
             # The names of the ways are made to tell them apart, so they are kept.
             title=draft.name,
             approach=generated.approach,
-            best_if=draft.outline.best_if if draft.outline else None,
+            best_if=self._best_if(draft.outline.best_if) if draft.outline else None,
             steps=draft.steps,
             total_days=outcome.total_days,
             total_cost=outcome.total_cost,
@@ -1298,36 +1543,60 @@ class Pipeline:
             allowed = allowed | _shown_in(rates)
             rule = prompts.JUDGE_WITH_RATES
 
+        last_try = False
+        urgent: str | None = None  # kept even if the rest of the answer cannot be used
+
         def assessment_problems(answer: Assessment) -> list[str]:
+            nonlocal urgent
+            if answer.urgent_safety and not unsupported(answer.urgent_safety, allowed):
+                urgent = answer.urgent_safety
             problems = invented(answer, allowed)
             if not answer.reasons:
                 problems.append("reasons is empty")
-            if answer.outlook == "cannot_tell" and not answer.missing:
+            if answer.outlook == "cannot_tell" and not answer.missing and not last_try:
                 problems.append("missing must list the facts that are needed")
             if answer.outlook == "if_changed" and answer.change.kind == "nothing":
                 problems.append("change must say which limit has to change")
             return problems
 
         def drop_reasons(answer: Assessment) -> None:
+            nonlocal last_try
+            last_try = True
             answer.reasons = [r for r in answer.reasons if not invented(r, allowed)]
+            if answer.outlook == "if_changed" and answer.change.kind == "nothing":
+                # It says two different things, so the limits that code compares decide.
+                answer.outlook = "most"
 
         # The plan is not shown here. A convincing plan must not make the goal look easier.
-        assessment = self._ask(
-            "judge_feasibility",
-            situation,
-            prompts.ASSESS_GOAL + rule,
-            Assessment,
-            understanding.stakes,
-            facts,
-            check=assessment_problems,
-            wording=lambda a: (
-                claims(a, _IMPOSSIBLE)
-                + [_NO_RATE for t in _texts(a) if compares_without_rate(t, understanding, facts)][
-                    :1
-                ]
-            ),
-            without=drop_reasons,
-        )
+        judged = True
+        try:
+            assessment = self._ask(
+                "judge_feasibility",
+                situation,
+                prompts.ASSESS_GOAL + rule,
+                Assessment,
+                understanding.stakes,
+                facts,
+                check=assessment_problems,
+                wording=lambda a: (
+                    claims(a, _IMPOSSIBLE)
+                    + [
+                        _NO_RATE
+                        for t in _texts(a)
+                        if compares_without_rate(t, understanding, facts)
+                    ][:1]
+                ),
+                without=drop_reasons,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            # The plans are done and worth showing. What code can compare still counts.
+            judged = False
+            assessment = Assessment.model_construct(
+                reasons=[], outlook="cannot_tell", change=Change(kind="other", text=""),
+                missing=[], urgent_safety=urgent,
+            )  # fmt: skip
         # A reason must not contradict the verdict, as long as another one is left.
         fitting = [r for r in assessment.reasons if not _IMPOSSIBLE.search(r)]
         assessment.reasons = [
@@ -1343,21 +1612,16 @@ class Pipeline:
             understanding, facts, checks, chosen.total_days, chosen.total_cost, assessment,
             self.today, missing, chosen.chance, rates, shortest(chosen.steps),
         )  # fmt: skip
+        if not judged and verdict.code == "undetermined":
+            verdict.reasons = [Reason(code="not_judged")]
         return verdict, assessment.urgent_safety
 
     def _plan_problems(
         self, answer: GeneratedPlan, facts: list[Fact], allowed: set[float], currency: str
     ) -> list[str]:
         problems = named(answer)
-        costs = {
-            f.ref
-            for f in facts
-            if f.status == "known"
-            and f.role != "spending_limit"
-            and isinstance(f.value, int | float)
-            and f.value >= 0
-            and is_cost_in(f.unit, currency)
-        }
+        costs = _payable(facts, currency)
+        shops = {f.ref: shop_price(f.label, f.evidence) for f in facts}
         for n, step in enumerate(answer.steps, 1):
             if any(not 1 <= earlier < n for earlier in step.after):
                 problems.append(f"Step {n}: after may only contain numbers of earlier steps")
@@ -1369,7 +1633,15 @@ class Pipeline:
                 "ingenting",
             ):
                 step.pays_for = None
-            if step.cost_fact is not None and step.cost_fact not in costs:
+            several = cost_facts(step)
+            offers = [shops.get(ref) for ref in several]
+            if len(several) > 1 and costs.issuperset(several):
+                if None in offers or len({*offers}) < len(offers):
+                    problems.append(
+                        f"Step {n}: cost_fact may only have several names if they are prices for the same "
+                        "thing on different websites"
+                    )
+            elif step.cost_fact is not None and step.cost_fact not in costs:
                 names = ", ".join(sorted(costs, key=lambda ref: int(ref[1:])))
                 problems.append(
                     f"Step {n}: cost_fact must be {f'one of {names}' if names else 'null'}"

@@ -4,14 +4,13 @@ import logging
 import re
 import threading
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 
-from ..config.live import RATE_OLD_DAYS
 from ..live.gateway import Fetched, Live
 from ..models import ModelError
-from .currencies import RATE_LABEL
 from .pipeline import Pipeline
-from .schemas import Evidence, Fact, Lookup, Online, Sent, Understanding
+from .schemas import Fact, Lookup, Sent, Understanding
+from .sources import look_up, number_for
 
 log = logging.getLogger("myriad.planning")
 
@@ -29,39 +28,6 @@ def links_in(texts: list[str]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def rate_fact(lookup: Lookup, got: Fetched, number: int, language: str, today: date) -> Fact:
-    base, quote = lookup.base or "", lookup.quote or ""
-    old_after = got.answer.day + timedelta(days=RATE_OLD_DAYS)
-    return Fact(
-        number=number,
-        source="web",
-        # An old rate is shown to the user first.
-        status="known" if today < old_after and not got.outdated else "unsure",
-        label=RATE_LABEL[language].format(base=base, quote=quote),
-        input="number",
-        unit=f"{quote} per {base}",
-        value=got.answer.between(base, quote),
-        evidence=Evidence(
-            file_id="",
-            file="European Central Bank",
-            place="rate",
-            where="",
-            scanned=False,
-            certain=True,
-            file_changed_at=got.answer.day.isoformat(),
-            found_at=got.fetched_at.isoformat(),
-            online=Online(
-                source="ecb",
-                url=got.url,
-                title="Euro foreign exchange reference rates",
-                observed=got.answer.day,
-                fetched_at=got.fetched_at.isoformat(),
-                old_after=old_after,
-            ),
-        ),
-    )
-
-
 class LookingUp:
     """One round of approved lookups. Each one is saved when it is done, and one that fails does not
     stop the others."""
@@ -74,20 +40,22 @@ class LookingUp:
         language: str,
         cancelled: threading.Event,
         save: Callable[[Lookup, list[Fact]], list[Fact]],
+        home: str | None = None,
     ):
         """`save` stores a finished lookup with its facts, and returns all facts."""
         self._live, self._pipeline, self._understanding = live, pipeline, understanding
         self._language, self._cancelled, self._save = language, cancelled, save
         self._read: set[str] = set()
+        self._home = home
 
     def __call__(self, lookups: list[Lookup], facts: list[Fact]) -> list[Fact]:
         for lookup in lookups:
-            done = lookup.model_copy(update={"sent": [], "error": None})
+            new = {"sent": [], "error": None, "language": self._language}
+            done = lookup.model_copy(update=new)
             found: list[Fact] = []
             try:
-                found = {"rate": self._rate, "page": self._page, "search": self._search}[
-                    lookup.kind
-                ](done, facts)
+                work = {"page": self._page, "search": self._search}.get(lookup.kind, self._figure)
+                found = work(done, facts)
                 done.status = "done"
             except ModelError as error:
                 if error.code in _MODEL_PROBLEMS:
@@ -101,7 +69,13 @@ class LookingUp:
         try:
             got = self._live.fetch(source, wanted, self._cancelled)
         except ModelError as error:
-            if error.code not in ("offline", "bad_request", "bad_address", "key_missing"):
+            if error.code not in (
+                "offline",
+                "bad_request",
+                "bad_address",
+                "key_missing",
+                "source_removed",
+            ):
                 address = self._live.preview(source, wanted)["url"]
                 now = datetime.now(UTC).isoformat()
                 lookup.sent.append(Sent(url=address, at=now, cached=False, error=error.code))
@@ -109,13 +83,18 @@ class LookingUp:
         lookup.sent.append(Sent(url=got.url, at=got.fetched_at.isoformat(), cached=got.cached))
         return got
 
-    def _rate(self, lookup: Lookup, facts: list[Fact]) -> list[Fact]:
-        got = self._fetch(lookup, "ecb", lookup.wanted)
-        unit = f"{lookup.quote} per {lookup.base}"
-        # A newer rate takes the place of the old one.
-        before = next((f for f in facts if f.unit == unit and f.source == "web"), None)
-        number = before.number if before else max((f.number for f in facts), default=0) + 1
-        return [rate_fact(lookup, got, number, self._language, self._pipeline.today)]
+    def _figure(self, lookup: Lookup, facts: list[Fact]) -> list[Fact]:
+        return [
+            look_up(
+                lookup,
+                lambda source, wanted: self._fetch(lookup, source, wanted),
+                number_for(lookup, facts),
+                self._language,
+                self._pipeline.today,
+                self._home,
+                self._live.custom,
+            )
+        ]
 
     def _page(self, lookup: Lookup, facts: list[Fact]) -> list[Fact]:
         return self._read_page(lookup, lookup.url or "", None, facts)
@@ -124,7 +103,7 @@ class LookingUp:
         name = self._live.search_name()
         if not name:
             raise ModelError("no_search")
-        got = self._fetch(lookup, name, lookup.wanted)
+        got = self._fetch(lookup, name, {"query": lookup.query})
         results = [r for r in got.answer.results if r.url not in self._read]
         if not results:
             raise ModelError("nothing_found")

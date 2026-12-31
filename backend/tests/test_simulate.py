@@ -1,12 +1,20 @@
 """The simulation, published rates and the choice between plans. No model is involved."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from test_calculate import FREE, SHORT, SOON, TODAY, goal, judged
 
 from myriad.config.estimates import LEVELS
-from myriad.planning.calculate import effects, exactly, plenty_of_time, size
+from myriad.planning.calculate import (
+    effects,
+    exactly,
+    misses_deadline,
+    only_repeats_deadline,
+    plenty_of_time,
+    size,
+    time_left,
+)
 from myriad.planning.numbers import share_in
 from myriad.planning.pick import pick
 from myriad.planning.rates import applied, candidates, listed_rates
@@ -193,30 +201,61 @@ MINUTES, DAYS, WEEKS = (0.007, 0.042), (1, 7), (7, 35)
 
 
 @pytest.mark.parametrize(
-    ("text", "size", "left", "counts"),
+    ("text", "size", "left", "kept"),
     [
-        # From real runs: easy errands became "only with changes" because of these.
+        # From real runs: easy errands became "only with changes", or showed a high risk beside a high
+        # chance, because of these.
         ("Du hinner inte genomföra köpet innan deadline den 2027-01-02", MINUTES, 2, False),
         ("You fail to identify the genre before the deadline", MINUTES, 3, False),
+        ("Du hinner inte genomföra köpet", MINUTES, 3, False),
+        ("Du hinner inte till butiken innan lördagen", MINUTES, 3, False),
+        ("You run out of time", MINUTES, 3, False),
+        ("You do not get to the shop today", (0.0007, 0.0104), 0, False),
         # These name a cause, or the steps do need the time.
         ("The service provider cannot arrive before the Sunday deadline", MINUTES, 4, True),
+        ("You do not get there in time because the shop closes early", MINUTES, 3, True),
+        ("Du hinner inte dit eftersom bussarna är inställda", MINUTES, 3, True),
         ("Legal or permit delays prevent you from opening by the 2027-12-31 deadline", DAYS, 366, True),
         ("You fail to meet the Sunday deadline due to the volume of furniture", DAYS, 4, True),
         ("Du hinner inte boka tid för förarprov före deadline", WEEKS, 90, True),
+        ("Du hinner inte träna tillräckligt", WEEKS, 90, True),
+        ("You do not find the shop", MINUTES, 3, True),
     ],
 )  # fmt: skip
-def test_a_risk_that_only_repeats_the_deadline_is_left_out(text, size, left, counts):
-    chosen = RiskSize(
-        risk=1, only_too_little_money=False, effect="delay", delay="days", cost="1-10",
-        same_cause_as=None,
-    )  # fmt: skip
+def test_a_risk_that_only_repeats_the_deadline_is_left_out(text, size, left, kept):
+    deadline = TODAY + timedelta(days=left)
     steps = [step(size), step(size, after=[1])]
-    named = risk((0.5, 0.9)).model_copy(update={"description": text, "likelihood": "high"})
-    named.effect = effects([chosen], [named], {}, plenty_of_time(steps, left))[0]
-    assert (named.effect.misses_deadline, bool(named.effect.days)) == (counts, counts)
-    if not counts:
-        result = simulate(steps, [named], left, None)
-        assert result.chance.middle == 1 and result.total_days.high < 0.1
+    named = risk((0.5, 0.9)).model_copy(update={"description": text})
+    repeats = plenty_of_time(steps, time_left(deadline, TODAY)) and only_repeats_deadline(
+        named, deadline, TODAY
+    )
+    assert repeats is not kept
+
+
+@pytest.mark.parametrize(
+    ("text", "left", "late"),
+    [
+        ("Du hinner inte till butiken innan lördagen", 3, True),
+        ("The parcel does not arrive before Saturday", 3, True),
+        ("The parcel does not arrive before Saturday", 4, False),  # that is Sunday
+        ("Butiken öppnar inte före lördag", 10, False),  # not this one
+        ("The paint is not dry by 2 January", 3, True),
+        ("Färgen torkar inte före den 2 januari", 3, True),
+        ("The shop is not open today", 0, True),
+        ("Varan kommer inte före i morgon", 1, True),
+        ("You are too tired after a long day", 0, False),
+    ],
+)
+def test_the_day_of_the_deadline_can_have_other_names(text, left, late):
+    assert misses_deadline(text, TODAY + timedelta(days=left), TODAY) is late
+
+
+def test_a_deadline_today_leaves_the_rest_of_the_day():
+    assert [time_left(TODAY + timedelta(days=n), TODAY) for n in (-1, 0, 1)] == [-1, 0.5, 1]
+    assert time_left(None, TODAY) is None
+    errand = simulate([step((0.007, 0.042))], [], time_left(TODAY, TODAY), None)
+    assert errand.chance.middle == 1
+    assert simulate([step((1, 7))], [], time_left(TODAY, TODAY), None).chance.middle == 0
 
 
 def test_a_shortage_of_money_does_not_stop_the_plan_too():

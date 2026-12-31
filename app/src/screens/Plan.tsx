@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Range, Risk, SavedPlan, Way } from "../api";
 import { Checks, Options, VerdictBox } from "../components/Verdict";
 import {
-  ChanceText, Drivers, LevelText, Rates, RateSource, scales, Span, useAmounts, useShare, Ways,
+  ChanceText, daysUntil, Drivers, LevelText, Rates, RateSource, scales, Span, useAmounts, useShare, Ways,
 } from "../components/Ways";
 import { money } from "../format";
 import { change } from "../motion";
@@ -67,12 +67,12 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
           <dt>{t("plan.time")}</dt>
           <dd>
             {time(way.total_days)}
-            <Span range={way.total_days} max={max.days} limit={plan.days_left} />
+            <Span range={way.total_days} max={max.days} limit={daysUntil(plan)} />
             <span className="quiet">
               {middle(way.total_days, amounts.days)}
               {t(`plan.source_${way.total_days.source}`)}
               {plan.days_left !== null &&
-                ` ${t("plan.daysLeft", { days: number.format(plan.days_left) })}`}
+                ` ${t(plan.days_left === 0 ? "plan.today" : "plan.daysLeft", { days: number.format(plan.days_left) })}`}
             </span>
           </dd>
         </div>
@@ -204,7 +204,8 @@ function Risks(props: {
   return (
     <>
       <h2>{t("plan.risks")}</h2>
-      {props.stakes && <p>{t(published ? "plan.someEvidence" : "plan.noEvidence")}</p>}
+      {risks.length === 0 && <p>{t("plan.noRisks")}</p>}
+      {props.stakes && risks.length > 0 && <p>{t(published ? "plan.someEvidence" : "plan.noEvidence")}</p>}
       <ul className="risks">
         {risks.map((risk, index) => {
           const { effect } = risk;

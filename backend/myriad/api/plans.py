@@ -16,7 +16,9 @@ from ..models import ModelError
 from ..planning.numbers import numbers_in
 from ..planning.planner import Planner
 from ..planning.schemas import Fact, Lookup, SavedPlan, Understanding
+from ..planning.sources import first_request
 from ..planning.verdict import blocker
+from ..planning.watching import Watcher
 
 
 class Run(BaseModel):
@@ -47,6 +49,10 @@ class NewLink(BaseModel):
     url: str = Field(max_length=2000)
 
 
+class NewSource(BaseModel):
+    custom: str = Field(max_length=32)
+
+
 class Decision(BaseModel):
     """What the user says about something found in a file or online. `use` replaces the value it conflicts
     with, `both` keeps the two as different things, and `skip` leaves it out."""
@@ -57,6 +63,17 @@ class Decision(BaseModel):
 
 def _decide(facts: dict[int, Fact], decision: Decision) -> list[Fact]:
     fact = facts[decision.number]
+    settled = {"conflicts_with": None, "left_out": None}
+    if fact.status == "unused" and decision.choice != "skip":
+        # Myriad picked another one, and the user changes that.
+        changed = [fact.model_copy(update=settled | {"status": "known"})]
+        other = facts.get(fact.conflicts_with or 0)
+        if other and decision.choice == "use":
+            if other.source == "goal":
+                raise ModelError("change_goal_instead", other.label)
+            left = {"status": "unused", "conflicts_with": fact.number, "left_out": "you"}
+            changed.append(other.model_copy(update=left))
+        return changed
     if decision.choice == "skip":
         if fact.why and fact.conflicts_with is None:
             # A question that the file tried to answer. The user is asked instead.
@@ -109,19 +126,21 @@ def _follow_goal(facts: list[Fact], before: Understanding, after: Understanding)
     return [f.model_copy(update={"status": "unknown", "value": None}) for f in gone]
 
 
-def _shown(item: Lookup, live: Live) -> dict:
+def _shown(item: Lookup, live: Live, watcher: Watcher) -> dict:
     """With exactly what would be sent, as long as it has not been."""
     request = None
     if item.status in ("proposed", "approved"):
-        source = {"rate": "ecb", "page": "page", "search": live.search_name()}[item.kind]
         try:
-            request = live.preview(source, item.wanted) if source else None
+            wanted = first_request(item, live)
+            request = live.preview(*wanted) if wanted else None
         except ModelError:
             request = None
-    return item.model_dump(mode="json") | {"request": request}
+    # What it takes to watch the value, for sources that can be asked again.
+    every = watcher.every(item) if item.key and item.status == "done" else None
+    return item.model_dump(mode="json") | {"request": request, "key": item.key, "every": every}
 
 
-def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
+def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf, watcher: Watcher) -> APIRouter:
     routes = APIRouter(prefix="/projects/{project_id}")
 
     def must_exist(project_id: str) -> None:
@@ -156,10 +175,12 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
             "outdated": plans.outdated(project_id),
             "facts": plans.facts(project_id),
             "files": shelf.store.files(project_id),
-            "lookups": [_shown(item, planner.live) for item in plans.lookups(project_id)],
+            "lookups": [_shown(item, planner.live, watcher) for item in plans.lookups(project_id)],
+            "watches": [watcher.view(w) for w in watcher.watches(project_id)],
             "online": {
                 "mode": planner.live.mode,
                 "search": planner.live.search_name(),
+                "custom": [{"id": s.id, "name": s.name} for s in planner.live.custom],
             },
             "job": job,
             "blocker": early,
@@ -249,6 +270,24 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf) -> APIRouter:
         plans.save_lookups(
             project_id, [Lookup(number=number, kind="page", status="approved", url=url)]
         )
+        return {"number": number}
+
+    @routes.post("/sources", status_code=201)
+    def add_source(project_id: str, new: NewSource) -> dict:
+        """One of the user's own sources. Adding it is the approval, as with a page."""
+        must_be_still(project_id)
+        source = next((s for s in planner.live.custom if s.id == new.custom), None)
+        if not source:
+            raise ModelError("source_removed")
+        lookups = plans.lookups(project_id)
+        same = [i for i in lookups if i.custom == source.id]
+        if any(i.status in ("proposed", "approved") for i in same):
+            raise ModelError("source_added_already")
+        number = max((item.number for item in lookups), default=0) + 1
+        item = Lookup(
+            number=number, kind="custom", status="approved", custom=source.id, name=source.name
+        )
+        plans.save_lookups(project_id, [item])
         return {"number": number}
 
     @routes.delete("/lookups/{number}", status_code=204)

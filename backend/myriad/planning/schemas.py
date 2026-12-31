@@ -156,6 +156,18 @@ class PickedPages(Answer):
     pages: list[int] = Field(max_length=2)
 
 
+class PickedSource(Answer):
+    source: str  # such as W1 or S2
+    place: str | None
+    country: str | None  # where the place is
+    day: str | None  # when it happens outdoors
+    reason: Text
+
+
+class PickedSources(Answer):
+    sources: list[PickedSource] = Field(max_length=3)
+
+
 # 3. propose_checks
 
 
@@ -351,6 +363,15 @@ class Understanding(BaseModel):
     reader: int = 1
 
 
+class WeatherDay(BaseModel):
+    day: date
+    low: float  # °C
+    high: float
+    rain: float | None = None  # mm
+    rain_chance: float | None = None  # percent
+    wind: float | None = None  # m/s
+
+
 class Online(BaseModel):
     """Where on the internet a fact comes from, and when it was true."""
 
@@ -361,6 +382,11 @@ class Online(BaseModel):
     observed: date | None
     fetched_at: str
     old_after: date  # from then on it is shown as old
+    # The same thing looked up again has the same key, so the new value takes the place of the old one.
+    key: str | None = None
+    # How long the period is that a statistic is about. `observed` is its last day.
+    span: Literal["month", "quarter", "half", "year"] | None = None
+    days: list[WeatherDay] = []
 
 
 class Evidence(BaseModel):
@@ -369,7 +395,18 @@ class Evidence(BaseModel):
 
     file_id: str
     file: str
-    place: Literal["page", "section", "sheet", "text", "image", "table", "rate"]
+    place: Literal[
+        "page",
+        "section",
+        "sheet",
+        "text",
+        "image",
+        "table",
+        "rate",
+        "weather",
+        "statistic",
+        "custom",
+    ]
     where: str
     quote: str | None = None
     sql: str | None = None
@@ -386,7 +423,7 @@ class Evidence(BaseModel):
 class Fact(BaseModel):
     number: int
     source: Literal["goal", "answer", "file", "web"]
-    # unsure: found in a file, and waits for the user. unused: another value was chosen.
+    # unsure: found in a file on its own, and waits for the user. unused: another value was chosen.
     status: Literal["asked", "known", "unknown", "unsure", "unused"]
     label: str
     name: str | None = None  # a few words for a question, used in calculations
@@ -399,6 +436,11 @@ class Fact(BaseModel):
     value: str | float | None = None
     evidence: Evidence | None = None
     conflicts_with: int | None = None  # the number of the fact that says something else
+    # Why the other one was picked, or why this one was left out. Only for facts that are not used.
+    left_out: (
+        Literal["own_words", "own_file", "official", "clearer", "newer", "first", "unsure", "you"]
+        | None
+    ) = None
 
     @property
     def ref(self) -> str:
@@ -418,26 +460,34 @@ class Lookup(BaseModel):
     """Something to find online."""
 
     number: int
-    kind: Literal["search", "page", "rate"]
+    kind: Literal["search", "page", "rate", "weather", "statistic", "custom"]
     # skipped: the user said no.
     status: Literal["proposed", "approved", "skipped", "done", "failed"]
     query: str | None = None
     url: str | None = None
     base: str | None = None
     quote: str | None = None
-    reason: str | None = None  # written by the model, for a search
+    place: str | None = None  # for the weather
+    until: date | None = None
+    statistic: str | None = None  # its id in config/statistics.json
+    country: str | None = None
+    custom: str | None = None  # the id of the user's own source
+    name: str | None = None  # what a statistic or a source of the user's own is called
+    language: Literal["en", "sv"] | None = None  # of the fact that it gave
+    reason: str | None = None  # written by the model
     sent: list[Sent] = []
     found: int = 0  # facts
     error: str | None = None
 
     @property
-    def wanted(self) -> dict:
-        """The input of its connector."""
+    def key(self) -> str | None:
+        """What it is about. None for searches and pages, which can give several facts."""
         return {
-            "search": {"query": self.query},
-            "page": {"url": self.url},
-            "rate": {"base": self.base, "quote": self.quote},
-        }[self.kind]
+            "rate": f"rate:{self.base}:{self.quote}",
+            "weather": f"weather:{(self.place or '').casefold()}",
+            "statistic": f"statistic:{self.statistic}:{self.country}",
+            "custom": f"custom:{self.custom}",
+        }.get(self.kind)
 
 
 class Range(BaseModel):

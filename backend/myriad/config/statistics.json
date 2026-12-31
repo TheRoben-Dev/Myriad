@@ -1,0 +1,73 @@
+{
+  "statistics": [
+    {
+      "id": "inflation",
+      "words": [["save", "saving*", "invest*", "pension*", "retire*", "salary", "salaries", "wage*", "inflation*", "spara*", "sparande*", "investera*", "lön", "lönen", "löner*", "inflationen"]],
+      "label": {"en": "inflation in {country}", "sv": "inflationen i {country}"},
+      "about": {"en": "How much higher prices in shops and for services are than a year earlier.", "sv": "Hur mycket högre priserna på varor och tjänster är än ett år tidigare."},
+      "unit": "%",
+      "old_after_days": 100,
+      "ahead_days": 365,
+      "sources": [
+        {"source": "eurostat", "table": "prc_hicp_minr", "choices": {"freq": "M", "unit": "RCH_A", "coicop18": "TOTAL"}},
+        {"source": "worldbank", "table": "FP.CPI.TOTL.ZG"}
+      ]
+    },
+    {
+      "id": "unemployment",
+      "words": [["job", "jobs", "career*", "unemploy*", "employ*", "resign*", "jobb*", "karriär*", "arbetslös*", "anställ*", "uppsägning*"]],
+      "label": {"en": "unemployment in {country}", "sv": "arbetslösheten i {country}"},
+      "about": {"en": "The share of those who work or look for work who have no job.", "sv": "Andelen av dem som arbetar eller söker arbete som saknar jobb."},
+      "unit": "%",
+      "old_after_days": 120,
+      "sources": [
+        {"source": "eurostat", "table": "une_rt_m", "choices": {"freq": "M", "s_adj": "SA", "age": "TOTAL", "unit": "PC_ACT", "sex": "T"}},
+        {"source": "worldbank", "table": "SL.UEM.TOTL.ZS"}
+      ]
+    },
+    {
+      "id": "house-prices",
+      "words": [["house", "houses", "flat", "apartment*", "home", "homes", "condo*", "cottage*", "property", "hus", "huset", "villa*", "bostad*", "lägenhet*", "radhus*", "stuga", "stugan", "sommarstug*", "fritidshus*"], ["buy", "buying", "sell", "selling", "purchase", "mortgage", "köp*", "sälj*", "bolån*"]],
+      "label": {"en": "change in house prices in {country} in a year", "sv": "förändring av bostadspriserna i {country} på ett år"},
+      "about": {"en": "How much more homes were sold for than a year earlier. A minus sign means that prices fell.", "sv": "Hur mycket mer bostäder såldes för än ett år tidigare. Ett minustecken betyder att priserna föll."},
+      "unit": "%",
+      "old_after_days": 220,
+      "sources": [
+        {"source": "eurostat", "table": "prc_hpi_q", "choices": {"freq": "Q", "purchase": "TOTAL", "unit": "RCH_A"}, "not_in": ["GR"]}
+      ]
+    },
+    {
+      "id": "rents",
+      "words": [["rent", "rents", "renting", "rental*", "tenant*", "lease", "hyra", "hyran", "hyror*", "hyres*"]],
+      "label": {"en": "change in rents in {country} in a year", "sv": "förändring av hyrorna i {country} på ett år"},
+      "about": {"en": "How much higher rents for homes are than a year earlier.", "sv": "Hur mycket högre hyrorna för bostäder är än ett år tidigare."},
+      "unit": "%",
+      "old_after_days": 100,
+      "sources": [
+        {"source": "eurostat", "table": "prc_hicp_minr", "choices": {"freq": "M", "unit": "RCH_A", "coicop18": "CP041"}}
+      ]
+    },
+    {
+      "id": "electricity",
+      "words": [["solar", "electric*", "heating", "energy", "solcell*", "solpanel*", "elbil*", "elräkning*", "elpris*", "värmepump*", "uppvärm*", "energi*"]],
+      "label": {"en": "price of electricity for homes in {country}", "sv": "elpriset för hushåll i {country}"},
+      "about": {"en": "What an ordinary home paid on average for each kilowatt-hour over half a year, with taxes and the grid.", "sv": "Vad ett vanligt hushåll i snitt betalade för varje kilowattimme under ett halvår, med skatter och elnät."},
+      "unit": "{currency} per kWh",
+      "old_after_days": 330,
+      "sources": [
+        {"source": "eurostat", "table": "nrg_pc_204", "choices": {"freq": "S", "siec": "E7000", "nrg_cons": "KWH2500-4999", "unit": "KWH", "tax": "I_TAX", "currency": "NAC"}}
+      ]
+    },
+    {
+      "id": "salary",
+      "words": [["salary", "salaries", "wage*", "job", "jobs", "career*", "lön", "lönen", "löne*", "jobb*", "karriär*", "yrke*"]],
+      "label": {"en": "average full-time salary before tax in {country}", "sv": "genomsnittlig heltidslön före skatt i {country}"},
+      "about": {"en": "What employees earned on average in a year, counted as full time. High salaries pull it up, so most people earn less.", "sv": "Vad anställda i snitt tjänade på ett år, räknat som heltid. Höga löner drar upp det, så de flesta tjänar mindre."},
+      "unit": "{currency} per year",
+      "old_after_days": 800,
+      "sources": [
+        {"source": "eurostat", "table": "nama_10_fte", "choices": {"freq": "A", "unit": "NAC"}, "not_in": ["IS", "NL", "NO"]}
+      ]
+    }
+  ]
+}

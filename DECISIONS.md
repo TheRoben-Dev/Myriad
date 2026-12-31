@@ -219,3 +219,77 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     says that you do not make it and the steps need less than a quarter of the time left.
 81. **The summary only hears about the recommended plan.** With the others in view, it once described the
     wrong one as recommended. The page says why the plan was picked, with a fixed text.
+
+## Milestone 7: more sources and watched values
+
+82. **A deadline today leaves the rest of the day,** counted as half a day. With zero days left, "buy milk
+    today" was unrealistic. The hour is not used, because the same goal would get another verdict at night.
+83. **A risk that only says that the time runs out is left out** when the steps need less than a quarter of
+    the time. It stood as a high risk beside a high chance. It is kept if it names a cause. This replaces the
+    exception in 80, and the day of the deadline is now recognised by its other names, such as "Saturday".
+84. **Code decides which weather, statistics and own sources could matter,** from the words in the goal. The
+    model only chooses among those, in a question of its own that is not asked when nothing fits. Earlier
+    rules in the shared prompt changed the advice for goals they had nothing to do with.
+85. **What a statistic means is written in a list and not by the model:** its name, unit, period and an
+    explanation in both languages. A statistic is never used as a chance of success.
+86. **The weather needs a place that the user has named.** It is never guessed. Up to two weeks ahead it is a
+    forecast. After that it is what the same week was like in the last ten years, and it says so.
+87. **The country is the one named in the goal, or else that of the computer's region.** With two countries
+    in the goal, no statistic is offered.
+88. **A source of the user's own is made by choosing a value from what the address answers.** Nobody has to
+    write a path. A key is refused in the address itself, where it would be shown and saved.
+89. **To watch a value is a standing yes to ask its source again.** The form shows what is sent and how often.
+    Everything else still follows the setting for asking.
+90. **A crossed limit only flags the plan.** After a new plan the limit is watched from the other side. After
+    "keep the plan" it is quiet until the value has gone back and crossed again. If the value goes back
+    before the user has answered, the flag goes away, because the plan is right again.
+91. **Pages and usual weather cannot be watched.** A page has no fixed place for its number, and the past
+    does not change.
+92. **Myriad picks between sources that differ, and says which and why.** Being asked was a burden.
+    The user's own words come first, then their files, then websites. Between two of a kind: official,
+    not out of date, clearer, newer, and then the one found first. The other is kept beside it, and one click
+    turns it around. A page that may not fit is left out in the same way. Old facts are used and marked.
+    This replaces the questions in 36 and 51. A single uncertain fact or a sum from a file is still a
+    question, because only the user knows, and so is a yes before anything is sent.
+93. **A place must have exactly the name the user wrote,** in Swedish or English. The service also gives names
+    that start the same, and Göteborg became a mountain on Svalbard.
+94. **No connector for Statistics Sweden.** Eurostat has the same Swedish figures in the same form as for
+    the other countries. It can be added when a figure is missed.
+95. **A judgement that cannot be used does not cost the plan.** If the model says that something must
+    change and also that nothing must, what code compares decides. If nothing in its answer can be used,
+    the verdict is that it can't be determined, and says why. Finished plans were once thrown away.
+96. **Code reads "within half a year".** The model has no unit for half a year, and wrote the time as a
+    limit, so a plan of ten months was called feasible. If the model finds no deadline, code reads times
+    such as "inom ett halvår" in the goal. A few days is left alone, because it is often how fast something
+    has to go each time. The user sees the date and can change it.
+97. **A short goal that loses a word keeps the user's own words.** "Learn guitar well enough to play five
+    songs" became "play five songs", and Myriad asked which instrument. Asking the model again takes time
+    and can go wrong again. A goal that also argues for itself, such as "trust me", keeps the model's words,
+    because the judgement must not be swayed.
+98. **A town decides the country of a statistic.** A flat in Copenhagen was given Swedish rents. Code knows
+    larger cities, and for others the model copies the place from the goal and says which country it is in.
+    If that is missing or does not fit, the statistic is left out. The user's own country is only used when
+    no place is named. Nothing is sent to find this out, and the country is shown before the user says yes.
+99. **"Before winter", written in winter, means the next one,** also when the model answers with today.
+100. **A price never contradicts a limit or another shop.** A price in a shop was taken for another answer to
+    "what can you pay at most" and lost to it, or replaced it. A limit is now only compared with. Prices in
+    two shops are both true, so both are kept, with the name of the website. Picking one source, as in 92, is
+    for sources that differ about the same thing. An open question about a price can be answered by a page,
+    but never one about the user.
+101. **The user's own source is always proposed when its name fits the goal.** The model often passed it
+    over for an average. It still chooses when only a place or a word such as "price" is the same.
+    The goal in the user's own words counts too, because the description can leave out what matters here.
+102. **The weather is for the day it happens** when the goal gives one besides the deadline. The model finds
+    the day, and code only uses it if it stands in the goal.
+103. **A number on a page that the user linked to is used,** unless the model names a doubt. Two quotes for the
+    same work were left out as uncertain without a reason, and the plan guessed the cost instead. What is
+    left out because of a doubt has its own heading, apart from sources that differ.
+104. **Known prices decide what a step costs, also before a shop is chosen.** With two offers and no choice, no
+    single fact fitted and the plan guessed up to six times too much. A step can now name several offers, and
+    its cost goes from the lowest to the highest. The rule is only sent when there are prices from websites,
+    and the model is reminded once if no step uses them.
+105. **What is done decides which option an amount belongs to.** "Profit if you sell unopened" was credited to
+    "store it unopened", and so the wrong option was recommended.
+106. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+    plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
+    one question changes what the model sees, and so its answers. Neither was simple enough.

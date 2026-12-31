@@ -4,7 +4,7 @@ import json
 
 import pytest
 from test_live import ECB, PAGE
-from test_pipeline import PARSED, case  # noqa: F401
+from test_pipeline import PARSED, PLAN, STEP, case  # noqa: F401
 
 from myriad.db.files import Passage, StoredFile
 from myriad.live.connectors.brave import Brave
@@ -12,7 +12,7 @@ from myriad.live.connectors.ecb import ECB as Bank
 from myriad.live.connectors.page import WebPage
 from myriad.live.connectors.searxng import SearXNG
 from myriad.planning.currencies import compares_without_rate
-from myriad.planning.evidence import _checked
+from myriad.planning.evidence import _checked, page_may_answer
 from myriad.planning.numbers import unsupported_words
 from myriad.planning.privacy import private_details
 from myriad.planning.schemas import Fact, FoundFact, Understanding
@@ -190,13 +190,10 @@ def test_facts_that_are_not_on_the_page_are_refused(online):
     assert seen["lookups"][0]["error"] == "nothing_found"
 
 
-def test_old_and_uncertain_facts_are_shown_first(online):
+def test_an_old_fact_is_used_and_marked(online):
     use(online, network="automatic")
     online.web.pages[FEE_PAGE] = PAGE.replace("2026-05-02", "2024-05-02")
     online.run("understand")
-    seen = online.run("plan")
-    assert (seen["stage"], seen["facts"][1]["status"]) == ("interview", "unsure")
-    assert online.decide(2, "use").status_code == 204
     seen = online.run("plan")
     assert (seen["stage"], seen["facts"][1]["status"]) == ("planned", "known")
     assert "from 2024-05-02, OLD" in asked(online, "generate_plan")[0][1]["content"]
@@ -204,7 +201,7 @@ def test_old_and_uncertain_facts_are_shown_first(online):
 
 def test_a_page_never_answers_for_the_user(online):
     use(online, network="automatic")
-    question = {"question": "What can you pay?", "name": "budget", "why": "It decides.",
+    question = {"question": "What can you pay?", "name": "the fee", "why": "It decides.",
                 "impact": "high", "input": "number", "options": [], "unit": "SEK", "role": "other"}  # fmt: skip
     online.script.answers |= {
         "find_gaps": {"questions": [question]},
@@ -214,7 +211,47 @@ def test_a_page_never_answers_for_the_user(online):
     online.run("questions")
     online.answer((2, None))
     seen = online.run("plan")
-    assert (seen["stage"], seen["facts"][1]["status"]) == ("interview", "unsure")
+    # It is shown beside the question, and the user can say that it is right.
+    assert (seen["stage"], [f["status"] for f in seen["facts"][1:]]) == (
+        "planned", ["unknown", "unused"],
+    )  # fmt: skip
+    assert seen["facts"][2]["left_out"] == "unsure"
+    assert online.decide(3, "use").status_code == 204
+    assert online.read()["facts"][2]["status"] == "known"
+
+
+OTHER_PAGE = "https://other.example/fee"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "used", "reason"),
+    [("2026-05-02", "2026-10-02", 1450, "newer"), ("2026-10-02", "2026-05-02", 1295, "newer"),
+     ("2026-05-02", "2026-05-02", 1295, "first"), ("2024-05-02", "2026-10-02", 1450, "newer")],
+)  # fmt: skip
+def test_the_better_of_two_pages_is_picked_without_asking(online, first, second, used, reason):
+    use(online, network="automatic", search=None)
+    online.web.pages = {
+        FEE_PAGE: PAGE.replace("2026-05-02", first),
+        OTHER_PAGE: PAGE.replace("2026-05-02", second).replace("1 295", "1 450"),
+    }
+    later = FEE | {"quote": FEE["quote"].replace("1 295", "1 450"), "number": 1450}
+    online.script.answers["find_facts"] = [
+        {"facts": [FEE]}, {"facts": [later | {"answers": "F2"}]},
+    ]  # fmt: skip
+    online.run("understand")
+    for url in (FEE_PAGE, OTHER_PAGE):
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    seen = online.run("plan")
+    assert seen["stage"] == "planned"
+    one, other = seen["facts"][1:]
+    assert (one["value"], one["status"]) == (used, "known")
+    assert (other["status"], other["left_out"], other["conflicts_with"]) == ("unused", reason, 2)
+    # The user can still turn it around.
+    assert online.decide(3, "use").status_code == 204
+    one, other = online.read()["facts"][1:]
+    assert (one["status"], one["left_out"], other["status"]) == ("unused", "you", "known")
+    assert online.decide(2, "both").status_code == 204
+    assert [f["status"] for f in online.read()["facts"][1:]] == ["known", "known"]
 
 
 def test_a_page_alone_never_makes_a_goal_impossible(online):
@@ -528,3 +565,141 @@ def test_one_good_page_is_enough_and_the_same_fact_is_kept_once(online):
     online.run("plan")
     assert [url for url, *_ in online.web.sent if "searx" not in url] == []  # kept from before
     assert online.script.count("find_facts") == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [("Ordinarie pris 36 500 kr", 36500), ("Price: 499 SEK", 499),
+     ("Fri frakt över 500 kr", "Fri frakt över 500 kr"), ("500 kr rabatt", "500 kr rabatt")],
+)  # fmt: skip
+def test_a_price_read_as_text_becomes_a_number(text, value):
+    found = check(text, kind="text", text=text)
+    assert found.value == value
+    assert (found.input, found.unit) == (("number", "SEK") if value != text else ("text", None))
+
+
+# Prices in shops
+
+SHOPS = ("https://shop-one.example/table", "https://shop-two.example/table")
+
+
+def price(number, answers=None, label="price of the table"):
+    text = f"The table costs {number} SEK"
+    return FEE | {
+        "quote": text,
+        "label": label,
+        "number": number,
+        "unit": "SEK",
+        "answers": answers,
+    }
+
+
+@pytest.mark.parametrize("second", [13900, 12400])
+@pytest.mark.parametrize("answers", ["F2", "F3", None])
+def test_a_price_is_no_contradiction_of_the_budget_or_of_another_shop(online, answers, second):
+    use(online, network="automatic", search=None)
+    page = "<html><body><h1>Table</h1><p>The table costs {} SEK</p></body></html>"
+    online.web.pages = {SHOPS[0]: page.format(12400), SHOPS[1]: page.format(second)}
+    ask = {"why": "It decides.", "impact": "high", "input": "number", "options": [], "unit": "SEK"}
+    online.script.answers |= {
+        "find_gaps": {"questions": [
+            ask | {"question": "What is the most you can pay?", "name": "maximum amount",
+                   "role": "spending_limit"},
+            ask | {"question": "What is the price at shop-one.example?", "name": "price at shop-one",
+                   "role": "other"},
+        ]},
+        "find_facts": [{"facts": [price(12400, answers)]}, {"facts": [price(second, answers)]}],
+    }  # fmt: skip
+    online.run("understand")
+    online.run("questions")
+    online.answer((2, 15000), (3, None))
+    for url in SHOPS:
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    seen = online.run("plan")
+    budget, one, two = seen["facts"][1:]
+    assert (budget["value"], budget["status"], budget["source"]) == (15000, "known", "answer")
+    # The open question gets its answer, and both prices are used.
+    assert (one["value"], one["status"], one["source"]) == (12400, "known", "web")
+    assert (two["value"], two["status"], two["conflicts_with"]) == (second, "known", None)
+    assert "shop-two" in two["label"]
+
+
+@pytest.mark.parametrize("label", ["cost of the table", "kostnad för bordet", "price of the table"])
+@pytest.mark.parametrize("doubt", [None, "I do not know if it is the same table."])
+def test_a_number_on_a_page_from_the_user_is_used_unless_there_is_a_doubt(online, label, doubt):
+    use(online, network="automatic", search=None)
+    page = "<html><body><h1>Table</h1><p>The table costs {} SEK</p></body></html>"
+    online.web.pages = {SHOPS[0]: page.format(9800), SHOPS[1]: page.format(12500)}
+    unsure = {"certain": False, "doubt": doubt}
+    online.script.answers["find_facts"] = [
+        {"facts": [price(9800, label=label) | unsure]},
+        {"facts": [price(12500, "F2", label=label) | unsure]},
+    ]
+    online.run("understand")
+    for url in SHOPS:
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    facts = online.run("plan")["facts"][1:]
+    assert [f["value"] for f in facts] == [9800, 12500]
+    assert {f["status"] for f in facts} == {"unused" if doubt else "known"}
+
+
+def test_what_only_the_user_knows_is_not_answered_by_a_page():
+    def question(label, **more):
+        return Fact(
+            number=1, source="answer", status="unknown", label=label, input="number", **more
+        )
+
+    assert page_may_answer(question("Vad är priset i butiken?"), "shop-one.example")
+    assert not page_may_answer(question("What price do you want?"), "shop-one.example")
+    assert not page_may_answer(question("What is the maximum price?"), "shop-one.example")
+    assert not page_may_answer(question("Price", role="spending_limit"), "shop-one.example")
+    assert not page_may_answer(question("Price at shop-two.example?"), "shop-one.example")
+
+
+def test_a_price_that_answers_no_question_is_still_a_fact(online):
+    use(online, network="automatic", search=None)
+    online.web.pages = {SHOPS[0]: "<html><body><p>The table costs 9800 SEK</p></body></html>"}
+    question = {"question": "Which table do you have now?", "name": "the table", "why": "It decides.",
+                "impact": "high", "input": "text", "options": [], "unit": None, "role": "other"}  # fmt: skip
+    online.script.answers |= {
+        "find_gaps": {"questions": [question]},
+        "find_facts": {"facts": [price(9800, "F2") | {"certain": False}]},
+    }
+    online.run("understand")
+    online.run("questions")
+    online.answer((2, None))
+    online.http.post(f"/projects/{online.id}/links", json={"url": SHOPS[0]})
+    asked_, found = online.run("plan")["facts"][1:]
+    assert (asked_["status"], asked_["value"]) == ("unknown", None)
+    assert (found["value"], found["status"], found["left_out"]) == (9800, "known", None)
+
+
+BUY = STEP | {"action": "Buy the table", "pays_for": "the table", "cost": "10000-100000"}
+
+
+@pytest.mark.parametrize(
+    ("answers", "low", "high", "tries"),
+    [(["F2, F3"], 12400, 13900, 1), (["F3"], 13900, 13900, 1), ([None, "F2, F3"], 12400, 13900, 2),
+     ([None, None], 10000, 100000, 2), (["F1, F2", "F2, F3"], 12400, 13900, 2)],
+)  # fmt: skip
+def test_a_step_costs_what_the_shops_ask(online, answers, low, high, tries):
+    use(online, network="automatic", search=None)
+    page = "<html><body><h1>Table</h1><p>The table costs {} SEK</p></body></html>"
+    online.web.pages = {SHOPS[0]: page.format(12400), SHOPS[1]: page.format(13900)}
+    online.script.answers |= {
+        "find_facts": [{"facts": [price(12400)]}, {"facts": [price(13900)]}],
+        "generate_plan": [PLAN | {"steps": [STEP, BUY | {"cost_fact": c}]} for c in answers],
+    }
+    online.run("understand")
+    for url in SHOPS:
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    cost = online.run("plan")["latest"]["plan"]["steps"][1]["cost"]
+    assert (cost["low"], cost["high"]) == (low, high) and low <= cost["typical"] <= high
+    assert online.script.count("generate_plan") == tries
+    assert "F2, F3: prices that are known already" in str(asked(online, "generate_plan")[0])
+
+
+def test_nothing_is_said_about_prices_without_any(online):
+    online.run("understand")
+    online.run("plan", look_up="no")
+    assert "known already, from the websites" not in str(online.script.asked)

@@ -154,6 +154,17 @@ def test_every_verdict(expected, source, case):
     assert verdict.reasons
 
 
+def test_a_deadline_today_is_not_too_late():
+    # From a real run: "buy milk today" was unrealistic, because no whole day was left.
+    errand = decide(goal(TODAY), [], [], span(0.01, 0.02, 0.04), FREE, judged("most"), TODAY)
+    assert errand.code == "feasible"
+    long = decide(goal(TODAY), [], [], span(1.4, 2.6, 5), FREE, judged("most"), TODAY)
+    assert (long.code, long.reasons[0].code, long.reasons[0].values) == (
+        "unrealistic", "time_low_today", {"needed": 1},
+    )  # fmt: skip
+    assert long.change.values["days"] >= 2
+
+
 def test_the_change_that_helps_is_enough_for_a_normal_outcome():
     # From a real run: "19 795 kr more" for a plan that usually costs six times the budget.
     facts = [number(1, 60000, "SEK", role="spending_limit")]

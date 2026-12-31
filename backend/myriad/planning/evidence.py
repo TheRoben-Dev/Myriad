@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -115,7 +115,15 @@ _TWO_WAYS = {
 }
 
 
-def _written_out(day: date, quote: str, written: set[float]) -> bool:
+# Nothing but a price, such as "Ordinarie pris 36 500 kr". Not "free delivery over 500 kr".
+_PRICE = re.compile(
+    r"(?:(?:ordinarie|nuvarande|regular|current|full)\s+)?(?:pris(?:et)?|price)?\s*(?:är|is)?\s*:?\s*"
+    r"(\d{1,3}(?:\s\d{3})+|\d+)\s*(kr|kronor|sek|eur|euro|usd|gbp|nok|dkk)\.?$",
+    re.IGNORECASE,
+)
+
+
+def written_out(day: date, quote: str, written: set[float]) -> bool:
     """Whether the quote gives the day and the month. A year alone is not the first of January."""
     if day.strftime("%Y%m%d") in quote or day.strftime("%y%m%d") in quote:
         return True
@@ -140,6 +148,12 @@ def _checked(
     where = next((p for p in passages if quote and quote in _plain(p.text)), None)
     if not where:
         return f'The quote "{found.quote[:80]}" is not in the file word for word'
+    if found.kind == "text" and (price := _PRICE.match((found.text or "").strip())):
+        # As a number it can be compared with the price on another page.
+        digits = re.sub(r"\s", "", price[1])
+        found = found.model_copy(
+            update={"kind": "number", "number": float(digits), "unit": price[2]}
+        )
     written = numbers_in(found.quote)
     certain, value = found.certain and not where.scanned, None
     doubt = _doubt(found.doubt, written)
@@ -169,7 +183,7 @@ def _checked(
             day = date.fromisoformat(found.date or "")
         except ValueError:
             return f'"{found.label}": date must be a real date as YYYY-MM-DD'
-        if not _written_out(day, found.quote, written):
+        if not written_out(day, found.quote, written):
             return f'"{found.label}": the quote gives no day and month. Use kind "text" instead'
         # A year that is not written out was guessed.
         certain, value = certain and day.year in written, day.isoformat()
@@ -331,16 +345,129 @@ def agree(fact: Fact, found: Found) -> bool | None:
     return _plain(str(fact.value)) == _plain(str(found.value))
 
 
-def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[Fact]:
-    """New and changed facts. A file or a website never overrides what is known. If they differ, both are kept
-    until the user has chosen."""
+_OFFICIAL = {"rate", "statistic"}
+
+
+def _day_of(evidence: Evidence) -> date | None:
+    """When it was true, as far as the source says."""
+    if evidence.online:
+        return evidence.online.observed
+    try:
+        return date.fromisoformat(evidence.file_changed_at[:10])
+    except ValueError:
+        return None
+
+
+def pick(fact: Fact, found: Found, source: str, today: date) -> tuple[bool, str]:
+    """Which of two different answers to use. True if it is the found one, and why."""
+    if fact.source in ("goal", "answer") or not fact.evidence:
+        return False, "own_words"
+    if fact.source != source:
+        return source == "file", "own_file"
+    before, new = fact.evidence, found.evidence
+    if (before.place in _OFFICIAL) != (new.place in _OFFICIAL):
+        return new.place in _OFFICIAL, "official"
+    old = [bool(e.online and e.online.old_after <= today) for e in (before, new)]
+    if old[0] != old[1]:
+        return old[0], "newer"
+    if before.certain != new.certain:
+        return new.certain, "clearer"
+    days = _day_of(before), _day_of(new)
+    if all(days) and days[0] != days[1]:
+        return days[1] > days[0], "newer"
+    # The results of a search are read with the best one first.
+    return False, "first"
+
+
+_LIMIT = re.compile(
+    r"\b(?:max\w*|at most|limit\w*|budget\w*|afford|willing to pay|högst\w*|gräns\w*|råd med)\b",
+    re.IGNORECASE,
+)
+_PRICE_WORD = re.compile(
+    r"\b(?:\w*pris(?:et|er)?|\w*prices?|costs?|kostar|\w*kostnad(?:en|er)?)\b", re.IGNORECASE
+)
+_ABOUT_USER = re.compile(
+    r"\b(?:you|your|yours|yourself|(?-i:I)|my|du|dig|din|ditt|dina|ni|er|jag|min|mitt|mina)\b",
+    re.IGNORECASE,
+)
+_SITE = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", re.IGNORECASE)
+
+
+def _is_limit(fact: Fact) -> bool:
+    """What the user can pay at most. A price is compared with it, and never says something else."""
+    return fact.role == "spending_limit" or bool(_LIMIT.search(f"{fact.label} {fact.name or ''}"))
+
+
+def shop_price(label: str, evidence: Evidence | None) -> str | None:
+    """The website, if this is a price on one. Two shops can have different prices, and both are true."""
+    online = evidence and evidence.online
+    return (
+        evidence.file if online and online.source == "page" and _PRICE_WORD.search(label) else None
+    )
+
+
+def _names_site(text: str, site: str) -> bool:
+    return max(site.split(".")[:-1] or [site], key=len).casefold() in text.casefold()
+
+
+def page_may_answer(question: Fact, site: str) -> bool:
+    """A question about the world, such as the price in a shop. What is true for the user, only they know."""
+    text = f"{question.label} {question.name or ''}"
+    if _ABOUT_USER.search(text) or _is_limit(question):
+        return False
+    return not _SITE.search(text) or _names_site(text, site)
+
+
+def _meant(item: Found, facts: Iterable[Fact], source: str) -> Fact | None:
+    """The fact that a found one is about. The model often points at the budget when it has read a price."""
+    facts = list(facts)
+    target = next((f for f in facts if f.ref == item.answers), None)
+    if target and _is_limit(target) and (source == "web" or not _LIMIT.search(item.label)):
+        target = None
+    site = shop_price(item.label, item.evidence)
+    if target and site and target.value is not None:
+        other = shop_price(target.label, target.evidence)
+        if other and other != site:
+            target = None  # the price in another shop
+    if target or not site:
+        return target
+    one = amount(1, item.unit) if item.input == "number" else None
+    return next(
+        (
+            f
+            for f in facts
+            if one
+            and f.status in ("asked", "unknown")
+            and f.input == "number"
+            and amount(1, f.unit).dimensions == one.dimensions
+            and page_may_answer(f, site)
+            and _PRICE_WORD.search(f"{f.label} {f.name or ''}")
+            and (_names_site(f"{f.label} {f.name or ''}", site) or _similar(f.label, item.label))
+        ),
+        None,
+    )
+
+
+def merge(
+    facts: list[Fact], found: list[Found], source: str = "file", today: date | None = None
+) -> list[Fact]:
+    """New and changed facts. When two sources differ, code picks one. The other is kept with the reason, so
+    that the user can change it. One that keeps the number of the fact is always the one in use."""
     all_facts = {f.number: f for f in facts}
     changed: dict[int, Fact] = {}
+
+    def save(fact: Fact) -> None:
+        all_facts[fact.number] = changed[fact.number] = fact
+
     for item in found:
-        status = "known" if item.evidence.certain else "unsure"
-        target = next((f for f in all_facts.values() if f.ref == item.answers), None)
+        sure = item.evidence.certain
+        # An uncertain fact from a file is about the user, so only they know. One from a page is left out.
+        status = "known" if sure else "unsure" if source == "file" else "unused"
+        reason = "unsure" if status == "unused" else None
+        target = _meant(item, all_facts.values(), source)
+        site = shop_price(item.label, item.evidence)
         conflict = None
-        if target and target.status in ("asked", "unknown"):
+        if target and target.status in ("asked", "unknown") and (sure or source == "file"):
             fits = target.input == item.input or target.input == "text"
             if target.input == "choice":
                 fits = item.value in target.options
@@ -348,41 +475,61 @@ def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[F
                 asked, given = amount(1, target.unit), amount(1, item.unit)
                 fits = asked.dimensions == given.dimensions
             if fits:
-                all_facts[target.number] = changed[target.number] = target.model_copy(
-                    update={
-                        "source": source,
-                        "status": status,
-                        "value": str(item.value) if target.input == "text" else item.value,
-                        "unit": item.unit if target.input == "number" else target.unit,
-                        "evidence": item.evidence,
-                    }
+                save(
+                    target.model_copy(
+                        update={
+                            "source": source,
+                            "status": status,
+                            "value": str(item.value) if target.input == "text" else item.value,
+                            "unit": item.unit if target.input == "number" else target.unit,
+                            "evidence": item.evidence,
+                        }
+                    )
                 )
                 continue
-        elif target:
+        elif target and target.value is not None:
             same = agree(target, item)
             if same:
                 continue
             if same is False:
-                status, conflict = "unsure", target.number
+                wins, reason = pick(target, item, source, today or date.today())
+                conflict, status = target.number, "unused"
+                if wins:
+                    # They change places, so that all that points at the number gets the better one.
+                    used = {
+                        "source": source, "status": "known", "value": item.value,
+                        "unit": item.unit, "evidence": item.evidence,
+                    }  # fmt: skip
+                    save(target.model_copy(update=used))
+                    item = Found(
+                        target.label, target.input, target.value, target.unit, None, target.evidence
+                    )
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
             f.value is not None
+            and (not site or shop_price(f.label, f.evidence) in (None, site))
             and agree(f, item)
             and (_similar(f.label, item.label) or _same_online(f, item))
             for f in all_facts.values()
         ):
             continue
-        number = max(all_facts, default=0) + 1
-        all_facts[number] = changed[number] = Fact(
-            number=number,
-            source=source,
-            status=status,
-            label=item.label,
-            input=item.input,
-            unit=item.unit,
-            value=item.value,
-            evidence=item.evidence,
-            conflicts_with=conflict,
+        # With several shops it must show which one it is.
+        label = (
+            f"{item.label} ({site})" if site and not _names_site(item.label, site) else item.label
+        )
+        save(
+            Fact(
+                number=max(all_facts, default=0) + 1,
+                source="web" if item.evidence.online else "file",
+                status=status,
+                label=label,
+                input=item.input,
+                unit=item.unit,
+                value=item.value,
+                evidence=item.evidence,
+                conflicts_with=conflict,
+                left_out=reason,
+            )
         )
     return list(changed.values())
 
@@ -434,13 +581,13 @@ class Search:
         if questions:
             wanted = {q.ref for q in questions}
             found = [f for f in found if f.answers in wanted]
-        return merge(facts, found), read
+        return merge(facts, found, today=self._today), read
 
     def on_page(
         self, page: Page, address: str, wanted: str | None, facts: list[Fact], now
     ) -> list[Fact]:
         """Facts from a web page. They are not about the user, so they never answer a question about
-        the user without being confirmed."""
+        the user without being confirmed. A question about a price in a shop they can answer."""
         words = {w.casefold() for text in (wanted, self._understanding.target) if text
                  for w in re.findall(r"\w+", text)}  # fmt: skip
         groups = batches(page.passages, words, 1)
@@ -460,13 +607,22 @@ class Search:
         for item in found:
             evidence = item.evidence
             evidence.online = online
-            if online.old_after <= self._today:
-                evidence.certain = False
+            if wanted is None and item.input == "number" and not evidence.doubt:
+                # The user gave this page, and the number stands on it. The model has no doubt to name.
+                evidence.certain = True
+                target = next((f for f in facts if f.ref == item.answers), None)
+                if target and target.value is None and not page_may_answer(target, page.site):
+                    item.answers = None  # it is no answer to that question, but true in itself
             if item.answers:
                 target = next((f for f in facts if f.ref == item.answers), None)
-                if target and target.status in ("asked", "unknown"):
+                if (
+                    target
+                    and target.status in ("asked", "unknown")
+                    and not _is_limit(target)
+                    and not page_may_answer(target, page.site)
+                ):
                     evidence.certain = False
-        return merge(facts, found, "web")
+        return merge(facts, found, "web", self._today)
 
     def _words(self, source: Source, questions: list[Fact] | None, calls: int) -> set[str]:
         """Words to look for, in the language of the file. Only needed when it is long."""

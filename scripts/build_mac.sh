@@ -19,6 +19,7 @@ wait $app_tests
   --add-data "myriad/db/migrations:myriad/db/migrations" \
   --add-data "myriad/config/models.json:myriad/config" \
   --add-data "myriad/config/base_rates.json:myriad/config" \
+  --add-data "myriad/config/statistics.json:myriad/config" \
   --collect-submodules uvicorn \
   --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-data docx \
   --collect-submodules duckdb \

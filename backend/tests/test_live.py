@@ -3,7 +3,7 @@
 import http.server
 import json
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpcore
 import pytest
@@ -11,10 +11,12 @@ from conftest import FakeKeys, FakeWeb
 
 from myriad.live import gateway
 from myriad.live.base import connectors
+from myriad.live.connectors.open_meteo import Place, Places
 from myriad.live.connectors.page import WebPage
 from myriad.live.gateway import Live
 from myriad.live.keys import Keys
 from myriad.live.net import Net, Response, is_public, origin
+from myriad.live.series import period_end
 from myriad.models import ModelError
 
 NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
@@ -173,11 +175,40 @@ def test_endless_and_huge_answers_are_stopped(net, path, code):
 
 def test_every_connector_says_what_it_is():
     found = connectors()
-    assert found.keys() == {"brave", "ecb", "page", "searxng"}
+    assert found.keys() == {
+        "brave", "custom", "ecb", "eurostat", "open_meteo", "open_meteo_past", "open_meteo_places",
+        "page", "searxng", "worldbank",
+    }  # fmt: skip
     for c in found.values():
         assert c.description and c.sends and c.attribution and c.seconds_between > 0
-        assert c.fresh_seconds > 0 and (c.terms_url or c.kind == "page")
+        assert c.fresh_seconds > 0 and (c.terms_url or c.kind in ("page", "custom"))
         assert c.Input.model_json_schema() and c.Output.model_json_schema()
+
+
+# Shortened answers in the form that each service gives.
+EUROSTAT = json.dumps({
+    "version": "2.0", "class": "dataset", "id": ["freq", "geo", "time"], "size": [1, 1, 3],
+    "role": {"time": ["time"]}, "value": {"0": 1.4, "1": 1.1},
+    "dimension": {"time": {"category": {"index": {"2026-09": 0, "2026-10": 1, "2026-11": 2}}}},
+})  # fmt: skip
+WORLD_BANK = json.dumps([
+    {"page": 1}, [{"date": "2025", "value": 2.9}, {"date": "2024", "value": 2.4}],
+])  # fmt: skip
+PLACES = json.dumps({"results": [
+    {"name": "Paris", "country": "France", "country_code": "FR", "latitude": 48.853,
+     "longitude": 2.349, "population": 2138551},
+    {"name": "Paris", "country": "Sweden", "country_code": "SE", "latitude": 59.0, "longitude": 15.0},
+]})  # fmt: skip
+
+
+def weather(first, count, **more):
+    days = [(first + timedelta(days=n)).isoformat() for n in range(count)]
+    daily = {
+        "time": days, "temperature_2m_min": [-2.0] * count, "temperature_2m_max": [4.0] * count,
+        "precipitation_sum": [3.0 if n % 2 else 0.0 for n in range(count)],
+        "wind_speed_10m_max": [6.0] * count,
+    } | {name: [value] * count for name, value in more.items()}  # fmt: skip
+    return json.dumps({"daily": daily})
 
 
 @pytest.fixture
@@ -367,3 +398,66 @@ def test_a_broken_keychain_is_a_problem_with_a_text():
     with pytest.raises(ModelError) as error:
         Keys(Keyring()).set("brave", "secret-key")
     assert error.value.code == "no_keychain" and "secret-key" not in str(error.value)
+
+
+# Weather and statistics
+
+
+def test_statistics_use_the_latest_value_that_is_there(live, web):
+    web.pages = {"https://ec.europa.eu": EUROSTAT, "https://api.worldbank.org": WORLD_BANK}
+    wanted = {"table": "une_rt_m", "choices": {"freq": "M"}, "country": "GR"}
+    got = live.fetch("eurostat", wanted)
+    assert (got.answer.latest.period, got.answer.latest.value) == ("2026-10", 1.1)
+    assert "geo=EL" in got.url
+    got = live.fetch("worldbank", {"table": "FP.CPI.TOTL.ZG", "country": "US"})
+    assert (got.answer.latest.period, got.answer.latest.value) == ("2025", 2.9)
+
+
+def test_a_table_with_several_series_is_not_guessed_from(live, web):
+    data = json.loads(EUROSTAT) | {"size": [1, 2, 3]}
+    web.pages = {"https://ec.europa.eu": json.dumps(data)}
+    with pytest.raises(ModelError) as error:
+        live.fetch("eurostat", {"table": "une_rt_m", "choices": {}, "country": "SE"})
+    assert error.value.code == "site_bad_answer"
+
+
+@pytest.mark.parametrize(
+    ("period", "end"),
+    [("2026-02", "2026-02-28"), ("2026M11", "2026-11-30"), ("2026-Q3", "2026-09-30"),
+     ("2026-S1", "2026-06-30"), ("2025", "2025-12-31"), ("2026K1", "2026-03-31")],
+)  # fmt: skip
+def test_the_end_of_a_period(period, end):
+    assert period_end(period).isoformat() == end
+
+
+def test_a_tiny_place_at_home_does_not_win(live, web):
+    web.pages = {"https://geocoding-api": PLACES}
+    wanted = {"name": "Paris", "language": "en"}
+    places = live.fetch("open_meteo_places", wanted).answer
+    assert places.best("paris", "SE").country == "France"
+    web.pages = {"https://geocoding-api": '{"generationtime_ms": 1.0}'}
+    wanted = {"name": "Nowhere", "language": "en"}
+    assert live.fetch("open_meteo_places", wanted).answer.best("Nowhere", "SE") is None
+
+
+def test_a_place_that_only_starts_the_same_is_not_the_place():
+    where = {"latitude": 1, "longitude": 1}
+    hill, city = Place(name="Göteborgnuten", **where), Place(name="Malmö", **where)
+    assert Places(places=[hill]).best("Göteborg", "SE") is None
+    assert Places(places=[hill, city]).best("Malmo", "SE") is city
+
+
+def test_the_forecast_and_what_is_usual(live, web):
+    web.pages = {
+        "https://api.open-meteo.com": weather(
+            date(2027, 1, 1), 3, precipitation_probability_max=40
+        ),
+        "https://archive-api": weather(date(2016, 1, 1), 3653),
+    }
+    where = {"latitude": 59.32934, "longitude": 18.06871}
+    got = live.fetch("open_meteo", where | {"start": "2027-01-01", "end": "2027-01-03"})
+    assert [d.rain_chance for d in got.answer.days] == [40, 40, 40]
+    assert "latitude=59.33&" in got.url
+    usual = live.fetch("open_meteo_past", where | {"day": "2028-02-29", "last_year": 2025}).answer
+    assert (usual.first_year, usual.last_year, usual.days) == (2016, 2025, 70)
+    assert (usual.low, usual.high) == (-2, 4) and 0.4 < usual.rainy < 0.6
