@@ -1070,3 +1070,23 @@ def test_unexpected_errors_are_shown(case):
     case.script.answers.pop("parse_goal")
     assert case.run("understand")["job"]["error"]["code"] == "planning_failed"
     assert threading.active_count() < 20
+
+
+@pytest.mark.parametrize(
+    ("answer", "verdict", "reason"),
+    [({"outlook": "if_changed"}, "feasible", "judgement"),
+     ({"outlook": "cannot_tell"}, "undetermined", "judgement"),
+     ({"reasons": ["It costs 98765."]}, "undetermined", "not_judged"),
+     ({"reasons": ["It costs 98765."], "urgent_safety": "See a doctor first."}, "undetermined", "not_judged")],
+)  # fmt: skip
+def test_a_judgement_that_makes_no_sense_does_not_cost_the_plan(case, answer, verdict, reason):
+    # The change is "nothing" and nothing is missing, which fits none of these.
+    case.script.answers["judge_feasibility"] = ASSESSED | answer
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, 20000))
+    seen = case.run("plan")
+    assert (seen["stage"], case.script.count("judge_feasibility")) == ("planned", 3)
+    plan = seen["latest"]["plan"]
+    assert (plan["verdict"]["code"], plan["verdict"]["reasons"][0]["code"]) == (verdict, reason)
+    assert plan["urgent_safety"] == answer.get("urgent_safety")

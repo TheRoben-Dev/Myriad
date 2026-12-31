@@ -398,7 +398,8 @@
     "nothing": "Ingen liten ändring skulle göra tydlig skillnad.",
     "few_succeed": "Få lyckas med det här. {{what}}: {{share}}.",
     "risks_stop": "För mycket kan stoppa planen eller få den att spränga dina gränser.",
-    "lower_risks": "Ta itu med den allvarligaste risken innan du lägger mycket tid eller pengar."
+    "lower_risks": "Ta itu med den allvarligaste risken innan du lägger mycket tid eller pengar.",
+    "not_judged": "Myriad kunde inte bedöma målet som helhet den här gången. Planen finns ändå här nedanför."
   },
   "plan": {
     "highStakes": "Det här är ett beslutsstöd, inte professionell rådgivning. Målet har {{topics}} följder, så prata med en yrkesperson innan du agerar.",

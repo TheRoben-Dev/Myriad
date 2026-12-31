@@ -41,6 +41,7 @@ from .schemas import (
     Assessment,
     BaseRate,
     CalculatedAmount,
+    Change,
     Check,
     CheckReview,
     Comparison,
@@ -1378,36 +1379,60 @@ class Pipeline:
             allowed = allowed | _shown_in(rates)
             rule = prompts.JUDGE_WITH_RATES
 
+        last_try = False
+        urgent: str | None = None  # kept even if the rest of the answer cannot be used
+
         def assessment_problems(answer: Assessment) -> list[str]:
+            nonlocal urgent
+            if answer.urgent_safety and not unsupported(answer.urgent_safety, allowed):
+                urgent = answer.urgent_safety
             problems = invented(answer, allowed)
             if not answer.reasons:
                 problems.append("reasons is empty")
-            if answer.outlook == "cannot_tell" and not answer.missing:
+            if answer.outlook == "cannot_tell" and not answer.missing and not last_try:
                 problems.append("missing must list the facts that are needed")
             if answer.outlook == "if_changed" and answer.change.kind == "nothing":
                 problems.append("change must say which limit has to change")
             return problems
 
         def drop_reasons(answer: Assessment) -> None:
+            nonlocal last_try
+            last_try = True
             answer.reasons = [r for r in answer.reasons if not invented(r, allowed)]
+            if answer.outlook == "if_changed" and answer.change.kind == "nothing":
+                # It says two different things, so the limits that code compares decide.
+                answer.outlook = "most"
 
         # The plan is not shown here. A convincing plan must not make the goal look easier.
-        assessment = self._ask(
-            "judge_feasibility",
-            situation,
-            prompts.ASSESS_GOAL + rule,
-            Assessment,
-            understanding.stakes,
-            facts,
-            check=assessment_problems,
-            wording=lambda a: (
-                claims(a, _IMPOSSIBLE)
-                + [_NO_RATE for t in _texts(a) if compares_without_rate(t, understanding, facts)][
-                    :1
-                ]
-            ),
-            without=drop_reasons,
-        )
+        judged = True
+        try:
+            assessment = self._ask(
+                "judge_feasibility",
+                situation,
+                prompts.ASSESS_GOAL + rule,
+                Assessment,
+                understanding.stakes,
+                facts,
+                check=assessment_problems,
+                wording=lambda a: (
+                    claims(a, _IMPOSSIBLE)
+                    + [
+                        _NO_RATE
+                        for t in _texts(a)
+                        if compares_without_rate(t, understanding, facts)
+                    ][:1]
+                ),
+                without=drop_reasons,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            # The plans are done and worth showing. What code can compare still counts.
+            judged = False
+            assessment = Assessment.model_construct(
+                reasons=[], outlook="cannot_tell", change=Change(kind="other", text=""),
+                missing=[], urgent_safety=urgent,
+            )  # fmt: skip
         # A reason must not contradict the verdict, as long as another one is left.
         fitting = [r for r in assessment.reasons if not _IMPOSSIBLE.search(r)]
         assessment.reasons = [
@@ -1423,6 +1448,8 @@ class Pipeline:
             understanding, facts, checks, chosen.total_days, chosen.total_cost, assessment,
             self.today, missing, chosen.chance, rates, shortest(chosen.steps),
         )  # fmt: skip
+        if not judged and verdict.code == "undetermined":
+            verdict.reasons = [Reason(code="not_judged")]
         return verdict, assessment.urgent_safety
 
     def _plan_problems(

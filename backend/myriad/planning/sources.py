@@ -332,7 +332,10 @@ def _weather(
     if not place:
         raise ModelError("place_unknown")
     where = {"latitude": place.latitude, "longitude": place.longitude}
-    named = f"{place.name}, {place.country}" if place.country else place.name
+    # The place can have been found in the other language, so the country is named from the list.
+    listed = COUNTRIES.get(place.code or "")
+    country = listed[0 if language == "en" else 1] if listed else place.country
+    named = f"{place.name}, {country}" if country else place.name
     about = {"source": "open_meteo", "url": "https://open-meteo.com/", "title": named}
     if (until - today).days < FORECAST_DAYS:
         got = fetch("open_meteo", where | {"start": today.isoformat(), "end": until.isoformat()})

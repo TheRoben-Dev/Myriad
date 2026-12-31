@@ -13,8 +13,8 @@ from myriad.db.store import CustomSource
 from myriad.live.connectors.custom import Custom
 from myriad.live.connectors.eurostat import Eurostat
 from myriad.live.connectors.open_meteo import OpenMeteo, PlaceSearch, UsualWeather
-from myriad.planning.schemas import Understanding
-from myriad.planning.sources import country_in, options, statistics
+from myriad.planning.schemas import Lookup, Understanding
+from myriad.planning.sources import country_in, look_up, options, statistics
 from myriad.region import currency_in
 
 STEPS = {"steps": [STEP | {"action": "Book a place", "done_when": "It is booked"}] * 2}
@@ -284,3 +284,16 @@ def test_the_forecast_is_watched_until_the_day(sources):
     assert sources.watcher.check(held).state == "crossed"
     sources.watcher._today = lambda: date(2027, 1, 9)
     assert sources.watcher.check(held).state == "ended"
+
+
+def test_the_country_is_named_in_the_language_of_the_plan(sources):
+    swedish = PLACES.replace('"Paris"', '"Göteborg"').replace('"Sweden"', '"Sverige"')
+    swedish = swedish.replace('"longitude": 15.0', '"longitude": 15.0, "population": 600000')
+    start = "https://geocoding-api.open-meteo.com/v1/search?name=G%C3%B6teborg&count=10&language="
+    others = {k: v for k, v in sources.web.pages.items() if k != "https://geocoding-api"}
+    sources.web.pages = {f"{start}en": "{} ", f"{start}sv": swedish} | others
+    lookup = Lookup(
+        number=1, kind="weather", status="approved", place="Göteborg", until=date(2027, 1, 5)
+    )
+    fact = look_up(lookup, sources.live.fetch, 1, "en", TODAY, "SE", [])
+    assert fact.label == "weather forecast for Göteborg, Sweden"

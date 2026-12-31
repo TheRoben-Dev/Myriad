@@ -255,6 +255,9 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     that start the same, and Göteborg became a mountain on Svalbard.
 94. **No connector for Statistics Sweden.** Eurostat has the same Swedish figures in the same form as for
     the other countries. It can be added when a figure is missed.
-95. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+95. **A judgement that cannot be used does not cost the plan.** If the model says that something must
+    change and also that nothing must, what code compares decides. If nothing in its answer can be used,
+    the verdict is that it can't be determined, and says why. Finished plans were once thrown away.
+96. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.

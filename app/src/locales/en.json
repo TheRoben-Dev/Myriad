@@ -398,7 +398,8 @@
     "nothing": "No small change would make a clear difference.",
     "few_succeed": "Few succeed with this. {{what}}: {{share}}.",
     "risks_stop": "Too much could stop the plan or push it past your limits.",
-    "lower_risks": "Deal with the most serious risk before you spend much time or money."
+    "lower_risks": "Deal with the most serious risk before you spend much time or money.",
+    "not_judged": "Myriad could not judge the goal as a whole this time. The plan is still worked out below."
   },
   "plan": {
     "highStakes": "This is decision support, not professional advice. The goal has {{topics}} consequences, so talk to a professional before you act.",
