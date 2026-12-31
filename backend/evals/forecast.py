@@ -16,7 +16,6 @@ from pathlib import Path
 
 import numpy as np
 
-from myriad.db import Database
 from myriad.db.files import StoredFile
 from myriad.db.store import Store
 from myriad.files import tables
@@ -28,6 +27,8 @@ from myriad.models.catalog import load_catalog
 from myriad.models.library import Library
 from myriad.planning import series
 from myriad.planning.pipeline import Pipeline
+
+from .run import copied
 
 HERE = Path(__file__).parent
 
@@ -85,8 +86,7 @@ def main() -> None:
     logging.getLogger("myriad.planning").setLevel(logging.DEBUG)
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
-    db = Database(args.data_dir / "myriad.db")
-    db.migrate()
+    db = copied(args.data_dir)
     catalog = load_catalog()
     library = Library(Store(db), catalog, args.data_dir / "models")
     runtime = Runtime(
