@@ -61,9 +61,17 @@ def exactly(value: float) -> Range:
     return Range(low=value, high=value, typical=value, source="calculated")
 
 
+def cost_facts(step: PlannedStep) -> list[str]:
+    """One fact, or several offers for the same thing, such as "F3, F4"."""
+    return re.findall(r"F\d+", step.cost_fact or "")
+
+
 def _cost(step: PlannedStep, known: dict) -> Range:
-    if step.cost_fact:
-        return exactly(known[step.cost_fact])
+    if prices := [known[ref] for ref in cost_facts(step)]:
+        if min(prices) == max(prices):
+            return exactly(prices[0])
+        # Offers from several shops, and none is chosen yet.
+        return size(min(prices), max(prices)).model_copy(update={"source": "data"})
     return size(*COSTS[step.cost]) if step.pays_for else size(0, 0)
 
 

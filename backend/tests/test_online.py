@@ -4,7 +4,7 @@ import json
 
 import pytest
 from test_live import ECB, PAGE
-from test_pipeline import PARSED, case  # noqa: F401
+from test_pipeline import PARSED, PLAN, STEP, case  # noqa: F401
 
 from myriad.db.files import Passage, StoredFile
 from myriad.live.connectors.brave import Brave
@@ -672,3 +672,34 @@ def test_a_price_that_answers_no_question_is_still_a_fact(online):
     asked_, found = online.run("plan")["facts"][1:]
     assert (asked_["status"], asked_["value"]) == ("unknown", None)
     assert (found["value"], found["status"], found["left_out"]) == (9800, "known", None)
+
+
+BUY = STEP | {"action": "Buy the table", "pays_for": "the table", "cost": "10000-100000"}
+
+
+@pytest.mark.parametrize(
+    ("answers", "low", "high", "tries"),
+    [(["F2, F3"], 12400, 13900, 1), (["F3"], 13900, 13900, 1), ([None, "F2, F3"], 12400, 13900, 2),
+     ([None, None], 10000, 100000, 2), (["F1, F2", "F2, F3"], 12400, 13900, 2)],
+)  # fmt: skip
+def test_a_step_costs_what_the_shops_ask(online, answers, low, high, tries):
+    use(online, network="automatic", search=None)
+    page = "<html><body><h1>Table</h1><p>The table costs {} SEK</p></body></html>"
+    online.web.pages = {SHOPS[0]: page.format(12400), SHOPS[1]: page.format(13900)}
+    online.script.answers |= {
+        "find_facts": [{"facts": [price(12400)]}, {"facts": [price(13900)]}],
+        "generate_plan": [PLAN | {"steps": [STEP, BUY | {"cost_fact": c}]} for c in answers],
+    }
+    online.run("understand")
+    for url in SHOPS:
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    cost = online.run("plan")["latest"]["plan"]["steps"][1]["cost"]
+    assert (cost["low"], cost["high"]) == (low, high) and low <= cost["typical"] <= high
+    assert online.script.count("generate_plan") == tries
+    assert "F2, F3: prices that are known already" in str(asked(online, "generate_plan")[0])
+
+
+def test_nothing_is_said_about_prices_without_any(online):
+    online.run("understand")
+    online.run("plan", look_up="no")
+    assert "known already, from the websites" not in str(online.script.asked)

@@ -120,6 +120,8 @@ OPTIONS = ["Store the camera unopened", "Use the camera to try film", "Sell the 
         ("profit from selling the camera", "Sell the camera"),
         ("loss if you try it", "Use the camera to try film"),
         ("value of the camera", None),
+        ("profit if you sell unopened", "Sell the camera"),
+        ("value if you store it unopened", "Store the camera unopened"),
         ("loss if you use it and sell it", None),  # about both
     ],
 )

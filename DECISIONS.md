@@ -284,6 +284,12 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 103. **A number on a page that the user linked to is used,** unless the model names a doubt. Two quotes for the
     same work were left out as uncertain without a reason, and the plan guessed the cost instead. What is
     left out because of a doubt has its own heading, apart from sources that differ.
-104. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+104. **Known prices decide what a step costs, also before a shop is chosen.** With two offers and no choice, no
+    single fact fitted and the plan guessed up to six times too much. A step can now name several offers, and
+    its cost goes from the lowest to the highest. The rule is only sent when there are prices from websites,
+    and the model is reminded once if no step uses them.
+105. **What is done decides which option an amount belongs to.** "Profit if you sell unopened" was credited to
+    "store it unopened", and so the wrong option was recommended.
+106. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.

@@ -135,6 +135,9 @@ def belongs_to(name: str, options: list[str]) -> str | None:
 
     own = {o: starts(o) - set().union(*(starts(x) for x in options if x != o)) for o in options}
     found = [o for o in options if own[o] & starts(name)]
+    if len(found) > 1:
+        # "Profit if you sell unopened" also has a word from "Store it unopened". What is done decides.
+        found = [o for o in found if starts(o.split()[0]) & own[o] & starts(name)]
     return found[0] if len(found) == 1 else None
 
 

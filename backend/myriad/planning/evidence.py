@@ -398,7 +398,7 @@ def _is_limit(fact: Fact) -> bool:
     return fact.role == "spending_limit" or bool(_LIMIT.search(f"{fact.label} {fact.name or ''}"))
 
 
-def _shop_price(label: str, evidence: Evidence | None) -> str | None:
+def shop_price(label: str, evidence: Evidence | None) -> str | None:
     """The website, if this is a price on one. Two shops can have different prices, and both are true."""
     online = evidence and evidence.online
     return (
@@ -424,9 +424,9 @@ def _meant(item: Found, facts: Iterable[Fact], source: str) -> Fact | None:
     target = next((f for f in facts if f.ref == item.answers), None)
     if target and _is_limit(target) and (source == "web" or not _LIMIT.search(item.label)):
         target = None
-    site = _shop_price(item.label, item.evidence)
+    site = shop_price(item.label, item.evidence)
     if target and site and target.value is not None:
-        other = _shop_price(target.label, target.evidence)
+        other = shop_price(target.label, target.evidence)
         if other and other != site:
             target = None  # the price in another shop
     if target or not site:
@@ -465,7 +465,7 @@ def merge(
         status = "known" if sure else "unsure" if source == "file" else "unused"
         reason = "unsure" if status == "unused" else None
         target = _meant(item, all_facts.values(), source)
-        site = _shop_price(item.label, item.evidence)
+        site = shop_price(item.label, item.evidence)
         conflict = None
         if target and target.status in ("asked", "unknown") and (sure or source == "file"):
             fits = target.input == item.input or target.input == "text"
@@ -507,7 +507,7 @@ def merge(
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
             f.value is not None
-            and (not site or _shop_price(f.label, f.evidence) in (None, site))
+            and (not site or shop_price(f.label, f.evidence) in (None, site))
             and agree(f, item)
             and (_similar(f.label, item.label) or _same_online(f, item))
             for f in all_facts.values()

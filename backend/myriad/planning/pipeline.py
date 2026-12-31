@@ -17,6 +17,7 @@ from . import prompts
 from .ask import ask
 from .calculate import (
     BadFormula,
+    cost_facts,
     deadline_date,
     effects,
     numeric_values,
@@ -28,7 +29,7 @@ from .calculate import (
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
-from .evidence import Search, written_out
+from .evidence import Search, shop_price, written_out
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
 from .periods import next_season, periods_in, time_given, too_short
@@ -98,6 +99,19 @@ def _texts(value) -> Iterable[str]:
     elif isinstance(value, list):
         for item in value:
             yield from _texts(item)
+
+
+def _payable(facts: list[Fact], currency: str) -> set[str]:
+    """The facts that can be what a step costs."""
+    return {
+        f.ref
+        for f in facts
+        if f.status == "known"
+        and f.role != "spending_limit"
+        and isinstance(f.value, int | float)
+        and f.value >= 0
+        and is_cost_in(f.unit, currency)
+    }
 
 
 def supported_numbers(understanding: Understanding, facts: list[Fact], today: date) -> set[float]:
@@ -333,6 +347,10 @@ class Pipeline:
         if fact.status == "known" and fact.value and len(str(fact.value)) <= 60:
             return f"“{about}: {fact.value}”" if fact.name else f"“{fact.value}”"
         return f"“{about}”"
+
+    def _best_if(self, text: str) -> str:
+        """The model sometimes starts a Swedish sentence with the English word."""
+        return re.sub(r"^if\b", "om", text, flags=re.IGNORECASE) if self.language == "sv" else text
 
     # Understand
 
@@ -1127,6 +1145,27 @@ class Pipeline:
                     )
             return found
 
+        payable = _payable(facts, currency)
+        prices = [f.ref for f in facts if f.ref in payable and shop_price(f.label, f.evidence)]
+        rule, reminded = "", False
+        if prices:
+            example = ", ".join(prices[:2]) if len(prices) > 1 else prices[0]
+            rule = prompts.KNOWN_PRICES.format(names=", ".join(prices), example=example)
+
+        def price_not_used(answer: GeneratedPlan) -> list[str]:
+            """Only asked once, because the prices can be about something that this plan does not buy."""
+            nonlocal reminded
+            used = {ref for step in answer.steps for ref in cost_facts(step)}
+            if reminded or not prices or used & {*prices}:
+                return []
+            reminded = True
+            return [
+                (
+                    f"No step has {' or '.join(prices)} as cost_fact, although the price is known. If a step "
+                    f'pays for that, write its name, or all names if none is chosen, such as "{example}"'
+                )
+            ]
+
         generated = self._ask(
             "generate_plan",
             f"{situation}\n{prompts.way_text(outline)}" if outline else situation,
@@ -1135,12 +1174,15 @@ class Pipeline:
                 language=prompts.LANGUAGES[self.language],
             )
             + (prompts.PLAN_APPROACH if outline else "")
-            + carry_out,
+            + carry_out
+            + rule,
             GeneratedPlan,
             understanding.stakes,
             facts,
             check=lambda answer: self._plan_problems(answer, facts, allowed, currency),
-            wording=lambda answer: meaning(answer) + shorter_than_said(answer),
+            wording=lambda answer: (
+                meaning(answer) + shorter_than_said(answer) + price_not_used(answer)
+            ),
             without=drop_references,
             max_tokens=3500,
         )
@@ -1370,7 +1412,7 @@ class Pipeline:
             # The names of the ways are made to tell them apart, so they are kept.
             title=draft.name,
             approach=generated.approach,
-            best_if=draft.outline.best_if if draft.outline else None,
+            best_if=self._best_if(draft.outline.best_if) if draft.outline else None,
             steps=draft.steps,
             total_days=outcome.total_days,
             total_cost=outcome.total_cost,
@@ -1578,15 +1620,8 @@ class Pipeline:
         self, answer: GeneratedPlan, facts: list[Fact], allowed: set[float], currency: str
     ) -> list[str]:
         problems = named(answer)
-        costs = {
-            f.ref
-            for f in facts
-            if f.status == "known"
-            and f.role != "spending_limit"
-            and isinstance(f.value, int | float)
-            and f.value >= 0
-            and is_cost_in(f.unit, currency)
-        }
+        costs = _payable(facts, currency)
+        shops = {f.ref: shop_price(f.label, f.evidence) for f in facts}
         for n, step in enumerate(answer.steps, 1):
             if any(not 1 <= earlier < n for earlier in step.after):
                 problems.append(f"Step {n}: after may only contain numbers of earlier steps")
@@ -1598,7 +1633,15 @@ class Pipeline:
                 "ingenting",
             ):
                 step.pays_for = None
-            if step.cost_fact is not None and step.cost_fact not in costs:
+            several = cost_facts(step)
+            offers = [shops.get(ref) for ref in several]
+            if len(several) > 1 and costs.issuperset(several):
+                if None in offers or len({*offers}) < len(offers):
+                    problems.append(
+                        f"Step {n}: cost_fact may only have several names if they are prices for the same "
+                        "thing on different websites"
+                    )
+            elif step.cost_fact is not None and step.cost_fact not in costs:
                 names = ", ".join(sorted(costs, key=lambda ref: int(ref[1:])))
                 problems.append(
                     f"Step {n}: cost_fact must be {f'one of {names}' if names else 'null'}"

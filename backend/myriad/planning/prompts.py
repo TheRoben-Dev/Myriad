@@ -383,6 +383,13 @@ GENERATE_PLAN = """Write one realistic plan for the goal.
 - Never write prices, percentages or probabilities in the texts.
 - If the goal looks unrealistic, still plan honestly for it. Do not pretend that it is easy."""
 
+# Only sent when there are prices from websites.
+KNOWN_PRICES = """
+- {names}: prices that are known already, from the websites in their names. Do not add a step to find out
+  or ask for them again. If a step pays for what one of them is the price of, cost_fact is its name. If
+  several are offers for the same thing and the plan does not choose one of them, write all their names in
+  cost_fact, such as "{example}"."""
+
 OUTLINE_PLANS = """Think of different ways to reach this goal. Each one becomes a plan, and the user
 compares them.
 
