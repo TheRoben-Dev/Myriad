@@ -16,8 +16,8 @@ Attach files to a goal, and Myriad looks there before it asks you:
 | Documents | PDF, DOCX, TXT, Markdown |
 | Images | PNG, JPG (only the text in them, read by macOS) |
 
-Each fact from a file shows its source. You confirm the uncertain ones, and choose when a file and
-your own words disagree.
+Each fact from a file shows its source, and you confirm the uncertain ones. When sources differ, Myriad picks
+one and shows why, and you can change it. What you have said yourself always counts most.
 
 The AI runs on this computer, and your goals and files are stored on it.
 

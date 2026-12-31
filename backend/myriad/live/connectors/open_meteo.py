@@ -6,14 +6,15 @@ CC BY 4.0. Places come from GeoNames.
 """
 
 import json
+import unicodedata
 from datetime import date, timedelta
 from statistics import median
+from typing import Literal
 
 import httpx
 from pydantic import BaseModel, Field
 
 from ...db.store import Settings
-from ...models import ModelError
 from ..base import Connector, Request
 from ..net import Response
 
@@ -24,8 +25,15 @@ RAINY = 1.0  # mm in a day
 _DAILY = "temperature_2m_min,temperature_2m_max,precipitation_sum,wind_speed_10m_max"
 
 
+def _plain(name: str) -> str:
+    """Malmö is also written Malmo."""
+    letters = unicodedata.normalize("NFKD", name.casefold())
+    return " ".join("".join(c for c in letters if not unicodedata.combining(c)).split())
+
+
 class PlaceInput(BaseModel):
     name: str = Field(min_length=2, max_length=60)
+    language: Literal["en", "sv"]
 
 
 class Place(BaseModel):
@@ -40,11 +48,13 @@ class Place(BaseModel):
 class Places(BaseModel):
     places: list[Place]
 
-    def best(self, country: str | None) -> Place:
-        """The best known one, but a town in the user's own country comes first. A tiny place at home that
+    def best(self, name: str, country: str | None) -> Place | None:
+        """Only places with exactly this name, because the service also gives names that start with it, such
+        as a mountain on Svalbard for Göteborg. The best known one, but a town in the user's own country comes first. A tiny place at home that
         happens to be called Paris does not."""
-        near = [p for p in self.places if p.code == country and p.people >= 500]
-        return (near or self.places)[0]
+        same = [p for p in self.places if _plain(p.name) == _plain(name)]
+        near = [p for p in same if p.code == country and p.people >= 500]
+        return next(iter(near or same), None)
 
 
 class PlaceSearch(Connector):
@@ -60,13 +70,13 @@ class PlaceSearch(Connector):
     helper = True
 
     def request(self, wanted: PlaceInput, settings: Settings, key: str | None) -> Request:
-        query = httpx.QueryParams(name=wanted.name, count=10, language="en", format="json")
+        query = httpx.QueryParams(
+            name=wanted.name, count=10, language=wanted.language, format="json"
+        )
         return Request(f"https://geocoding-api.open-meteo.com/v1/search?{query}")
 
     def read(self, response: Response) -> Places:
         found = json.loads(response.body).get("results") or []  # left out when nothing is found
-        if not found:
-            raise ModelError("place_unknown")
         return Places(
             places=[
                 Place(

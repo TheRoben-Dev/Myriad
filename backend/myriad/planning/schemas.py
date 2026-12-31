@@ -421,7 +421,7 @@ class Evidence(BaseModel):
 class Fact(BaseModel):
     number: int
     source: Literal["goal", "answer", "file", "web"]
-    # unsure: found in a file, and waits for the user. unused: another value was chosen.
+    # unsure: found in a file on its own, and waits for the user. unused: another value was chosen.
     status: Literal["asked", "known", "unknown", "unsure", "unused"]
     label: str
     name: str | None = None  # a few words for a question, used in calculations
@@ -434,6 +434,11 @@ class Fact(BaseModel):
     value: str | float | None = None
     evidence: Evidence | None = None
     conflicts_with: int | None = None  # the number of the fact that says something else
+    # Why the other one was picked, or why this one was left out. Only for facts that are not used.
+    left_out: (
+        Literal["own_words", "own_file", "official", "clearer", "newer", "first", "unsure", "you"]
+        | None
+    ) = None
 
     @property
     def ref(self) -> str:

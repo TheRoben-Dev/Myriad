@@ -303,7 +303,8 @@ article { user-select: text; }
 main h1[tabindex] { view-transition-name: title; }
 .words.moving { view-transition-name: title; width: fit-content; display: block; }
 .known { view-transition-name: known; }
-.files:not(.online, .watches) { view-transition-name: files; }
+.picked { view-transition-name: picked; }
+.files:not(.online, .watches, .picked) { view-transition-name: files; }
 ::view-transition-group(*) { animation-duration: var(--calm); animation-timing-function: var(--ease); }
 ::view-transition-old(*) { animation: leave var(--quick) ease-in both; }
 ::view-transition-new(*) { animation: arrive var(--calm) var(--ease) both; }
@@ -417,8 +418,10 @@ dd > .span { max-width: 380px; }
 .alert .buttons { margin-top: 16px; }
 .watches { view-transition-name: watches; }
 .watches li { animation: arrive var(--calm) var(--ease) backwards; }
-.watches .name::first-letter { text-transform: uppercase; }
-.watches .row { display: flex; gap: 18px; }
+.interview .picked { margin-top: 16px; }
+.picked .row { flex-wrap: wrap; }
+:is(.watches, .picked) .name::first-letter { text-transform: uppercase; }
+.files .row { display: flex; gap: 18px; }
 .watches form { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .watches .field select { width: 100%; }
 .watches .field .measured select { width: auto; }

@@ -16,6 +16,8 @@ import { asProblem, ProblemText } from "./ProblemText";
 
 const WEATHER = ["rain", "low", "high", "wind"] as const;
 
+const STATE = { watching: "tells", crossed: "reached", kept: "kept" } as const;
+
 function useName() {
   const { t } = useTranslation();
   return ({ label, metric }: Watch) =>
@@ -105,7 +107,7 @@ export function WatchPanel({ data, onChange }: { data: ProjectDetail; onChange: 
             <span className="quiet">
               {watch.state === "ended"
                 ? t("watch.ended")
-                : t(`watch.${watch.state === "kept" ? "kept" : "tells"}_${watch.side}`, {
+                : t(`watch.${STATE[watch.state]}_${watch.side}`, {
                     limit: measured(watch.threshold, watch),
                   })}
             </span>

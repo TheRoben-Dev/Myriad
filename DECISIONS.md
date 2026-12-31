@@ -245,6 +245,16 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     before the user has answered, the flag goes away, because the plan is right again.
 91. **Pages and usual weather cannot be watched.** A page has no fixed place for its number, and the past
     does not change.
-92. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+92. **Myriad picks between sources that differ, and says which and why.** Being asked was a burden.
+    The user's own words come first, then their files, then websites. Between two of a kind: official,
+    not out of date, clearer, newer, and then the one found first. The other is kept beside it, and one click
+    turns it around. A page that may not fit is left out in the same way. Old facts are used and marked.
+    This replaces the questions in 36 and 51. A single uncertain fact or a sum from a file is still a
+    question, because only the user knows, and so is a yes before anything is sent.
+93. **A place must have exactly the name the user wrote,** in Swedish or English. The service also gives names
+    that start the same, and Göteborg became a mountain on Svalbard.
+94. **No connector for Statistics Sweden.** Eurostat has the same Swedish figures in the same form as for
+    the other countries. It can be added when a figure is missed.
+95. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.

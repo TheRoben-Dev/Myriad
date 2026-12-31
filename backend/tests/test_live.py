@@ -11,6 +11,7 @@ from conftest import FakeKeys, FakeWeb
 
 from myriad.live import gateway
 from myriad.live.base import connectors
+from myriad.live.connectors.open_meteo import Place, Places
 from myriad.live.connectors.page import WebPage
 from myriad.live.gateway import Live
 from myriad.live.keys import Keys
@@ -431,11 +432,19 @@ def test_the_end_of_a_period(period, end):
 
 def test_a_tiny_place_at_home_does_not_win(live, web):
     web.pages = {"https://geocoding-api": PLACES}
-    places = live.fetch("open_meteo_places", {"name": "Paris"}).answer
-    assert places.best("SE").country == "France"
+    wanted = {"name": "Paris", "language": "en"}
+    places = live.fetch("open_meteo_places", wanted).answer
+    assert places.best("paris", "SE").country == "France"
     web.pages = {"https://geocoding-api": '{"generationtime_ms": 1.0}'}
-    with pytest.raises(ModelError, match="place_unknown"):
-        live.fetch("open_meteo_places", {"name": "Nowhere"})
+    wanted = {"name": "Nowhere", "language": "en"}
+    assert live.fetch("open_meteo_places", wanted).answer.best("Nowhere", "SE") is None
+
+
+def test_a_place_that_only_starts_the_same_is_not_the_place():
+    where = {"latitude": 1, "longitude": 1}
+    hill, city = Place(name="Göteborgnuten", **where), Place(name="Malmö", **where)
+    assert Places(places=[hill]).best("Göteborg", "SE") is None
+    assert Places(places=[hill, city]).best("Malmo", "SE") is city
 
 
 def test_the_forecast_and_what_is_usual(live, web):

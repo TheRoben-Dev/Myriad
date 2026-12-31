@@ -33,7 +33,7 @@
       "unit": "%",
       "old_after_days": 220,
       "sources": [
-        {"source": "eurostat", "table": "prc_hpi_q", "choices": {"freq": "Q", "purchase": "TOTAL", "unit": "RCH_A"}}
+        {"source": "eurostat", "table": "prc_hpi_q", "choices": {"freq": "Q", "purchase": "TOTAL", "unit": "RCH_A"}, "not_in": ["GR"]}
       ]
     },
     {
@@ -66,7 +66,7 @@
       "unit": "{currency} per year",
       "old_after_days": 800,
       "sources": [
-        {"source": "eurostat", "table": "nama_10_fte", "choices": {"freq": "A", "unit": "NAC"}}
+        {"source": "eurostat", "table": "nama_10_fte", "choices": {"freq": "A", "unit": "NAC"}, "not_in": ["IS", "NL", "NO"]}
       ]
     }
   ]

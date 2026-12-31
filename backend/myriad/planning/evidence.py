@@ -331,16 +331,59 @@ def agree(fact: Fact, found: Found) -> bool | None:
     return _plain(str(fact.value)) == _plain(str(found.value))
 
 
-def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[Fact]:
-    """New and changed facts. A file or a website never overrides what is known. If they differ, both are kept
-    until the user has chosen."""
+_OFFICIAL = {"rate", "statistic"}
+
+
+def _day_of(evidence: Evidence) -> date | None:
+    """When it was true, as far as the source says."""
+    if evidence.online:
+        return evidence.online.observed
+    try:
+        return date.fromisoformat(evidence.file_changed_at[:10])
+    except ValueError:
+        return None
+
+
+def pick(fact: Fact, found: Found, source: str, today: date) -> tuple[bool, str]:
+    """Which of two different answers to use. True if it is the found one, and why."""
+    if fact.source in ("goal", "answer") or not fact.evidence:
+        return False, "own_words"
+    if fact.source != source:
+        return source == "file", "own_file"
+    before, new = fact.evidence, found.evidence
+    if (before.place in _OFFICIAL) != (new.place in _OFFICIAL):
+        return new.place in _OFFICIAL, "official"
+    old = [bool(e.online and e.online.old_after <= today) for e in (before, new)]
+    if old[0] != old[1]:
+        return old[0], "newer"
+    if before.certain != new.certain:
+        return new.certain, "clearer"
+    days = _day_of(before), _day_of(new)
+    if all(days) and days[0] != days[1]:
+        return days[1] > days[0], "newer"
+    # The results of a search are read with the best one first.
+    return False, "first"
+
+
+def merge(
+    facts: list[Fact], found: list[Found], source: str = "file", today: date | None = None
+) -> list[Fact]:
+    """New and changed facts. When two sources differ, code picks one. The other is kept with the reason, so
+    that the user can change it. One that keeps the number of the fact is always the one in use."""
     all_facts = {f.number: f for f in facts}
     changed: dict[int, Fact] = {}
+
+    def save(fact: Fact) -> None:
+        all_facts[fact.number] = changed[fact.number] = fact
+
     for item in found:
-        status = "known" if item.evidence.certain else "unsure"
+        sure = item.evidence.certain
+        # An uncertain fact from a file is about the user, so only they know. One from a page is left out.
+        status = "known" if sure else "unsure" if source == "file" else "unused"
+        reason = "unsure" if status == "unused" else None
         target = next((f for f in all_facts.values() if f.ref == item.answers), None)
         conflict = None
-        if target and target.status in ("asked", "unknown"):
+        if target and target.status in ("asked", "unknown") and (sure or source == "file"):
             fits = target.input == item.input or target.input == "text"
             if target.input == "choice":
                 fits = item.value in target.options
@@ -348,22 +391,35 @@ def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[F
                 asked, given = amount(1, target.unit), amount(1, item.unit)
                 fits = asked.dimensions == given.dimensions
             if fits:
-                all_facts[target.number] = changed[target.number] = target.model_copy(
-                    update={
-                        "source": source,
-                        "status": status,
-                        "value": str(item.value) if target.input == "text" else item.value,
-                        "unit": item.unit if target.input == "number" else target.unit,
-                        "evidence": item.evidence,
-                    }
+                save(
+                    target.model_copy(
+                        update={
+                            "source": source,
+                            "status": status,
+                            "value": str(item.value) if target.input == "text" else item.value,
+                            "unit": item.unit if target.input == "number" else target.unit,
+                            "evidence": item.evidence,
+                        }
+                    )
                 )
                 continue
-        elif target:
+        elif target and target.value is not None:
             same = agree(target, item)
             if same:
                 continue
             if same is False:
-                status, conflict = "unsure", target.number
+                wins, reason = pick(target, item, source, today or date.today())
+                conflict, status = target.number, "unused"
+                if wins:
+                    # They change places, so that all that points at the number gets the better one.
+                    used = {
+                        "source": source, "status": "known", "value": item.value,
+                        "unit": item.unit, "evidence": item.evidence,
+                    }  # fmt: skip
+                    save(target.model_copy(update=used))
+                    item = Found(
+                        target.label, target.input, target.value, target.unit, None, target.evidence
+                    )
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
             f.value is not None
@@ -372,17 +428,19 @@ def merge(facts: list[Fact], found: list[Found], source: str = "file") -> list[F
             for f in all_facts.values()
         ):
             continue
-        number = max(all_facts, default=0) + 1
-        all_facts[number] = changed[number] = Fact(
-            number=number,
-            source=source,
-            status=status,
-            label=item.label,
-            input=item.input,
-            unit=item.unit,
-            value=item.value,
-            evidence=item.evidence,
-            conflicts_with=conflict,
+        save(
+            Fact(
+                number=max(all_facts, default=0) + 1,
+                source="web" if item.evidence.online else "file",
+                status=status,
+                label=item.label,
+                input=item.input,
+                unit=item.unit,
+                value=item.value,
+                evidence=item.evidence,
+                conflicts_with=conflict,
+                left_out=reason,
+            )
         )
     return list(changed.values())
 
@@ -434,7 +492,7 @@ class Search:
         if questions:
             wanted = {q.ref for q in questions}
             found = [f for f in found if f.answers in wanted]
-        return merge(facts, found), read
+        return merge(facts, found, today=self._today), read
 
     def on_page(
         self, page: Page, address: str, wanted: str | None, facts: list[Fact], now
@@ -460,13 +518,11 @@ class Search:
         for item in found:
             evidence = item.evidence
             evidence.online = online
-            if online.old_after <= self._today:
-                evidence.certain = False
             if item.answers:
                 target = next((f for f in facts if f.ref == item.answers), None)
                 if target and target.status in ("asked", "unknown"):
                     evidence.certain = False
-        return merge(facts, found, "web")
+        return merge(facts, found, "web", self._today)
 
     def _words(self, source: Source, questions: list[Fact] | None, calls: int) -> set[str]:
         """Words to look for, in the language of the file. Only needed when it is long."""

@@ -774,5 +774,22 @@
     "unit": "Enhet",
     "unitExample": "Till exempel: SEK per kg",
     "confirm": "Ta bort den och dess nyckel"
+  },
+  "picked": {
+    "title": "Där källorna sa olika",
+    "intro": "Myriad valde den bästa. Du kan ändra det.",
+    "introAgain": "Myriad valde den bästa. Om du ändrar det görs planen om.",
+    "used": "{{value}} från {{from}} används.",
+    "not": "{{value}} från {{from}} används inte.",
+    "why_own_words": "Det du själv har sagt väger tyngre.",
+    "why_own_file": "Din egen fil väger tyngre än en webbplats.",
+    "why_official": "Den andra är officiell.",
+    "why_clearer": "Den andra är tydligare.",
+    "why_newer": "Den andra är nyare.",
+    "why_first": "Båda verkar lika bra, så den som hittades först används.",
+    "why_unsure": "Det är inte säkert att den passar din situation.",
+    "why_you": "Du valde den andra.",
+    "use": "Använd {{value}} i stället",
+    "both": "Använd båda, de är olika saker"
   }
 }

@@ -99,6 +99,8 @@ export type Fact = {
   value: string | number | null;
   evidence: Evidence | null;
   conflicts_with: number | null;
+  /** Why another one was picked. Only for facts that are not used. */
+  left_out?: "own_words" | "own_file" | "official" | "clearer" | "newer" | "first" | "unsure" | "you" | null;
 };
 
 export type Evidence = {

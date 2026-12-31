@@ -22,6 +22,7 @@ from ..live.series import period_end
 from ..models import ModelError
 from ..region import currency_in
 from .currencies import RATE_LABEL
+from .evidence import in_language
 from .schemas import Evidence, Fact, Lookup, Online, Understanding, WeatherDay
 
 FILE = Path(__file__).parent.parent / "config" / "statistics.json"
@@ -47,6 +48,7 @@ class Table(BaseModel):
     source: Literal["eurostat", "worldbank"]
     table: str
     choices: dict[str, str] = {}
+    not_in: list[str] = []  # countries that are missing in the table
 
     @property
     def page(self) -> str:
@@ -77,7 +79,14 @@ class Statistic(BaseModel):
 
     def table_for(self, country: str) -> Table | None:
         """The first source that covers the country."""
-        return next((s for s in self.sources if s.source != "eurostat" or country in EUROPE), None)
+        return next(
+            (
+                s
+                for s in self.sources
+                if country not in s.not_in and (s.source != "eurostat" or country in EUROPE)
+            ),
+            None,
+        )
 
 
 @lru_cache(maxsize=1)
@@ -184,7 +193,7 @@ def first_request(lookup: Lookup, live: Live) -> tuple[str, dict] | None:
     if lookup.kind == "rate":
         return "ecb", {"base": lookup.base, "quote": lookup.quote}
     if lookup.kind == "weather":
-        return "open_meteo_places", {"name": lookup.place}
+        return "open_meteo_places", {"name": lookup.place, "language": lookup.language or "en"}
     if lookup.kind == "custom":
         return "custom", {"id": lookup.custom}
     statistic = statistics().get(lookup.statistic or "")
@@ -262,13 +271,12 @@ def _usual_text(usual: Usual, day: date, language: str) -> str:
 
 def _fact(
     lookup: Lookup, got: Fetched, number: int, *, label: str, value: float | str, unit: str | None,
-    name: str, place: str, online: dict, sure: bool = True,
+    name: str, place: str, online: dict,
 ) -> Fact:  # fmt: skip
     return Fact(
         number=number,
         source="web",
-        # What is old is shown to the user before it is used.
-        status="known" if sure and not got.outdated else "unsure",
+        status="known",  # the page says when it is old
         label=label,
         input="text" if isinstance(value, str) else "number",
         unit=unit,
@@ -302,7 +310,6 @@ def _rate(lookup: Lookup, fetch: Fetch, number: int, language: str, today: date,
             "source": "ecb", "url": got.url, "title": "Euro foreign exchange reference rates",
             "observed": got.answer.day, "old_after": old_after,
         },
-        sure=today < old_after,
     )  # fmt: skip
 
 
@@ -312,7 +319,18 @@ def _weather(
     until = lookup.until
     if not until or until < today:
         raise ModelError("day_passed")
-    place = fetch("open_meteo_places", {"name": lookup.place}).answer.best(home)
+    # Göteborg is only found under that name in Swedish, and Gothenburg in English, where the first one in
+    # Swedish is a town in Nebraska. So both are tried until there is one in the user's own country.
+    place = None
+    for spoken in (language, "en" if language == "sv" else "sv"):
+        wanted = {"name": lookup.place, "language": spoken}
+        found = fetch("open_meteo_places", wanted).answer.best(lookup.place or "", home)
+        if found and (not place or found.code == home):
+            place = found
+        if place and place.code == home:
+            break
+    if not place:
+        raise ModelError("place_unknown")
     where = {"latitude": place.latitude, "longitude": place.longitude}
     named = f"{place.name}, {place.country}" if place.country else place.name
     about = {"source": "open_meteo", "url": "https://open-meteo.com/", "title": named}
@@ -359,8 +377,8 @@ def _statistic(lookup: Lookup, fetch: Fetch, number: int, language: str, today: 
     return _fact(
         lookup, got, number,
         label=statistic.label[language].format(country=COUNTRIES[country][0 if language == "en" else 1]),
-        value=latest.value,
-        unit=statistic.unit.format(currency=currency),
+        value=round(latest.value, 2),
+        unit=in_language(statistic.unit.format(currency=currency), language),
         name={"eurostat": "Eurostat", "worldbank": "World Bank"}[table.source],
         place="statistic",
         online={

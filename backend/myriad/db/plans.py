@@ -170,11 +170,13 @@ class PlanStore:
             for f in gone
             if f.why
         ]
-        replaced = {f.conflicts_with for f in gone}
+        replaced, numbers = {f.conflicts_with for f in gone}, {f.number for f in gone}
         back += [
-            f.model_copy(update={"status": "known"})
+            f.model_copy(update={"status": "known", "conflicts_with": None, "left_out": None})
             for f in facts
-            if f.number in replaced and f.status == "unused"
+            if f.number not in numbers
+            and f.status == "unused"
+            and (f.number in replaced or f.conflicts_with in numbers)
         ]
         with self.db.connect() as conn:
             conn.executemany(

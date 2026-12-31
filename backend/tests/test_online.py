@@ -190,13 +190,10 @@ def test_facts_that_are_not_on_the_page_are_refused(online):
     assert seen["lookups"][0]["error"] == "nothing_found"
 
 
-def test_old_and_uncertain_facts_are_shown_first(online):
+def test_an_old_fact_is_used_and_marked(online):
     use(online, network="automatic")
     online.web.pages[FEE_PAGE] = PAGE.replace("2026-05-02", "2024-05-02")
     online.run("understand")
-    seen = online.run("plan")
-    assert (seen["stage"], seen["facts"][1]["status"]) == ("interview", "unsure")
-    assert online.decide(2, "use").status_code == 204
     seen = online.run("plan")
     assert (seen["stage"], seen["facts"][1]["status"]) == ("planned", "known")
     assert "from 2024-05-02, OLD" in asked(online, "generate_plan")[0][1]["content"]
@@ -214,7 +211,47 @@ def test_a_page_never_answers_for_the_user(online):
     online.run("questions")
     online.answer((2, None))
     seen = online.run("plan")
-    assert (seen["stage"], seen["facts"][1]["status"]) == ("interview", "unsure")
+    # It is shown beside the question, and the user can say that it is right.
+    assert (seen["stage"], [f["status"] for f in seen["facts"][1:]]) == (
+        "planned", ["unknown", "unused"],
+    )  # fmt: skip
+    assert seen["facts"][2]["left_out"] == "unsure"
+    assert online.decide(3, "use").status_code == 204
+    assert online.read()["facts"][2]["status"] == "known"
+
+
+OTHER_PAGE = "https://other.example/fee"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "used", "reason"),
+    [("2026-05-02", "2026-10-02", 1450, "newer"), ("2026-10-02", "2026-05-02", 1295, "newer"),
+     ("2026-05-02", "2026-05-02", 1295, "first"), ("2024-05-02", "2026-10-02", 1450, "newer")],
+)  # fmt: skip
+def test_the_better_of_two_pages_is_picked_without_asking(online, first, second, used, reason):
+    use(online, network="automatic", search=None)
+    online.web.pages = {
+        FEE_PAGE: PAGE.replace("2026-05-02", first),
+        OTHER_PAGE: PAGE.replace("2026-05-02", second).replace("1 295", "1 450"),
+    }
+    later = FEE | {"quote": FEE["quote"].replace("1 295", "1 450"), "number": 1450}
+    online.script.answers["find_facts"] = [
+        {"facts": [FEE]}, {"facts": [later | {"answers": "F2"}]},
+    ]  # fmt: skip
+    online.run("understand")
+    for url in (FEE_PAGE, OTHER_PAGE):
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    seen = online.run("plan")
+    assert seen["stage"] == "planned"
+    one, other = seen["facts"][1:]
+    assert (one["value"], one["status"]) == (used, "known")
+    assert (other["status"], other["left_out"], other["conflicts_with"]) == ("unused", reason, 2)
+    # The user can still turn it around.
+    assert online.decide(3, "use").status_code == 204
+    one, other = online.read()["facts"][1:]
+    assert (one["status"], one["left_out"], other["status"]) == ("unused", "you", "known")
+    assert online.decide(2, "both").status_code == 204
+    assert [f["status"] for f in online.read()["facts"][1:]] == ["known", "known"]
 
 
 def test_a_page_alone_never_makes_a_goal_impossible(online):

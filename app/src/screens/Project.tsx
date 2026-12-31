@@ -15,6 +15,7 @@ import { Conversation, type Said } from "../components/Conversation";
 import { Core } from "../components/Core";
 import { chooseFiles, fileName, Files, SourceOf } from "../components/Files";
 import { Approval, OnlinePanel } from "../components/Online";
+import { Picked } from "../components/Picked";
 import { asProblem, ProblemText } from "../components/ProblemText";
 import { WatchAlert, WatchPanel } from "../components/Watches";
 import { Checks, VerdictBox } from "../components/Verdict";
@@ -113,6 +114,18 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
       onChange={refresh}
       onSettings={onSettings}
       onAgain={stage === "planned" ? () => act(() => run("plan", { lookUp: "again" })) : undefined}
+    />
+  );
+  const picked = (
+    <Picked
+      facts={facts}
+      again={stage === "planned"}
+      onChoose={(decision) =>
+        act(async () => {
+          await api.saveDecisions(id, [decision]);
+          if (stage === "planned") await run("plan", { lookUp: "no" });
+        })
+      }
     />
   );
   const saveAndRun = (kind: JobKind, { answers, decisions }: Said) =>
@@ -226,6 +239,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
           />
           <div>
             <Known understanding={understanding} facts={facts} />
+            {picked}
             {files}
             {online}
           </div>
@@ -261,6 +275,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
             {change}
           </div>
           <Known understanding={understanding} facts={facts} />
+          {picked}
           {files}
           {online}
         </>
@@ -320,6 +335,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
             {change}
             <button onClick={() => act(() => run("plan"))}>{t("project.again")}</button>
           </div>
+          {picked}
           <WatchPanel data={data} onChange={refresh} />
           {files}
           {online}

@@ -694,7 +694,7 @@ class Pipeline:
             more = {"reason": picked.reason}
             if picked.place:
                 place = " ".join(picked.place.split())
-                more |= {"place": place, "until": understanding.deadline}
+                more |= {"place": place, "until": understanding.deadline, "language": self.language}
             chosen.setdefault(picked.source, known[picked.source].lookup | more)
         return [*chosen.values()]
 

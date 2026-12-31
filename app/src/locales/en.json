@@ -774,5 +774,22 @@
     "unit": "Unit",
     "unitExample": "For example: SEK per kg",
     "confirm": "Remove it and its key"
+  },
+  "picked": {
+    "title": "Where sources differed",
+    "intro": "Myriad picked the best one. You can change that.",
+    "introAgain": "Myriad picked the best one. If you change that, the plan is made again.",
+    "used": "{{value}} from {{from}} is used.",
+    "not": "{{value}} from {{from}} is not used.",
+    "why_own_words": "What you said yourself counts more.",
+    "why_own_file": "Your own file counts more than a website.",
+    "why_official": "The other one is official.",
+    "why_clearer": "The other one is clearer.",
+    "why_newer": "The other one is newer.",
+    "why_first": "Both look equally good, so the one found first is used.",
+    "why_unsure": "It is not certain that it fits your situation.",
+    "why_you": "You chose the other one.",
+    "use": "Use {{value}} instead",
+    "both": "Use both, they are different things"
   }
 }

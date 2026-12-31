@@ -63,6 +63,17 @@ class Decision(BaseModel):
 
 def _decide(facts: dict[int, Fact], decision: Decision) -> list[Fact]:
     fact = facts[decision.number]
+    settled = {"conflicts_with": None, "left_out": None}
+    if fact.status == "unused" and decision.choice != "skip":
+        # Myriad picked another one, and the user changes that.
+        changed = [fact.model_copy(update=settled | {"status": "known"})]
+        other = facts.get(fact.conflicts_with or 0)
+        if other and decision.choice == "use":
+            if other.source == "goal":
+                raise ModelError("change_goal_instead", other.label)
+            left = {"status": "unused", "conflicts_with": fact.number, "left_out": "you"}
+            changed.append(other.model_copy(update=left))
+        return changed
     if decision.choice == "skip":
         if fact.why and fact.conflicts_with is None:
             # A question that the file tried to answer. The user is asked instead.

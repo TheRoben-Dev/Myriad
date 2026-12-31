@@ -139,18 +139,19 @@ def test_payments_are_not_a_balance_and_costs_are_not_subtracted_twice(case, tmp
     assert "not a balance" in asked and "instead of subtracting" in asked
 
 
-def test_a_conflict_is_shown_and_the_user_decides(case, tmp_path):
+def test_the_users_own_answer_wins_and_can_be_changed(case, tmp_path):
     case.run("understand")
     case.run("questions")
-    case.answer((2, 15000))
+    case.answer((2, 17000))
     case.script.answers |= {"find_facts": {"facts": [FOUND | {"answers": "F2"}]}}
     case.attach(tmp_path / "notes.txt", "Monthly saving: 20 000 kr")
-    # The plan waits for the choice.
+    # Nobody is asked which one to use.
     seen = case.run("plan")
-    assert (seen["stage"], seen["versions"]) == ("interview", [])
+    assert (seen["stage"], len(seen["versions"])) == ("planned", 1)
     known, found = seen["facts"][1:]
-    assert (known["value"], known["status"]) == (15000, "known")
-    assert (found["value"], found["status"], found["conflicts_with"]) == (20000, "unsure", 2)
+    assert (known["value"], known["status"]) == (17000, "known")
+    assert (found["value"], found["status"], found["conflicts_with"]) == (20000, "unused", 2)
+    assert found["left_out"] == "own_words"
     assert "20 000" not in json.dumps(case.script.asked[-1][1][1]["content"].split("<file>")[0])
 
     assert case.decide(3, "use").status_code == 204
@@ -172,9 +173,9 @@ def test_a_file_cannot_change_the_goal(case, tmp_path):
     }  # fmt: skip
     case.run("understand")
     case.attach(tmp_path / "a.txt", "Target: 150 000 kr")
-    assert case.run("questions")["stage"] == "interview"
+    seen = case.run("questions")
+    assert [f["status"] for f in seen["facts"]] == ["known", "unused"]
     assert case.decide(2, "use").json()["error"]["code"] == "change_goal_instead"
-    assert case.decide(2, "skip").status_code == 204
     assert case.decide(1, "skip").status_code == 404
 
 
