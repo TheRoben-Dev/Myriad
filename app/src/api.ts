@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Document } from "./exporting";
 
 export type Settings = {
   theme: "system" | "light" | "dark";
@@ -14,7 +15,11 @@ export type Settings = {
   keys_saved: string[];
   /** Also only changed in its own place. */
   custom: { id: string; name: string; url: string }[];
+  /** What Myriad may use from the user's finished goals. */
+  learn: Learned[];
 };
+export const LEARNED = ["ranges", "rates", "lessons"] as const;
+export type Learned = (typeof LEARNED)[number];
 
 /** One value in the answer of an address, and the way to it. */
 export type Leaf = { path: (string | number)[]; value: string | number };
@@ -69,6 +74,58 @@ export type Project = {
   verdict: VerdictCode | null;
   /** A watched value has reached its limit, and waits for the user. */
   flagged: boolean;
+  /** How far the user has come with the plan they follow. */
+  track: { done: number; steps: number; due: boolean; result: Result | null } | null;
+};
+
+export type Result = "reached" | "partly" | "missed" | "dropped";
+export type Outcome = {
+  result: Result;
+  ended: string;
+  cost: number | null;
+  /** The risks that came true, numbered from 1. */
+  happened: number[];
+  surprises: string[];
+  /** Whether Myriad may learn from it. */
+  counts: boolean;
+};
+/** What was predicted beside what happened. */
+export type Measured = { predicted: Range; actual: number; inside: boolean };
+export type Review = { days: Measured | null; cost: Measured | null; on_time: boolean | null };
+/** The plan that the user follows. */
+export type Track = {
+  version: number;
+  way: number;
+  started: string;
+  /** The day each step was finished, by its number. */
+  done: Record<string, string>;
+  outcome: Outcome | null;
+  title: string;
+  steps: number;
+  /** It is time to ask how it went. */
+  due: boolean;
+  review: Review | null;
+};
+
+type Counted<K extends string> = Record<Level, { total: number } & Record<K, number>>;
+export type History = {
+  calibration: {
+    goals: number;
+    /** How many goals it takes before any of this says something. */
+    needed: number;
+    days: { total: number; inside: number };
+    cost: { total: number; inside: number };
+    risks: Counted<"happened">;
+    chances: Counted<"kept">;
+  };
+  goals: {
+    id: string;
+    goal: string;
+    currency: string | null;
+    choosing: boolean;
+    outcome: Outcome;
+    review: Review;
+  }[];
 };
 
 export type Understanding = {
@@ -275,6 +332,8 @@ export type Risk = {
   prevention: string;
   fallback: string;
   reversible: "yes" | "partly" | "no";
+  /** The earlier goal that it was learned from. */
+  lesson?: { goal: string; text: string } | null;
   /** What it does to the plan. Missing in older plans. */
   effect?: {
     stops: boolean;
@@ -300,6 +359,8 @@ export type Way = {
     pays_for: string | null;
     done_when: string;
     assumptions: string[];
+    /** Another seller asks less for the same thing. */
+    dearer?: { seller: string; price: number; other: string; other_price: number } | null;
   }[];
   total_days: Range;
   total_cost: Range;
@@ -308,6 +369,30 @@ export type Way = {
   risks: Risk[];
   side_effects: { description: string; effect: "good" | "bad"; affects: string }[];
   assumptions: string[];
+  /** What the user's own history has changed, and the ranges as they were without it. */
+  corrections?: Correction[];
+  plain_days?: Range | null;
+  plain_cost?: Range | null;
+};
+
+/** How the user's earlier goals move a new range. */
+export type Correction = {
+  what: "days" | "cost";
+  factor: number;
+  usual: number;
+  goals: { id: string; goal: string; planned: number; actual: number }[];
+  tested: number;
+  closer: number;
+  state: "used" | "too_few" | "no_better" | "as_planned";
+};
+/** How many of the user's own similar goals were reached. */
+export type OwnRate = {
+  reached: number;
+  total: number;
+  low: number;
+  high: number;
+  goals: string[];
+  enough: boolean;
 };
 
 /** The recommended way, with the verdict on the goal and the other ways. */
@@ -334,6 +419,7 @@ export type Plan = Way & {
   picked_for?: ("likelier" | "less_lasting" | "cheaper" | "faster" | "close")[];
   do_nothing?: string | null;
   rates?: BaseRate[];
+  own_rate?: OwnRate | null;
   simulation?: { runs: number; seed: number } | null;
   understanding: Understanding;
   facts: Fact[];
@@ -368,6 +454,7 @@ export type ProjectDetail = {
   blocker_checks: Check[];
   versions: { version: number; verdict: VerdictCode; created_at: string }[];
   latest: SavedPlan | null;
+  track: Track | null;
 };
 
 export type GivenAnswer = { number: number; value: string | number | null };
@@ -579,6 +666,17 @@ export const api = {
     request<void>("DELETE", `/projects/${id}/files/${file}`),
   plan: (id: string, version: number) =>
     request<SavedPlan>("GET", `/projects/${id}/plans/${version}`),
+  follow: (id: string, version: number, way: number) =>
+    request<void>("PUT", `/projects/${id}/track`, { version, way }),
+  stopFollowing: (id: string) => request<void>("DELETE", `/projects/${id}/track`),
+  markStep: (id: string, step: number, on: string | null) =>
+    request<void>("PUT", `/projects/${id}/track/steps/${step}`, { on }),
+  saveOutcome: (id: string, started: string, outcome: Outcome | null) =>
+    request<void>("PUT", `/projects/${id}/track/outcome`, { started, outcome }),
+  /** Answers with where the file ended up. */
+  exportPlan: (path: string, kind: "pdf" | "md", document: Document) =>
+    request<{ path: string }>("POST", "/export", { path, kind, document }),
+  history: () => request<History>("GET", "/history"),
   models: () => request<Models>("GET", "/models"),
   modelAction: (id: string, action: "download" | "pause" | "cancel") =>
     request<void>("POST", `/models/${id}/${action}`),

@@ -1,6 +1,6 @@
 [project]
 name = "myriad"
-version = "0.1.0"
+version = "0.8.0"
 description = "Local backend for Myriad"
 requires-python = ">=3.13,<3.14"
 dependencies = [
@@ -19,6 +19,7 @@ dependencies = [
     "trafilatura==2.4.0",
     "keyring==25.7.0",
     "numpy==2.6.0",
+    "reportlab==5.2.0",
 ]
 
 [dependency-groups]
@@ -26,7 +27,6 @@ dev = [
     "pytest==9.2.0",
     "ruff==0.17.8",
     "pyinstaller==6.22.3",
-    "reportlab==5.2.0",
 ]
 
 [tool.uv]

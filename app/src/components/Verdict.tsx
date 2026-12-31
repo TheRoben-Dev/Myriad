@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Check, Fact, Plan, Reason, Verdict } from "../api";
-import { money, percent, useFactValue } from "../format";
+import { reasonText, writeAmount, writeFormula } from "../words";
 
 const MARKS = {
   feasible: "✓",
@@ -11,42 +11,19 @@ const MARKS = {
   recommended: "✦",
 };
 
-/** An amount with its unit. Money is written the way the language does. */
 function useAmount() {
   const { t, i18n } = useTranslation();
-  return (value: number, unit: string | null) => {
-    if (unit && /^[A-Z]{3}$/.test(unit)) return money(value, unit, i18n.language);
-    const number = new Intl.NumberFormat(i18n.language, {
-      maximumFractionDigits: value < 10 ? 1 : 0,
-    }).format(value);
-    if (unit === "hours" || unit === "days") return `${number} ${t(`plan.unit.${unit}`)}`;
-    return [number, unit].filter(Boolean).join(" ");
-  };
+  return writeAmount(t, i18n.language);
+}
+
+function useFormula(facts: Fact[]) {
+  const { t, i18n } = useTranslation();
+  return writeFormula(t, i18n.language, facts);
 }
 
 function ReasonText({ reason, currency }: { reason: Reason; currency: string | null }) {
   const { t, i18n } = useTranslation();
-  const amount = useAmount();
-  if (reason.text) return <>{reason.text}</>;
-  const { values } = reason;
-  if (reason.code === "few_succeed") {
-    const share = percent(Number(values.low), Number(values.high), i18n.language, t("plan.to"), 1);
-    return <>{t("reasons.few_succeed", { share, what: values.what })}</>;
-  }
-  const unit = reason.code.startsWith("cost_") || reason.code === "more_money" ? currency : "days";
-  const shown = Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [
-      name,
-      typeof value === "number"
-        ? amount(value, typeof values.unit === "string" ? values.unit : unit)
-        : name === "date"
-          ? new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(
-              new Date(`${value}T12:00`),
-            )
-          : value,
-    ]),
-  );
-  return <>{t(`reasons.${reason.code}`, shown)}</>;
+  return <>{reasonText(t, i18n.language, reason, currency)}</>;
 }
 
 export function VerdictBox(props: {
@@ -168,26 +145,6 @@ export function Options({ plan }: { plan: Plan }) {
       )}
     </>
   );
-}
-
-/** A formula with the amounts in place of F1 and F2, and a few words on what each one is. */
-function useFormula(facts: Fact[]) {
-  const { t } = useTranslation();
-  const show = useFactValue();
-  const about = (name: string) => {
-    const fact = facts.find((f) => `F${f.number}` === name);
-    if (!fact) return name;
-    // A whole question is too long to read inside a sum.
-    const words = fact.name ?? (fact.source === "answer" ? null : fact.label);
-    return words ? `${show(fact)} (${words})` : show(fact);
-  };
-  return (formula: string) =>
-    formula
-      .replace(/\s-\s/g, " − ")
-      .replace(/\*/g, "×")
-      .replace(/\//g, "÷")
-      .replace(/F\d+/g, about)
-      .replace(/TIME_LEFT/g, t("plan.timeLeft"));
 }
 
 /** What is needed against what there is. */

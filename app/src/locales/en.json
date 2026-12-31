@@ -4,7 +4,8 @@
     "home": "Home",
     "models": "Models",
     "computer": "This computer",
-    "settings": "Settings"
+    "settings": "Settings",
+    "history": "History"
   },
   "start": {
     "starting": "Starting Myriad…",
@@ -42,7 +43,9 @@
     },
     "attach": "Attach files",
     "open": "Open",
-    "openFailed": "The goal could not be opened. Try again."
+    "openFailed": "The goal could not be opened. Try again.",
+    "due": "How did it go?",
+    "progress": "{{done}} of {{steps}} steps done"
   },
   "computer": {
     "title": "This computer",
@@ -239,7 +242,11 @@
     "watch_gone": "This value is no longer watched.",
     "watch_not_possible": "This value cannot be watched.",
     "watch_already": "The value has already passed this limit.",
-    "too_many_watches": "A goal can have at most 10 watched values."
+    "too_many_watches": "A goal can have at most 10 watched values.",
+    "not_followed": "You are not following a plan for this goal any more.",
+    "no_such_plan": "This plan or step no longer exists.",
+    "wrong_dates": "The dates do not fit together. The goal can't end before it started or after today.",
+    "export_failed": "The file could not be saved there. Choose another folder, or close the file if it is open."
   },
   "project": {
     "back": "All goals",
@@ -345,7 +352,8 @@
       "choose_searches": "Choose what to look up",
       "look_up": "Look it up online",
       "outline_plans": "Find different ways",
-      "estimate": "Calculate the chances"
+      "estimate": "Calculate the chances",
+      "recall": "Learn from your earlier goals"
     },
     "read_files": "Looking for answers in your files…",
     "weigh_options": "Weighing the options…",
@@ -356,7 +364,8 @@
     "part": {
       "generate_plan": "Writing plan {{number}} of {{total}}…",
       "critique_plan": "Looking for what could go wrong in plan {{number}} of {{total}}…"
-    }
+    },
+    "recall": "Looking at your earlier goals…"
   },
   "verdict": {
     "feasible": "This goal is feasible.",
@@ -399,7 +408,8 @@
     "few_succeed": "Few succeed with this. {{what}}: {{share}}.",
     "risks_stop": "Too much could stop the plan or push it past your limits.",
     "lower_risks": "Deal with the most serious risk before you spend much time or money.",
-    "not_judged": "Myriad could not judge the goal as a whole this time. The plan is still worked out below."
+    "not_judged": "Myriad could not judge the goal as a whole this time. The plan is still worked out below.",
+    "few_reached": "You have reached only {{reached}} of {{total}} similar goals yourself."
   },
   "plan": {
     "highStakes": "This is decision support, not professional advice. The goal has {{topics}} consequences, so talk to a professional before you act.",
@@ -536,7 +546,15 @@
       "same": "Same cause as “{{risk}}”"
     },
     "someEvidence": "Only the risks marked as published figures rest on evidence. Treat the others as questions to ask a professional.",
-    "waysLimit": "The upright line in a bar is your limit. It is left out if it is far beyond the bar."
+    "waysLimit": "The upright line in a bar is your limit. It is left out if it is far beyond the bar.",
+    "dearer": "{{other}} asks {{otherPrice}} for this, which is less than {{price}} from {{seller}}. Check that the reason above is worth it to you.",
+    "lesson": "From your earlier goal “{{goal}}”: {{text}}",
+    "timeline": "When things happen",
+    "timelineNote": "The solid part is the usual time for each step, and the faint part is how long it can take. Steps that overlap can be done side by side.",
+    "timelineStep": "starts after {{start}}, usually takes {{days}}",
+    "timelineFirst": "starts right away, usually takes {{days}}",
+    "start": "Start",
+    "ownRates": "How it has gone for you"
   },
   "files": {
     "title": "Your files",
@@ -796,5 +814,142 @@
     "introUnsure": "It is not certain that this applies to you. You can still use it.",
     "introUnsureAgain": "It is not certain that this applies to you. If you use it, the plan is made again.",
     "useThis": "Use {{value}}"
+  },
+  "track": {
+    "title": "Your progress",
+    "follow": "Follow this plan",
+    "followNote": "Tick off the steps as you go. Afterwards you tell Myriad how it went, and it learns from that.",
+    "followInstead": "Follow this plan instead",
+    "insteadNote": "You follow another plan for this goal. Its ticks and its outcome are lost if you change.",
+    "following": "You are following “{{title}}”.",
+    "progress": "{{done}} of {{steps}} steps done",
+    "since": "Started {{date}}.",
+    "older": "You are following version {{version}}. There is a newer version of the plan.",
+    "showIt": "Show the plan I follow",
+    "stop": "Stop following",
+    "stopSure": "Stop and lose the ticks",
+    "outcomeSure": "Change and lose the old ones",
+    "cancel": "Cancel",
+    "mark": "Step {{number}} is done",
+    "doneOn": "Done on",
+    "allDone": "All the steps are done. How did it go with your goal?",
+    "deadline": "Your deadline has passed. How did it go with your goal?",
+    "tell": "Tell how it went",
+    "later": "Not finished yet",
+    "form": "How did it go?",
+    "results": {
+      "reached": "I reached the goal",
+      "partly": "I got part of the way",
+      "missed": "I did not reach it",
+      "dropped": "I no longer wanted it"
+    },
+    "choices": {
+      "reached": "It was a good choice",
+      "partly": "It was partly right",
+      "missed": "It was the wrong choice",
+      "dropped": "I never had to choose"
+    },
+    "result": {
+      "reached": "Reached",
+      "partly": "Partly reached",
+      "missed": "Not reached",
+      "dropped": "No longer wanted"
+    },
+    "chosen": {
+      "reached": "A good choice",
+      "partly": "Partly right",
+      "missed": "The wrong choice",
+      "dropped": "Never chosen"
+    },
+    "started": "Started",
+    "ended": "Ended",
+    "cost": "Cost in total",
+    "costNote": "Leave it empty if you do not know.",
+    "happened": "Which risks came true?",
+    "surprises": "What surprised you?",
+    "surprisesNote": "One thing on each line, at most five. Myriad brings them up when a new goal is similar.",
+    "counts": "Myriad may learn from this goal",
+    "save": "Save",
+    "change": "Change",
+    "reopen": "I am not finished after all",
+    "time": "Time",
+    "actual": "Became {{actual}}",
+    "predicted": "The plan said {{range}}.",
+    "inside": "Inside the range",
+    "under": "Below the range",
+    "over": "Above the range",
+    "onTime": "You were done before the deadline.",
+    "late": "You were done after the deadline.",
+    "cameTrue": "Risks that came true",
+    "surprised": "What surprised you",
+    "notCounted": "Myriad does not learn from this goal."
+  },
+  "learn": {
+    "tag": "Your data",
+    "days_up": "Made {{by}} longer, because your own goals usually take longer than planned.",
+    "days_down": "Made {{by}} shorter, because your own goals usually take less time than planned.",
+    "cost_up": "Made {{by}} more expensive, because your own goals usually cost more than planned.",
+    "cost_down": "Made {{by}} cheaper, because your own goals usually cost less than planned.",
+    "too_few_one": "Not adjusted to your own goals yet. {{count}} finished goal of about the same size is too few.",
+    "too_few_other": "Not adjusted to your own goals yet. {{count}} finished goals of about the same size are too few.",
+    "no_better": "Not adjusted to your own goals, because that would not have made your earlier plans better.",
+    "as_planned": "Your own goals have gone about as planned, so nothing is changed.",
+    "without": "Without your history it would be {{range}}.",
+    "usual": "Your goals became about {{usual}} times what was planned. Myriad changes less than that, because a few goals can be chance.",
+    "tested": "Tried on your earlier goals, the change came closer to what happened for {{closer}} of {{tested}}.",
+    "goal": "{{goal}}: planned about {{planned}}, became {{actual}}.",
+    "switch": "You can switch this off under History.",
+    "share": "{{reached}} of {{total}}",
+    "rate": "Similar goals that you have reached yourself",
+    "between": "With this few goals, the real share is probably somewhere between {{range}}.",
+    "notEnough": "These are too few to say much, so they do not affect the verdict.",
+    "which": "Which goals",
+    "and": "and"
+  },
+  "history": {
+    "title": "What your goals have taught Myriad",
+    "none": "You have no finished goals yet. Follow a plan and tell me how it went, and I will learn from it.",
+    "few_one": "You have {{count}} finished goal. With {{needed}} I can start to tell how well my plans fit you.",
+    "few_other": "You have {{count}} finished goals. With {{needed}} I can start to tell how well my plans fit you.",
+    "enough": "I have learned from {{count}} of your finished goals. This is how well my plans have fitted you.",
+    "goals": "Finished goals",
+    "open": "Open goal: {{goal}}",
+    "calibration": "How good the plans have been",
+    "days": "Time inside the range",
+    "cost": "Cost inside the range",
+    "of": "{{part}} of {{total}}",
+    "rangeNote": "A range should hold about 8 of 10 outcomes. If far fewer are inside, the plans are too sure of themselves.",
+    "risks": "Risks that came true",
+    "risksNote": "Risks marked high should come true more often than those marked low.",
+    "chances": "Plans that kept to their limits",
+    "chancesNote": "Plans with a high chance should keep to their limits more often than those with a low one.",
+    "nothing": "none yet",
+    "use": "What Myriad may learn",
+    "useNote": "All of this is counted on this computer from the goals you have finished. The model itself is not changed.",
+    "learn": {
+      "ranges": "Adjust times and costs",
+      "rates": "Show how many similar goals I have reached",
+      "lessons": "Bring up surprises from earlier goals"
+    },
+    "learnNote": {
+      "ranges": "If your goals usually take longer or cost more than planned, new plans are moved the same way. Only goals of about the same size count, and only when it would have made earlier plans better.",
+      "rates": "Your own share is shown beside published figures, and counts in the verdict when there are enough goals.",
+      "lessons": "What surprised you, and risks that came true, come up as questions or risks when a new goal is similar."
+    },
+    "from": "Used from the next plan you make."
+  },
+  "exporting": {
+    "title": "Take the plan with you",
+    "save_pdf": "Save as PDF",
+    "save_md": "Save as Markdown",
+    "kind_pdf": "PDF",
+    "kind_md": "Markdown",
+    "note_private": "The file holds your goal, your numbers and where they come from. It is not protected, so think of who you share it with.",
+    "saved": "Saved as {{name}}.",
+    "who": "Who",
+    "cost": "Cost",
+    "after": "After step",
+    "note": "Note",
+    "footer": "Made with Myriad on {{date}}. Version {{version}}, model {{model}}. A plan is a support for your decision, and the ranges are estimates unless another source is given."
   }
 }

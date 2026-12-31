@@ -18,6 +18,7 @@ from ..models import ModelError
 from ..models.library import Library
 from ..planning.planner import Planner
 from ..planning.watching import Watcher
+from .export import export_routes
 from .live import live_routes
 from .models import model_routes
 from .plans import plan_routes
@@ -78,6 +79,7 @@ def create_app(
     app.include_router(plan_routes(planner.plans, planner, shelf, watcher))
     app.include_router(watch_routes(watcher))
     app.include_router(track_routes(planner))
+    app.include_router(export_routes())
     app.include_router(live_routes(planner.live, store))
 
     @app.get("/health")

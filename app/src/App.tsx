@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   api,
   isStartError,
+  type History,
   type Health,
   type Problem,
   type Project,
@@ -15,17 +16,19 @@ import { applySettings } from "./i18n";
 import { change } from "./motion";
 import { Sky } from "./components/Sky";
 import { Computer } from "./screens/Computer";
+import { HistoryScreen } from "./screens/History";
 import { Home } from "./screens/Home";
 import { ModelsScreen } from "./screens/Models";
 import { ProjectScreen } from "./screens/Project";
 import { SettingsScreen } from "./screens/Settings";
 
-const SCREENS = ["home", "models", "computer", "settings"] as const;
+const SCREENS = ["home", "history", "models", "computer", "settings"] as const;
 type Screen = (typeof SCREENS)[number];
 
 // Drawn in a 20 by 20 square.
 const ICONS: Record<Screen, string> = {
   home: "M10 2 12 8 18 10 12 12 10 18 8 12 2 10 8 8Z",
+  history: "M3 17 7.500 11 11 13.500 17 5M12.500 5H17V9.500",
   models: "M10 2.500 16.500 6.250V13.750L10 17.500 3.500 13.750V6.250ZM3.500 6.250 10 10 16.500 6.250M10 10V17.500",
   computer: "M3 4.500H17V13H3ZM7 16.500H13M10 13V16.500",
   settings: "M3 6H9M13 6H17M3 14H7M11 14H17M11 4V8M9 12V16",
@@ -42,12 +45,16 @@ export function App() {
   const [screen, setScreen] = useState<Screen>("home");
   const [project, setProject] = useState<{ data: ProjectDetail; problem?: Problem } | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [history, setHistory] = useState<History | null>(null);
   const [left, setLeft] = useState<string>(); // the goal that was open last
   // What the next page shows is fetched first, so that it can glide into place whole.
   const show = async (name: Screen) => {
     const found = name === "home" ? await api.projects().catch(() => projects) : projects;
+    const past = name === "history" ? await api.history().catch(() => history) : history;
+    if (name === "history" && !past) return;
     change(() => {
       setProjects(found);
+      setHistory(past);
       setLeft(project?.data.id);
       setScreen(name);
       setProject(null);
@@ -55,7 +62,10 @@ export function App() {
   };
   const open = async (id: string, problem?: Problem) => {
     const data = await api.project(id);
-    change(() => setProject({ data, problem }));
+    change(() => {
+      setScreen("home");
+      setProject({ data, problem });
+    });
   };
 
   const start = useCallback(async () => {
@@ -176,6 +186,9 @@ export function App() {
           ) : (
             <Home start={projects} left={left} onOpen={open} />
           ))}
+        {screen === "history" && history && (
+          <HistoryScreen history={history} settings={state.settings} onSave={save} onOpen={open} />
+        )}
         {screen === "models" && <ModelsScreen />}
         {screen === "computer" && <Computer />}
         {screen === "settings" && (
