@@ -388,7 +388,7 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 ## After milestone 9: how goals and files are read
 
 149. **A time that depends on the user's age is no deadline until the age is known.** "Before I turn 40" became a guessed year. Now it is a limit,
-    there is no deadline, and Gemma asks for the age.
+    there is no deadline, and Gemma asks for the age. A date beside the age, as in "before I turn 40 in June 2029", is kept.
 150. **"By December", written on the last day of December, means the next one.** A day, a year or "the end of" beside the month keeps today.
 151. **What each month gave is not what there is.** A sum or the latest value of such amounts is refused as savings or a balance, by the same
     measure as for forecasts (144).

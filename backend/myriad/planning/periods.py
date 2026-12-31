@@ -89,6 +89,21 @@ def periods_in(text: str) -> list[Period]:
     return found
 
 
+_MONTH_NAMES = (
+    "january|januari", "february|februari", "march|mars", "april", "may|maj", "june|juni",
+    "july|juli", "august|augusti", "september", "october|oktober", "november", "december",
+)  # fmt: skip
+# A time of its own beside the age. "May" alone is also a verb, and "vår" also means our.
+_WHEN = re.compile(
+    rf"\b(?:19|20)\d\d\b|\b\d{{1,2}}[./]\d{{1,2}}\b|"
+    rf"\b(?:{'|'.join(n for n in _MONTH_NAMES if n != 'may|maj')}|maj)\b|"
+    r"\b(?:in|by|next|this|of|\d{1,2}(?:st|nd|rd|th)?)\s+may\b|\bmay\s+\d|"
+    r"\b(?:summer|autumn|fall|winter|sommar(?:en)?|höst(?:en)?|vinter(?:n)?|våren)\b|"
+    r"\b(?:in|by|next|this)\s+(?:the\s+)?spring\b|\bi vår\b|"
+    r"\b(?:next|this|nästa)\s+(?:year|month|week|år|månad|vecka)\b|\bi år\b|"
+    r"\b(?:today|tomorrow|idag|i dag|imorgon|i morgon)\b",
+    re.IGNORECASE,
+)
 _AGE = re.compile(
     r"\b(?:(?:innan|before|by the time|när|when)\s+(?:\w+\s+){0,2})?(?:fyller|turn(?:s|ing)?)\s+\d{2}\b",
     re.IGNORECASE,
@@ -100,18 +115,18 @@ _AGE_NOW = re.compile(
 
 
 def unknown_birthday(text: str) -> str | None:
-    """A time that depends on how old the user is, such as "before I turn 40", when they have not said."""
+    """A time that depends on how old someone is, such as "before I turn 40", when neither the age now nor
+    the date is in the text."""
     match = _AGE.search(text)
-    return match[0] if match and not _AGE_NOW.search(text) else None
+    if not match or _AGE_NOW.search(text) or _WHEN.search(text):
+        return None
+    return match[0]
 
 
 _END = re.compile(
-    r"\b(?:end|last|today|tonight|this|slutet|sista|idag|i dag|ikväll|denna)\b", re.IGNORECASE
+    r"\b(?:end(?:s|ing)?|over|last|today|tonight|this|slut(?:et|ar)?|sista|idag|i dag|ikväll|denna)\b",
+    re.IGNORECASE,
 )
-_MONTH_NAMES = (
-    "january|januari", "february|februari", "march|mars", "april", "may|maj", "june|juni",
-    "july|juli", "august|augusti", "september", "october|oktober", "november", "december",
-)  # fmt: skip
 
 
 def next_month_like(text: str, deadline: date | None, today: date) -> date | None:

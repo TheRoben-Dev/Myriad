@@ -1259,7 +1259,14 @@ def test_times_in_words_do_not_stop_the_goal(case, text, years, expected):
 @pytest.mark.parametrize(
     ("text", "known"),
     [("Bli skuldfri innan jag fyller 40", False), ("Be free of debt before I turn 40", False),
-     ("I'm 38 and want to be free of debt before I turn 40", True)],
+     ("We may be free of debt when I turn 40", False),
+     ("I'm 38 and want to be free of debt before I turn 40", True),
+     # The date stands beside the age.
+     ("Be free of debt before I turn 40 in June 2046", True),
+     ("Vara skuldfri innan min dotter fyller 18 den 3 maj 2046", True),
+     ("Be free of debt when mum turns 60 on 12 March", True),
+     ("Vara skuldfri innan jag fyller 40 i sommar", True),
+     ("Be free of debt before I turn 40 next year", True)],
 )  # fmt: skip
 def test_an_age_is_no_date_when_the_user_has_not_said_theirs(case, text, known):
     case.script.answers["parse_goal"] = dated("2046-12-31") | {
@@ -1277,6 +1284,9 @@ def test_an_age_is_no_date_when_the_user_has_not_said_theirs(case, text, known):
     [("Paint the shed by December", date(2026, 12, 31), date(2027, 12, 31)),
      ("Måla boden i april", date(2026, 4, 30), date(2027, 4, 30)),
      ("Paint the shed by the end of December", date(2026, 12, 31), None),
+     ("Paint the shed before December ends", date(2026, 12, 31), None),
+     ("Paint the shed before December is over", date(2026, 12, 31), None),
+     ("Måla boden innan december är slut", date(2026, 12, 31), None),
      ("Paint the shed by December 31", date(2026, 12, 31), None),
      ("Paint the shed today", date(2026, 12, 31), None),
      ("Paint the shed by December", date(2026, 12, 20), None)],
