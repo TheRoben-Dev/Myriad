@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { Fact, Range, SavedPlan, Track, Way } from "./api";
 import { factValue, longDate, money, percent } from "./format";
-import { bestIf, reasonText, writeAmount, writeAmounts, writeFormula, writeShare } from "./words";
+import { bestIf, reasonText, writeAdjusted, writeAmount, writeAmounts, writeFormula, writeShare } from "./words";
 
 /** One part of an exported file. The backend writes it as Markdown or PDF. */
 export type Block =
@@ -168,8 +168,7 @@ export function planDocument(
   ]);
   for (const c of way.corrections ?? []) {
     if (c.state !== "used") continue;
-    const by = percent(Math.abs(c.factor - 1), Math.abs(c.factor - 1), language, "");
-    text(`${t("learn.tag")}: ${t(`learn.${c.what}_${c.factor > 1 ? "up" : "down"}`, { by })}`, true);
+    text(`${t("learn.tag")}: ${writeAdjusted(t, language, way, c).text}`, true);
   }
   way.steps.forEach((step, index) => {
     const done = followed?.done[index + 1];

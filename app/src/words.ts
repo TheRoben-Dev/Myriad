@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { BaseRate, Fact, Reason } from "./api";
+import type { BaseRate, Correction, Fact, Reason, Way } from "./api";
 import { factValue, money, percent, timeRange } from "./format";
 
 // How the numbers of a plan are written, both on the page and in an exported file.
@@ -84,6 +84,22 @@ export function writeFormula(t: TFunction, language: string, facts: Fact[]) {
 /** The published share, turned round if the source counts the others. */
 export function writeShare(t: TFunction, language: string, { low, high, opposite }: BaseRate): string {
   return percent(opposite ? 1 - high : low, opposite ? 1 - low : high, language, t("plan.to"), 1);
+}
+
+/** Like the backend, which makes no smaller change than this. */
+const NOTICEABLE = 0.05;
+
+/** How much the user's history changed the total of this way. That is often less than the steps were moved,
+ * because known times and prices, and what risks add, are not. */
+export function writeAdjusted(t: TFunction, language: string, way: Way, { what, factor }: Correction) {
+  const [total, plain] =
+    what === "days" ? [way.total_days, way.plain_days] : [way.total_cost, way.plain_cost];
+  const times = !plain ? factor : plain.typical > 0 ? total.typical / plain.typical : 1;
+  const change = Math.abs(times - 1);
+  const direction = factor > 1 ? "up" : "down";
+  const seen = change >= NOTICEABLE;
+  const key = `learn.${what}_${direction}${seen ? "" : "_same"}`;
+  return { seen, text: t(key, { by: percent(change, change, language, "") }) };
 }
 
 /** "If you are in a hurry." reads as half a sentence on its own. */
