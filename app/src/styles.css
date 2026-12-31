@@ -304,6 +304,7 @@ main h1[tabindex] { view-transition-name: title; }
 .words.moving { view-transition-name: title; width: fit-content; display: block; }
 .known { view-transition-name: known; }
 .picked { view-transition-name: picked; }
+.picked.unsure { view-transition-name: unsure; }
 .files:not(.online, .watches, .picked) { view-transition-name: files; }
 ::view-transition-group(*) { animation-duration: var(--calm); animation-timing-function: var(--ease); }
 ::view-transition-old(*) { animation: leave var(--quick) ease-in both; }

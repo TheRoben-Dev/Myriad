@@ -26,7 +26,7 @@ function LeftOut(props: Props & { unsure: boolean }) {
   const id = props.unsure ? "unsure" : "picked";
   const intro = props.unsure ? "picked.introUnsure" : "picked.intro";
   return (
-    <section className="files picked" aria-labelledby={id}>
+    <section className={`files picked ${id}`} aria-labelledby={id}>
       <h2 id={id}>{t(props.unsure ? "picked.titleUnsure" : "picked.title")}</h2>
       <p className="quiet">{t(props.again ? `${intro}Again` : intro)}</p>
       <ul>
