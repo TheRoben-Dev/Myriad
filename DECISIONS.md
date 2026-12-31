@@ -258,6 +258,14 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 95. **A judgement that cannot be used does not cost the plan.** If the model says that something must
     change and also that nothing must, what code compares decides. If nothing in its answer can be used,
     the verdict is that it can't be determined, and says why. Finished plans were once thrown away.
-96. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+96. **Code reads "within half a year".** The model has no unit for half a year, and wrote the time as a
+    limit, so a plan of ten months was called feasible. If the model finds no deadline, code reads times
+    such as "inom ett halvår" in the goal. A few days is left alone, because it is often how fast something
+    has to go each time. The user sees the date and can change it.
+97. **A short goal that loses a word keeps the user's own words.** "Learn guitar well enough to play five
+    songs" became "play five songs", and Myriad asked which instrument. Asking the model again takes time
+    and can go wrong again. A goal that also argues for itself, such as "trust me", keeps the model's words,
+    because the judgement must not be swayed.
+98. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.

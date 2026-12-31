@@ -1,6 +1,9 @@
-"""Compares how long a step says that it goes on with the size that the model chose for it."""
+"""Reads periods in text: the time that the user gives a goal, and how long a step says that it goes on."""
 
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Literal
 
 from ..config.estimates import DURATIONS
 from .numbers import _WORDS, numbers_in
@@ -26,4 +29,66 @@ def too_short(text: str, duration: str) -> str | None:
         # A little less is fine: 26 weeks is about 6 months.
         if DURATIONS[duration][1] < days * 0.9:
             return match[0]
+    return None
+
+
+@dataclass(frozen=True)
+class Period:
+    text: str  # as the user wrote it, such as "inom ett halvår"
+    amount: float
+    unit: Literal["days", "weeks", "months", "years"]
+    limit: bool  # "within" and "inom" always set a limit. "in" and "om" can mean other things.
+
+
+_COUNT = rf"(?:\d+(?:[.,]\d+)?|{'|'.join(w for w, n in _WORDS.items() if 1 <= n <= 90)}|an?)"
+_HALF = r"(?:half|halvt?)"
+_LIMIT = re.compile(
+    rf"\b(within|inom|in|om|på|under)\s+"
+    rf"(?:(?:about|around|at most|ungefär|cirka|högst|loppet av|the|de|det|den)\s+)*"
+    rf"(next\s+|coming\s+|närmaste\s+|kommande\s+)?"
+    rf"(?:({_COUNT})(\s+(?:and|och)\s+(?:an?|en|ett)\s+{_HALF})?\s+)?"
+    rf"({_HALF}\s+(?:an?\s+)?)?"
+    rf"(days?|dag(?:ar|arna|en)?|weeks?|veck(?:a|an|or|orna)|months?|månad(?:en|er|erna)?|"
+    rf"halvår(?:et|en)?|quarters?|kvartal(?:et|en)?|years?|år(?:et|en)?)\b(\s+and\s+a\s+half\b)?"
+    # Measured from something else than today, or more than what is read here.
+    rf"(?!\s+(?:of|after|before|efter|före|innan|(?:and|och)\s+(?:{_COUNT}|{_HALF}))\b)",
+    re.IGNORECASE,
+)
+_LIMIT_UNITS = [
+    ("halvår", 6, "months"), ("quarter", 3, "months"), ("kvartal", 3, "months"),
+    ("day", 1, "days"), ("dag", 1, "days"), ("week", 1, "weeks"), ("veck", 1, "weeks"),
+    ("month", 1, "months"), ("månad", 1, "months"), ("year", 1, "years"), ("år", 1, "years"),
+]  # fmt: skip
+
+
+def periods_in(text: str) -> list[Period]:
+    """The times from today that the text names. Half a year is six months."""
+    found = []
+    for match in _LIMIT.finditer(text):
+        lead, coming, count, and_half, half, word, half_after = match.groups()
+        if not (coming or count or half):
+            continue  # "inom året" is this year, not a year from today
+        if not count or count.lower() in ("a", "an"):
+            amount = 1.0
+        else:
+            amount = max(numbers_in(count) - {0.5}) if count[0].isalpha() else float(
+                count.replace(",", ".")
+            )  # fmt: skip
+        amount = 0.5 if half else amount + 0.5 if and_half or half_after else amount
+        each, unit = next((n, u) for w, n, u in _LIMIT_UNITS if word.lower().startswith(w))
+        amount *= each
+        if unit == "years" and amount % 1:
+            amount, unit = amount * 12, "months"
+        found.append(Period(match[0], amount, unit, lead.lower() in ("within", "inom")))
+    return found
+
+
+def time_given(text: str, limits: Iterable[str]) -> Period | None:
+    """How long the user gives the goal. `limits` are the limits that the model found in the text."""
+    limits = " ".join(limits).lower()
+    for period in periods_in(text):
+        # A few days is often how fast something has to go each time, as in "answer within two days".
+        short = period.unit == "days" and period.amount < 7
+        if not short and (period.limit or period.text.lower() in limits):
+            return period
     return None

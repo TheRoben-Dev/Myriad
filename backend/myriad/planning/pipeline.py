@@ -31,7 +31,7 @@ from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, 
 from .evidence import Search
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
-from .periods import too_short
+from .periods import periods_in, time_given, too_short
 from .pick import pick
 from .privacy import private_details
 from .rates import base_rate, between, candidates, for_plan
@@ -223,6 +223,48 @@ class Draft:
         return f"{self.name}. {plan.approach}", " ".join(step.action for step in plan.steps)
 
 
+# Words that say nothing about what the goal is.
+_SMALL_WORDS = {
+    "about", "actually", "after", "also", "before", "could", "every", "from", "have", "just",
+    "like", "need", "really", "should", "some", "that", "the", "their", "them", "then", "this",
+    "today", "tomorrow", "very", "want", "well", "will", "with", "within", "without", "would",
+    "enough", "next", "year", "years", "month", "months", "week", "weeks", "day", "days", "half",
+    "and", "for", "can", "get", "how", "into", "more", "than", "until", "when", "alla", "att",
+    "bara", "det", "den", "dessa", "efter", "eller", "ett", "från", "för", "gärna", "göra",
+    "halvår", "halvt", "han", "hon", "hur", "igen", "innan", "inom", "jag", "kan", "ska",
+    "skulle", "kunna", "lite", "med", "mer", "min", "mina", "mitt", "måste", "måndag", "månad",
+    "månader", "några", "nästa", "när", "och", "också", "om", "sedan", "sig", "som", "till",
+    "under", "utan", "vara", "vecka", "veckor", "verkligen", "vill", "året", "åren",
+}  # fmt: skip
+_WISH = re.compile(
+    r"^(?:(?:i|we)(?:'d| would)? (?:want|like|need|wish|plan) to|(?:jag|vi) (?:vill|skulle vilja|ska|behöver))\s+",
+    re.IGNORECASE,
+)
+# Someone who argues for the goal. That must not reach the step that judges it.
+_TALK = re.compile(r"[!?%]|[.;:]\s|\b(?:i|i'm|me|we|us|you|jag|mig|vi|oss|du|dig)\b", re.IGNORECASE)
+
+
+def own_words(text: str, parsed: ParsedGoal) -> str | None:
+    """The goal as the user wrote it, if the model lost something the user named, such as the guitar in
+    "learn guitar well enough to play five songs". Only for a short goal that is nothing but a goal."""
+    text = _WISH.sub("", " ".join(text.split()))
+    if len(text) > 160 or _TALK.search(text):
+        return None
+    words = {w for w in re.findall(r"[^\W\d_]{3,}", text.lower()) if w not in _SMALL_WORDS}
+    written = [
+        parsed.target,
+        *parsed.success,
+        *parsed.constraints,
+        *(n.label for n in parsed.numbers),
+    ]
+    kept = " ".join(written).lower()
+    gone = {w for w in words if w[:4] not in kept and w[:3] not in kept.split()}
+    # When most of it is gone, the description is in another language.
+    if not gone or len(gone) > len(words) / 2:
+        return None
+    return text[0].upper() + text[1:]
+
+
 class Pipeline:
     def __init__(
         self,
@@ -276,7 +318,8 @@ class Pipeline:
 
     def understand(self, text: str) -> tuple[ParsedGoal, Understanding, list[Fact]]:
         self._progress("parse_goal")
-        in_goal = numbers_in(text)
+        # Half a year is also 6 months.
+        in_goal = numbers_in(text) | {p.amount for p in periods_in(text)}
 
         def passed(parsed: ParsedGoal) -> date | None:
             """A deadline before today, unless the user wrote that year."""
@@ -350,6 +393,9 @@ class Pipeline:
             parsed.harm = review.harm
         elif parsed.options:
             parsed.options = self._split(text, list(dict.fromkeys(parsed.options)), parsed.matters)
+        if parsed.harm == "none" and not parsed.options:
+            self._keep_time(text, parsed)
+            parsed.target = own_words(text, parsed) or parsed.target
         understanding = Understanding(
             target=parsed.target,
             # That a choice has been made says nothing about how to make it.
@@ -378,6 +424,22 @@ class Pipeline:
             for n, found in enumerate(self._wanted(parsed, left), 1)
         ]
         return parsed, understanding, facts
+
+    @staticmethod
+    def _keep_time(text: str, parsed: ParsedGoal) -> None:
+        """A time that the model wrote as a limit, or took for a whole year instead of half of one."""
+        given = time_given(text, parsed.constraints)
+        deadline = parsed.deadline
+        a_year = (deadline.kind, deadline.amount, deadline.unit) == ("from_now", 1, "years")
+        half_a_year = given and (given.amount, given.unit) == (6, "months")
+        if given and (deadline.kind == "none" or (a_year and half_a_year)):
+            parsed.deadline = Deadline(
+                kind="from_now", date=None, amount=given.amount, unit=given.unit
+            )
+            # The deadline says it now.
+            parsed.constraints = [
+                c for c in parsed.constraints if c.strip(" .").lower() != given.text.lower()
+            ]
 
     def _split(self, text: str, options: list[str], matters: list[str]) -> list[str]:
         """Keeping a sealed thing and opening it have different results, so they are two options."""

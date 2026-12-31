@@ -22,7 +22,8 @@ from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
-from myriad.planning.periods import too_short
+from myriad.planning.periods import periods_in, time_given, too_short
+from myriad.planning.pipeline import Pipeline
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Understanding
@@ -173,6 +174,12 @@ class Case:
         assert self.http.post(f"/projects/{self.id}/run", json=body).status_code == 202
         self.planner.wait(5)
         return self.read()
+
+    def understood(self, text):
+        """What becomes of a goal in the first step."""
+        return Pipeline(self.script, "en", TODAY, threading.Event(), lambda *a: None).understand(
+            text
+        )
 
     def read(self):
         return self.http.get(f"/projects/{self.id}").json()
@@ -1090,3 +1097,69 @@ def test_a_judgement_that_makes_no_sense_does_not_cost_the_plan(case, answer, ve
     plan = seen["latest"]["plan"]
     assert (plan["verdict"]["code"], plan["verdict"]["reasons"][0]["code"]) == (verdict, reason)
     assert plan["urgent_safety"] == answer.get("urgent_safety")
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "unit"),
+    [("Byta jobb i Sverige inom ett halvår", 6, "months"),
+     ("Byta jobb inom det närmaste halvåret", 6, "months"),
+     ("Byta jobb inom ett halvt år", 6, "months"),
+     ("Change jobs within half a year", 6, "months"),
+     ("Change jobs within a year and a half", 18, "months"),
+     ("Byta jobb inom ett och ett halvt år", 18, "months"),
+     ("Learn to swim within the next 6 weeks", 6, "weeks"),
+     ("Learn to swim within a year", 1, "years"),
+     ("Köpa bil inom två år", 2, "years"), ("Köpa bil inom två kvartal", 6, "months"),
+     ("Köpa bil inom 1,5 år", 18, "months"),
+     ("Köpa bil inom året", None, None), ("Answer customers within two days", None, None),
+     ("Get a permit within two years of moving", None, None),
+     ("Finish within 1 year and 6 months", None, None),
+     ("Byta jobb om ett halvår", None, None)],
+)  # fmt: skip
+def test_the_time_given_for_a_goal(text, amount, unit):
+    given = time_given(text, [])
+    assert (given and given.amount, given and given.unit) == (amount, unit)
+
+
+def test_a_time_with_another_word_counts_when_the_model_calls_it_a_limit():
+    text = "Byta jobb om ett halvår"
+    assert periods_in(text)[0].amount == time_given(text, ["Om ett halvår"]).amount == 6
+
+
+NO_TIME = {"kind": "none", "date": None, "amount": None, "unit": None}
+
+
+@pytest.mark.parametrize(
+    "deadline",
+    [NO_TIME, {"kind": "from_now", "date": None, "amount": 1, "unit": "years"},
+     {"kind": "from_now", "date": None, "amount": 6, "unit": "months"}],
+)  # fmt: skip
+def test_half_a_year_becomes_a_deadline(case, deadline):
+    text = "Byta jobb i Sverige inom ett halvår"
+    case.script.answers["parse_goal"] = PARSED | {
+        "target": "Byta jobb i Sverige", "success": ["Du har ett nytt jobb inom 6 månader"],
+        "constraints": ["Inom ett halvår"], "deadline": deadline, "numbers": [],
+    }  # fmt: skip
+    _, understanding, _ = case.understood(text)
+    assert understanding.deadline == date(2027, 6, 30)
+    assert case.script.count("parse_goal") == 1
+    assert understanding.constraints == ([] if deadline["amount"] != 6 else ["Inom ett halvår"])
+
+
+GUITAR = "earn to play guitar well enough to play five songs by summer"
+
+
+@pytest.mark.parametrize(
+    ("text", "written", "target"),
+    [(f"L{GUITAR}", "Play five songs by summer", f"L{GUITAR}"),
+     (f"I want to l{GUITAR}", "Play five songs by summer", f"L{GUITAR}"),
+     (f"L{GUITAR}, trust me!", "Play five songs by summer", "Play five songs by summer"),
+     ("Learn to play guitar by summer", "Learn to play the guitar by summer", None),
+     ("Byta jobb i Sverige", "Change jobs in Sweden", None)],
+)  # fmt: skip
+def test_the_target_keeps_what_the_goal_is_about(case, text, written, target):
+    case.script.answers["parse_goal"] = PARSED | {
+        "target": written, "success": ["Done"], "numbers": [], "deadline": NO_TIME
+    }  # fmt: skip
+    _, understanding, _ = case.understood(text)
+    assert understanding.target == (target or written)

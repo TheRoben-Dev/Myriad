@@ -258,14 +258,16 @@ def _usual_text(usual: Usual, day: date, language: str) -> str:
     share = round(usual.rainy * 10)
     first, last = (_day(day + timedelta(days=n), language) for n in (-AROUND, AROUND))
     low, high = _number(usual.low), _number(usual.high)
+    # Without the words, 5 of 10 was called a high chance of rain.
+    even = 4 <= share <= 6
     if language == "sv":
         return (
             f"{first} till {last}, åren {usual.first_year} till {usual.last_year}: oftast {low} till "
-            f"{high} °C, regn eller snö {share} av 10 dagar"
+            f"{high} °C, regn eller snö {share} av 10 dagar{', ungefär varannan dag' if even else ''}"
         )
     return (
         f"{first} to {last}, in {usual.first_year} to {usual.last_year}: mostly {low} to {high} °C, "
-        f"rain or snow on {share} of 10 days"
+        f"rain or snow on {share} of 10 days{', about every other day' if even else ''}"
     )
 
 

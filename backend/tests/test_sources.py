@@ -10,11 +10,12 @@ from test_pipeline import PARSED, PLAN, STEP, TODAY, case  # noqa: F401
 
 from myriad.config.countries import EUROPE
 from myriad.db.store import CustomSource
+from myriad.live.connectors import open_meteo
 from myriad.live.connectors.custom import Custom
 from myriad.live.connectors.eurostat import Eurostat
 from myriad.live.connectors.open_meteo import OpenMeteo, PlaceSearch, UsualWeather
 from myriad.planning.schemas import Lookup, Understanding
-from myriad.planning.sources import country_in, look_up, options, statistics
+from myriad.planning.sources import _usual_text, country_in, look_up, options, statistics
 from myriad.region import currency_in
 
 STEPS = {"steps": [STEP | {"action": "Book a place", "done_when": "It is booked"}] * 2}
@@ -297,3 +298,12 @@ def test_the_country_is_named_in_the_language_of_the_plan(sources):
     )
     fact = look_up(lookup, sources.live.fetch, 1, "en", TODAY, "SE", [])
     assert fact.label == "weather forecast for Göteborg, Sweden"
+
+
+@pytest.mark.parametrize(("rainy", "words"), [(0.5, True), (0.2, False), (0.8, False)])
+def test_an_even_chance_of_rain_is_said_in_words(rainy, words):
+    usual = open_meteo.Usual(
+        low=10, high=20, rainy=rainy, first_year=2016, last_year=2025, days=150
+    )
+    text = _usual_text(usual, date(2027, 6, 19), "en")
+    assert ("about every other day" in text) == words
