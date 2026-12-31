@@ -679,7 +679,7 @@ BUY = STEP | {"action": "Buy the table", "pays_for": "the table", "cost": "10000
 
 @pytest.mark.parametrize(
     ("answers", "low", "high", "tries"),
-    [(["F2, F3"], 12400, 13900, 1), (["F3"], 13900, 13900, 1), ([None, "F2, F3"], 12400, 13900, 2),
+    [(["F2, F3"], 12400, 13900, 1), (["F3", "F3"], 13900, 13900, 2), ([None, "F2, F3"], 12400, 13900, 2),
      ([None, None], 10000, 100000, 2), (["F1, F2", "F2, F3"], 12400, 13900, 2)],
 )  # fmt: skip
 def test_a_step_costs_what_the_shops_ask(online, answers, low, high, tries):
@@ -693,8 +693,12 @@ def test_a_step_costs_what_the_shops_ask(online, answers, low, high, tries):
     online.run("understand")
     for url in SHOPS:
         online.http.post(f"/projects/{online.id}/links", json={"url": url})
-    cost = online.run("plan")["latest"]["plan"]["steps"][1]["cost"]
+    step = online.run("plan")["latest"]["plan"]["steps"][1]
+    cost = step["cost"]
     assert (cost["low"], cost["high"]) == (low, high) and low <= cost["typical"] <= high
+    # From a real run: the dearer of two offers was chosen, and nothing said so.
+    dearer = step["dearer"] and (step["dearer"]["other"], step["dearer"]["other_price"])
+    assert dearer == (("shop-one.example", 12400) if low == high else None)
     assert online.script.count("generate_plan") == tries
     assert "F2, F3: prices that are known already" in str(asked(online, "generate_plan")[0])
 

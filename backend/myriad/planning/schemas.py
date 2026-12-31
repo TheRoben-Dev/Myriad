@@ -555,6 +555,16 @@ class PlanRisk(Risk):
     effect: Effect | None = None  # missing in older plans
 
 
+class Dearer(BaseModel):
+    """A step pays more than another seller asks for the same thing."""
+
+    seller: str
+    price: float
+    other: str
+    other_price: float
+    other_ref: str
+
+
 class Step(BaseModel):
     action: str
     reason: str
@@ -565,6 +575,7 @@ class Step(BaseModel):
     pays_for: str | None = None
     done_when: str
     assumptions: list[str]
+    dearer: Dearer | None = None
 
 
 class Reason(BaseModel):

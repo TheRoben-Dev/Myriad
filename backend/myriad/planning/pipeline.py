@@ -32,6 +32,7 @@ from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, 
 from .evidence import Search, shop_price, written_out
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
+from .offers import dearer
 from .periods import next_season, periods_in, time_given, too_short
 from .pick import pick
 from .privacy import private_details
@@ -83,6 +84,7 @@ from .schemas import (
 from .schemas import Search as WebSearch
 from .simulate import shortest, simulate
 from .sources import Option, countries_in, in_country
+from .times import waiting_check, wrong_times
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -161,6 +163,11 @@ def invented(answer, allowed: set[float], *, fields: str = "the texts") -> list[
     return made_up_percentages(answer, allowed) + [
         f"The number {n} in {fields} is not in the facts. Remove it." for n in sorted(found)
     ]
+
+
+def wrong_in(answer, days_left: float | None) -> list[str]:
+    """Sentences that call the shorter of two times the longer one."""
+    return [p for text in _texts(answer) for p in wrong_times(text, days_left)]
 
 
 # The start of every month in English and Swedish, and no unit at all.
@@ -887,8 +894,10 @@ class Pipeline:
         # A pace per week says nothing about the rest of today, so then there is no TIME_LEFT.
         left = (understanding.deadline - self.today).days if understanding.deadline else None
         values = numeric_values(facts, left)
+        waiting = waiting_check(facts, time_left(understanding.deadline, self.today))
+        always = [waiting] if waiting else []
         if len(values) < 2:
-            return []
+            return always
         self._progress("check_numbers")
         situation = self._situation(understanding, facts)
         names = ", ".join(values)
@@ -915,7 +924,7 @@ class Pipeline:
             if error.code != "bad_answer":
                 raise
             # Without a usable formula there is simply no check. The plan can still be made.
-            return []
+            return always
 
         confirmed = []
         for result in results:
@@ -933,7 +942,9 @@ class Pipeline:
                 hard = around in ("", "null", "none") and not used & from_pages
                 result = result.model_copy(update={"hard": hard})
             confirmed.append(result)
-        return confirmed
+        if waiting and any(waiting.needed_formula in c.needed_formula for c in confirmed):
+            return confirmed  # the model has compared it already
+        return confirmed + always
 
     def early_verdict(self, understanding: Understanding, checks: list[Check]) -> Verdict | None:
         return blocker(understanding, checks, self.today)
@@ -945,6 +956,7 @@ class Pipeline:
             for value in (c.needed, c.available):
                 allowed |= {value, round(value), float(prompts.number_text(value))}
 
+        left = time_left(understanding.deadline, self.today)
         options, amounts, comparisons, weighing, carry_out = [], [], [], None, ""
         if understanding.options:
             amounts, comparisons = self._amounts(understanding, facts, situation)
@@ -965,6 +977,8 @@ class Pipeline:
             two currencies that are compared without a rate."""
             if any(compares_without_rate(t, understanding, facts) for t in _texts(answer)):
                 return [_NO_RATE]
+            if late := wrong_in(answer, left):
+                return late
             if not weighing:
                 return []
             about = (amounts, comparisons, facts)
@@ -982,7 +996,10 @@ class Pipeline:
         def challenge(draft: Draft) -> Draft:
             draft.critique = self._critique(
                 understanding, facts, situation, allowed, draft, meaning,
-                (lambda t: misnamed(t, amounts, comparisons, facts)) if weighing else None,
+                lambda t: (
+                    wrong_times(t, left)
+                    + (misnamed(t, amounts, comparisons, facts) if weighing else [])
+                ),
             )  # fmt: skip
             if (deadline := understanding.deadline) and plenty_of_time(
                 draft.steps, time_left(deadline, self.today)
@@ -1166,6 +1183,23 @@ class Pipeline:
                 )
             ]
 
+        compared: set[int] = set()
+
+        def dearer_offer(answer: GeneratedPlan) -> list[str]:
+            """Only asked once for each step. The dearer one can be right, but then the user must know why."""
+            found = []
+            for n, step in enumerate(answer.steps, 1):
+                offer = dearer(step.cost_fact, facts, payable)
+                if offer and n not in compared:
+                    compared.add(n)
+                    found.append(
+                        f"Step {n} pays {prompts.number_text(offer.price)} for {step.cost_fact}, but "
+                        f"{offer.other_ref} is {prompts.number_text(offer.other_price)} for the same thing "
+                        f"on {offer.other}. Choose the cheaper one, or say in reason what the dearer one "
+                        "gives this user that is worth the difference"
+                    )
+            return found
+
         generated = self._ask(
             "generate_plan",
             f"{situation}\n{prompts.way_text(outline)}" if outline else situation,
@@ -1181,12 +1215,18 @@ class Pipeline:
             facts,
             check=lambda answer: self._plan_problems(answer, facts, allowed, currency),
             wording=lambda answer: (
-                meaning(answer) + shorter_than_said(answer) + price_not_used(answer)
+                meaning(answer)
+                + shorter_than_said(answer)
+                + price_not_used(answer)
+                + dearer_offer(answer)
             ),
             without=drop_references,
             max_tokens=3500,
         )
-        return Draft(outline, generated, steps_with_ranges(generated.steps, facts))
+        steps = steps_with_ranges(generated.steps, facts)
+        for planned, step in zip(generated.steps, steps, strict=True):
+            step.dearer = dearer(planned.cost_fact, facts, payable)
+        return Draft(outline, generated, steps)
 
     def _critique(
         self,
@@ -1196,7 +1236,7 @@ class Pipeline:
         allowed: set[float],
         draft: Draft,
         meaning: Callable[[Answer], list[str]],
-        misnames: Callable[[str], list[str]] | None,
+        misnames: Callable[[str], list[str]],
     ) -> Critique:
         generated, steps = draft.generated, draft.steps
         plan_text = prompts.plan_text(generated.title, generated.approach, steps)
@@ -1221,8 +1261,7 @@ class Pipeline:
                 kept = [
                     x
                     for x in getattr(answer, part)
-                    if not invented(x, usable)
-                    and not (misnames and any(misnames(t) for t in _texts(x)))
+                    if not invented(x, usable) and not any(misnames(t) for t in _texts(x))
                 ]
                 setattr(answer, part, kept)
 
@@ -1481,10 +1520,11 @@ class Pipeline:
         comparisons: list[Comparison],
     ) -> Weighing:
         self._progress("weigh_options")
+        left = time_left(understanding.deadline, self.today)
 
         def wrong(text: str, option: str | None = None) -> list[str]:
             meaning = misnamed(text, amounts, comparisons, facts, option, understanding.options)
-            return invented(text, allowed) + meaning
+            return invented(text, allowed) + meaning + wrong_times(text, left)
 
         def check(answer: Weighing) -> list[str]:
             answer.choice = as_listed(answer.choice, understanding.options)
@@ -1543,14 +1583,14 @@ class Pipeline:
             allowed = allowed | _shown_in(rates)
             rule = prompts.JUDGE_WITH_RATES
 
-        last_try = False
+        last_try, left = False, time_left(understanding.deadline, self.today)
         urgent: str | None = None  # kept even if the rest of the answer cannot be used
 
         def assessment_problems(answer: Assessment) -> list[str]:
             nonlocal urgent
             if answer.urgent_safety and not unsupported(answer.urgent_safety, allowed):
                 urgent = answer.urgent_safety
-            problems = invented(answer, allowed)
+            problems = invented(answer, allowed) + wrong_in(answer, left)
             if not answer.reasons:
                 problems.append("reasons is empty")
             if answer.outlook == "cannot_tell" and not answer.missing and not last_try:
@@ -1562,7 +1602,12 @@ class Pipeline:
         def drop_reasons(answer: Assessment) -> None:
             nonlocal last_try
             last_try = True
-            answer.reasons = [r for r in answer.reasons if not invented(r, allowed)]
+            answer.reasons = [
+                r for r in answer.reasons if not invented(r, allowed) and not wrong_times(r, left)
+            ]
+            if wrong_times(answer.change.text, left):
+                answer.change.text = ""
+            answer.missing = [m for m in answer.missing if not wrong_times(m, left)]
             if answer.outlook == "if_changed" and answer.change.kind == "nothing":
                 # It says two different things, so the limits that code compares decide.
                 answer.outlook = "most"
