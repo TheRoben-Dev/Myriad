@@ -28,6 +28,10 @@ COSTS: dict[str, tuple[float, float]] = {
     "over 1000000": (1_000_000, 10_000_000),
 }
 
+# A risk that costs this many times more than the whole plan is asked about again. The model tends to pick
+# the size of something larger than the plan.
+RISK_COST_MAX = 10
+
 # What is left when the deadline is today, in days. The rest of the day, whatever the hour is.
 REST_OF_TODAY = 0.5
 

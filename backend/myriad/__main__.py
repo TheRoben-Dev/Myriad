@@ -110,7 +110,13 @@ def main() -> int:
         )
         live = Live(db, store.settings)
         planner = Planner(
-            PlanStore(db), runtime, shelf, live, currency=local_currency, country=local_country
+            PlanStore(db),
+            runtime,
+            shelf,
+            live,
+            currency=local_currency,
+            country=local_country,
+            learn=lambda: store.settings().learn,
         )
         watcher = Watcher(db, planner)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

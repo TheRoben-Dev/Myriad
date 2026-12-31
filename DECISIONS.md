@@ -293,3 +293,51 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 106. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.
+107. **Times in words are compared by code,** as money already was. A verdict said that 6 weeks exceeds 51 days.
+    Sentences that call the shorter of two times longer are sent back, and a delivery time is checked
+    against the days left without asking the model.
+108. **A dearer offer needs a reason.** With two offers and no limit, the plan could pick the dearer one in silence.
+    The model is asked once. If it stays with it, the step says what the other shop asks.
+109. **One plan is followed at a time, and it stays the same** when a newer version is made. Otherwise the
+    outcome would be compared with a plan that the user never followed.
+110. **Reached, partly, missed and dropped.** Dropped goals teach nothing, because they do not say how it would have gone. Time only
+    counts for goals that were finished, and cost only when it was an estimate.
+111. **Corrections are pulled towards no change.** With 5 goals, 5/8 of the average is used, and it grows with more. The average is of
+    ratios in logarithms, so that half and double weigh the same, and one extreme goal is capped. Only goals between a fifth and
+    five times the size count.
+112. **A correction must have helped before.** Each earlier goal is guessed from only the ones that ended before it. If that
+    is not better than no correction, none is used, and the plan says so.
+113. **The history is compared with the plan as it was before its correction.** Otherwise a good correction would look
+    like good planning, and undo itself.
+114. **Corrected ranges are still estimates.** A chance built on them stays a level and never becomes a percentage.
+115. **The user's own share has an 80 % Wilson range,** which holds for few goals and for none or all. It affects the
+    verdict from 5 goals.
+116. **The model picks which goals are similar without seeing how they went,** and the choice is kept until there
+    are new finished goals. Otherwise it could pick the ones that fit its answer.
+117. **Lessons get a call of their own,** only when there are any. A rule in a shared prompt has changed answers for
+    unrelated goals before. A lesson marks a risk that says it already, or adds one, at most two.
+118. **Everything learned is shown where it is used,** with the goals behind it, and can be switched off: ranges, share
+    and lessons each, and single goals.
+119. **The interface decides what an exported plan says, and the backend how it looks.** The texts and the ways to write numbers are in the
+    interface already. The backend writes the whole file or nothing, and only as .pdf or .md.
+120. **PDF is made with ReportLab and the font Inter,** which ship with the app (Inter under the SIL Open Font License). Printing from the window
+    would look different on each system. Signs that the font lacks, such as emoji, are left out.
+121. **Linux uses the Vulkan build of llama.cpp,** also for NVIDIA. The project publishes no CUDA build for Linux, and Vulkan
+    covers all makers and falls back to the processor.
+122. **The installers are not signed or published.** That takes accounts and money, and is for the owner to decide.
+123. **Linux gets a .deb and no AppImage.** An AppImage brings its own copy of the web view, which often fails to
+    start on other systems than the one it was made on.
+124. **With some graphics settings on Linux, pages change without a transition.** The web view crashed in a transition
+    when `WEBKIT_DISABLE_COMPOSITING_MODE` or `WEBKIT_DISABLE_DMABUF_RENDERER` was set, and both are common advice for NVIDIA.
+125. **The model says for every earlier goal if it is similar,** and names the kind of work first. Asked for a list, Gemma went
+    by the room: 34 of 90 right ones were found, against 88 of 90 this way, with as many wrong ones.
+126. **All ways in a plan are adjusted alike,** by goals that are about as large as at least one of them. One way had been made dearer
+    and the other not, which could change what is recommended. Asking for goals close to every way left almost no plan adjusted,
+    because doing it yourself and hiring someone often differ five to ten times.
+127. **Offers are for the same thing when the shorter name fits in the longer,** without words such as "total" and "including work". The
+    prices must not be more than three times apart then, and a price for only the material is another thing.
+128. **A risk that costs over ten times the whole plan is asked about again,** up to twice, and then accepted. The model had sized
+    "dearer than expected" for a small job at a hundred thousand or more. Code does not lower it, because an accident can cost far
+    more than a cheap plan.
+129. **What a page's fact is called may have numbers from its address, the goal or the question.** A price was dropped because the
+    shop's name had a "two" in it.

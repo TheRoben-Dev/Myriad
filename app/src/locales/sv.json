@@ -4,7 +4,8 @@
     "home": "Hem",
     "models": "Modeller",
     "computer": "Den här datorn",
-    "settings": "Inställningar"
+    "settings": "Inställningar",
+    "history": "Historik"
   },
   "start": {
     "starting": "Startar Myriad…",
@@ -42,7 +43,9 @@
     },
     "attach": "Bifoga filer",
     "open": "Öppna",
-    "openFailed": "Målet kunde inte öppnas. Försök igen."
+    "openFailed": "Målet kunde inte öppnas. Försök igen.",
+    "due": "Hur gick det?",
+    "progress": "{{done}} av {{steps}} steg klara"
   },
   "computer": {
     "title": "Den här datorn",
@@ -239,7 +242,11 @@
     "watch_gone": "Det här värdet bevakas inte längre.",
     "watch_not_possible": "Det här värdet går inte att bevaka.",
     "watch_already": "Värdet har redan passerat den här gränsen.",
-    "too_many_watches": "Ett mål kan ha högst 10 bevakade värden."
+    "too_many_watches": "Ett mål kan ha högst 10 bevakade värden.",
+    "not_followed": "Du följer inte längre någon plan för det här målet.",
+    "no_such_plan": "Planen eller steget finns inte längre.",
+    "wrong_dates": "Datumen går inte ihop. Målet kan inte sluta innan det började eller efter i dag.",
+    "export_failed": "Filen kunde inte sparas där. Välj en annan mapp, eller stäng filen om den är öppen."
   },
   "project": {
     "back": "Alla mål",
@@ -345,7 +352,8 @@
       "choose_searches": "Välj vad som ska slås upp",
       "look_up": "Slå upp det på nätet",
       "outline_plans": "Hitta olika vägar",
-      "estimate": "Räkna på chanserna"
+      "estimate": "Räkna på chanserna",
+      "recall": "Lär av dina tidigare mål"
     },
     "read_files": "Letar efter svar i dina filer…",
     "weigh_options": "Väger alternativen…",
@@ -356,7 +364,8 @@
     "part": {
       "generate_plan": "Skriver plan {{number}} av {{total}}…",
       "critique_plan": "Letar efter det som kan gå fel i plan {{number}} av {{total}}…"
-    }
+    },
+    "recall": "Tittar på dina tidigare mål…"
   },
   "verdict": {
     "feasible": "Målet är genomförbart.",
@@ -399,7 +408,8 @@
     "few_succeed": "Få lyckas med det här. {{what}}: {{share}}.",
     "risks_stop": "För mycket kan stoppa planen eller få den att spränga dina gränser.",
     "lower_risks": "Ta itu med den allvarligaste risken innan du lägger mycket tid eller pengar.",
-    "not_judged": "Myriad kunde inte bedöma målet som helhet den här gången. Planen finns ändå här nedanför."
+    "not_judged": "Myriad kunde inte bedöma målet som helhet den här gången. Planen finns ändå här nedanför.",
+    "few_reached": "Du har själv bara nått {{reached}} av {{total}} liknande mål."
   },
   "plan": {
     "highStakes": "Det här är ett beslutsstöd, inte professionell rådgivning. Målet har {{topics}} följder, så prata med en yrkesperson innan du agerar.",
@@ -536,7 +546,15 @@
       "same": "Samma orsak som ”{{risk}}”"
     },
     "someEvidence": "Bara riskerna som är märkta med publicerad siffra bygger på belägg. Se de andra som frågor att ställa till en yrkesperson.",
-    "waysLimit": "Det lodräta strecket i en stapel är din gräns. Det saknas om gränsen ligger långt bortom stapeln."
+    "waysLimit": "Det lodräta strecket i en stapel är din gräns. Det saknas om gränsen ligger långt bortom stapeln.",
+    "dearer": "{{other}} tar {{otherPrice}} för det här, vilket är mindre än {{price}} hos {{seller}}. Kontrollera att skälet ovan är värt det för dig.",
+    "lesson": "Från ditt tidigare mål ”{{goal}}”: {{text}}",
+    "timeline": "När saker händer",
+    "timelineNote": "Den fyllda delen är den vanliga tiden för varje steg, och den svaga delen är hur lång tid det kan ta. Steg som överlappar kan göras samtidigt.",
+    "timelineStep": "börjar efter {{start}}, tar vanligen {{days}}",
+    "timelineFirst": "börjar direkt, tar vanligen {{days}}",
+    "start": "Start",
+    "ownRates": "Så har det gått för dig"
   },
   "files": {
     "title": "Dina filer",
@@ -796,5 +814,142 @@
     "introUnsure": "Det är inte säkert att det gäller dig. Du kan använda det ändå.",
     "introUnsureAgain": "Det är inte säkert att det gäller dig. Om du använder det görs planen om.",
     "useThis": "Använd {{value}}"
+  },
+  "track": {
+    "title": "Så långt har du kommit",
+    "follow": "Följ den här planen",
+    "followNote": "Bocka av stegen allteftersom. Efteråt berättar du för Myriad hur det gick, och det lär sig av det.",
+    "followInstead": "Följ den här planen i stället",
+    "insteadNote": "Du följer en annan plan för det här målet. Dess bockar och resultat försvinner om du byter.",
+    "following": "Du följer ”{{title}}”.",
+    "progress": "{{done}} av {{steps}} steg klara",
+    "since": "Började {{date}}.",
+    "older": "Du följer version {{version}}. Det finns en nyare version av planen.",
+    "showIt": "Visa planen jag följer",
+    "stop": "Sluta följa",
+    "stopSure": "Sluta och ta bort bockarna",
+    "outcomeSure": "Byt och ta bort de gamla",
+    "cancel": "Avbryt",
+    "mark": "Steg {{number}} är klart",
+    "doneOn": "Klart den",
+    "allDone": "Alla steg är klara. Hur gick det med målet?",
+    "deadline": "Slutdatumet har passerat. Hur gick det med målet?",
+    "tell": "Berätta hur det gick",
+    "later": "Inte klart än",
+    "form": "Hur gick det?",
+    "results": {
+      "reached": "Jag nådde målet",
+      "partly": "Jag kom en bit på väg",
+      "missed": "Jag nådde det inte",
+      "dropped": "Jag ville inte längre"
+    },
+    "choices": {
+      "reached": "Det var ett bra val",
+      "partly": "Det var delvis rätt",
+      "missed": "Det var fel val",
+      "dropped": "Jag behövde aldrig välja"
+    },
+    "result": {
+      "reached": "Uppnått",
+      "partly": "Delvis uppnått",
+      "missed": "Inte uppnått",
+      "dropped": "Inte längre önskat"
+    },
+    "chosen": {
+      "reached": "Ett bra val",
+      "partly": "Delvis rätt",
+      "missed": "Fel val",
+      "dropped": "Aldrig valt"
+    },
+    "started": "Började",
+    "ended": "Slutade",
+    "cost": "Total kostnad",
+    "costNote": "Lämna tomt om du inte vet.",
+    "happened": "Vilka risker inträffade?",
+    "surprises": "Vad överraskade dig?",
+    "surprisesNote": "En sak på varje rad, högst fem. Myriad tar upp dem när ett nytt mål liknar det här.",
+    "counts": "Myriad får lära sig av det här målet",
+    "save": "Spara",
+    "change": "Ändra",
+    "reopen": "Jag är inte klar ändå",
+    "time": "Tid",
+    "actual": "Blev {{actual}}",
+    "predicted": "Planen sa {{range}}.",
+    "inside": "Inom intervallet",
+    "under": "Under intervallet",
+    "over": "Över intervallet",
+    "onTime": "Du blev klar före slutdatumet.",
+    "late": "Du blev klar efter slutdatumet.",
+    "cameTrue": "Risker som inträffade",
+    "surprised": "Det som överraskade dig",
+    "notCounted": "Myriad lär sig inte av det här målet."
+  },
+  "learn": {
+    "tag": "Dina data",
+    "days_up": "Gjord {{by}} längre, eftersom dina egna mål brukar ta längre tid än planerat.",
+    "days_down": "Gjord {{by}} kortare, eftersom dina egna mål brukar ta kortare tid än planerat.",
+    "cost_up": "Gjord {{by}} dyrare, eftersom dina egna mål brukar kosta mer än planerat.",
+    "cost_down": "Gjord {{by}} billigare, eftersom dina egna mål brukar kosta mindre än planerat.",
+    "too_few_one": "Inte anpassad efter dina egna mål än. {{count}} avslutat mål av ungefär samma storlek är för lite.",
+    "too_few_other": "Inte anpassad efter dina egna mål än. {{count}} avslutade mål av ungefär samma storlek är för få.",
+    "no_better": "Inte anpassad efter dina egna mål, eftersom det inte hade gjort dina tidigare planer bättre.",
+    "as_planned": "Dina egna mål har gått ungefär som planerat, så ingenting ändras.",
+    "without": "Utan din historik skulle det vara {{range}}.",
+    "usual": "Dina mål blev ungefär {{usual}} gånger det planerade. Myriad ändrar mindre än så, eftersom några få mål kan vara en slump.",
+    "tested": "När Myriad provade det på dina tidigare mål kom ändringen närmare det som hände för {{closer}} av {{tested}}.",
+    "goal": "{{goal}}: planerat ungefär {{planned}}, blev {{actual}}.",
+    "switch": "Du kan stänga av det här under Historik.",
+    "share": "{{reached}} av {{total}}",
+    "rate": "Liknande mål som du själv har nått",
+    "between": "Med så få mål ligger den verkliga andelen troligen någonstans mellan {{range}}.",
+    "notEnough": "De är för få för att säga så mycket, så de påverkar inte omdömet.",
+    "which": "Vilka mål",
+    "and": "och"
+  },
+  "history": {
+    "title": "Vad dina mål har lärt Myriad",
+    "none": "Du har inga avslutade mål än. Följ en plan och berätta hur det gick, så lär jag mig av det.",
+    "few_one": "Du har {{count}} avslutat mål. Med {{needed}} kan jag börja säga hur väl mina planer passar dig.",
+    "few_other": "Du har {{count}} avslutade mål. Med {{needed}} kan jag börja säga hur väl mina planer passar dig.",
+    "enough": "Jag har lärt mig av {{count}} av dina avslutade mål. Så här väl har mina planer passat dig.",
+    "goals": "Avslutade mål",
+    "open": "Öppna mål: {{goal}}",
+    "calibration": "Så bra har planerna varit",
+    "days": "Tid inom intervallet",
+    "cost": "Kostnad inom intervallet",
+    "of": "{{part}} av {{total}}",
+    "rangeNote": "Ett intervall ska rymma ungefär 8 av 10 utfall. Om mycket färre är inom det är planerna för säkra på sin sak.",
+    "risks": "Risker som inträffade",
+    "risksNote": "Risker med hög sannolikhet ska inträffa oftare än de med låg.",
+    "chances": "Planer som höll sina gränser",
+    "chancesNote": "Planer med hög chans ska hålla sina gränser oftare än de med låg.",
+    "nothing": "inga än",
+    "use": "Vad Myriad får lära sig",
+    "useNote": "Allt räknas på den här datorn, från målen du har avslutat. Själva modellen ändras inte.",
+    "learn": {
+      "ranges": "Anpassa tider och kostnader",
+      "rates": "Visa hur många liknande mål jag har nått",
+      "lessons": "Ta upp överraskningar från tidigare mål"
+    },
+    "learnNote": {
+      "ranges": "Om dina mål brukar ta längre tid eller kosta mer än planerat flyttas nya planer åt samma håll. Bara mål av ungefär samma storlek räknas, och bara när det hade gjort tidigare planer bättre.",
+      "rates": "Din egen andel visas bredvid publicerade siffror, och räknas in i omdömet när målen är tillräckligt många.",
+      "lessons": "Det som överraskade dig, och risker som inträffade, kommer upp som frågor eller risker när ett nytt mål liknar det gamla."
+    },
+    "from": "Används från nästa plan du gör."
+  },
+  "exporting": {
+    "title": "Ta med dig planen",
+    "save_pdf": "Spara som PDF",
+    "save_md": "Spara som Markdown",
+    "kind_pdf": "PDF",
+    "kind_md": "Markdown",
+    "note_private": "Filen innehåller ditt mål, dina siffror och var de kommer ifrån. Den är inte skyddad, så tänk på vem du delar den med.",
+    "saved": "Sparad som {{name}}.",
+    "who": "Vem",
+    "cost": "Kostnad",
+    "after": "Efter steg",
+    "note": "Obs",
+    "footer": "Gjord med Myriad den {{date}}. Version {{version}}, modell {{model}}. En plan är ett stöd för ditt beslut, och intervallen är uppskattningar om ingen annan källa anges."
   }
 }

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { Fact, Metric } from "./api";
 
@@ -48,6 +49,17 @@ export function timeRange(low: number, high: number, language: string, to: strin
   return first === count(high, longer.days) ? last : `${new Intl.NumberFormat(language).format(first)} ${to} ${last}`;
 }
 
+/** The day on this computer, such as `2027-01-31`. */
+export function dayText(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** A day in words. Noon keeps it the same day in every time zone. */
+export function longDate(day: string, language: string): string {
+  return new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(`${day}T12:00`));
+}
+
 /** `35%`, or `20% to 30%`. Published figures keep one decimal. */
 export function percent(low: number, high: number, language: string, to: string, digits = 0): string {
   const format = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: digits });
@@ -96,6 +108,10 @@ export function useMeasured() {
 /** Writes the value of a fact in the user's language, with its unit. */
 export function useFactValue() {
   const { t, i18n } = useTranslation();
+  return factValue(t, i18n.language);
+}
+
+export function factValue(t: TFunction, language: string) {
   return ({ value, unit, input, evidence }: Pick<Fact, "value" | "unit" | "input"> & Partial<Fact>): string => {
     const days = evidence?.online?.days;
     if (days?.length) {
@@ -113,20 +129,20 @@ export function useFactValue() {
       const [, currency, period] = unit?.match(/^([A-Z]{3})(?=$|\s|\/)(.*)$/) ?? [];
       // An exchange rate, such as `SEK per USD`, is nothing without its decimals.
       if (currency && / per [A-Z]{3}$/.test(period)) {
-        const rate = new Intl.NumberFormat(i18n.language, { maximumSignificantDigits: 5 });
+        const rate = new Intl.NumberFormat(language, { maximumSignificantDigits: 5 });
         return `${rate.format(value)} ${unit}`;
       }
       // So is a small price, such as `2,41 kr per kWh`.
       if (currency && Math.abs(value) < 100 && !Number.isInteger(value)) {
         const small = { style: "currency", currency, maximumFractionDigits: 2 } as const;
-        return new Intl.NumberFormat(i18n.language, small).format(value) + period;
+        return new Intl.NumberFormat(language, small).format(value) + period;
       }
-      if (currency) return money(value, currency, i18n.language) + period;
-      const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
+      if (currency) return money(value, currency, language) + period;
+      const number = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
       return [number.format(value), unit].filter(Boolean).join(" ");
     }
     if (input !== "date") return value;
-    return new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(
+    return new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(
       new Date(`${value}T12:00`),
     );
   };

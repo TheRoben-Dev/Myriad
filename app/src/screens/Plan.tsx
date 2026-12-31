@@ -1,14 +1,28 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Range, Risk, SavedPlan, Way } from "../api";
+import type { Range, Risk, SavedPlan, Track, Way } from "../api";
+import { Export } from "../components/Export";
+import { Corrected } from "../components/Learned";
+import { Timeline } from "../components/Timeline";
+import { Follow, StepMark } from "../components/Track";
 import { Checks, Options, VerdictBox } from "../components/Verdict";
 import {
   ChanceText, daysUntil, Drivers, LevelText, Rates, RateSource, scales, Span, useAmounts, useShare, Ways,
 } from "../components/Ways";
+import { planDocument } from "../exporting";
 import { money } from "../format";
 import { change } from "../motion";
 
-export function PlanView({ saved }: { saved: SavedPlan }) {
+export function PlanView(props: {
+  saved: SavedPlan;
+  /** In the user's own words. */
+  goal: string;
+  /** The plan that is followed. It can be another one than the plan on the page. */
+  track: Track | null;
+  onFollow: (way: number) => void;
+  onMark: (step: number, on: string | null) => Promise<void>;
+}) {
+  const { saved, track } = props;
   const { t, i18n } = useTranslation();
   const { plan } = saved;
   const { currency, stakes } = plan.understanding;
@@ -17,9 +31,12 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
   const time = (range: Range) => amounts.days(range.low, range.high);
   const cost = (range: Range) => amounts.cost(range.low, range.high);
   const ways: Way[] = [plan, ...(plan.others ?? [])];
-  const [shown, setShown] = useState(0);
+  const here = track?.version === saved.version;
+  const [shown, setShown] = useState(here ? track.way : 0);
   const way = ways[shown] ?? plan;
   const max = scales([way], plan);
+  const followed = here && track.way === shown;
+  const marking = followed && !track.outcome;
   const list = new Intl.ListFormat(i18n.language);
   /** The middle outcome says something only when the range was simulated. */
   const middle = (range: Range, write: (value: number) => string) =>
@@ -52,7 +69,7 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
       />
       {plan.summary && <p className="summary">{plan.summary}</p>}
       {plan.options?.length > 0 && <Options plan={plan} />}
-      {!!plan.rates?.length && <Rates rates={plan.rates} />}
+      {(!!plan.rates?.length || plan.own_rate) && <Rates rates={plan.rates ?? []} own={plan.own_rate} />}
       {(ways.length > 1 || plan.do_nothing) && (
         <Ways
           plan={plan}
@@ -74,6 +91,7 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
               {plan.days_left !== null &&
                 ` ${t(plan.days_left === 0 ? "plan.today" : "plan.daysLeft", { days: number.format(plan.days_left) })}`}
             </span>
+            <Corrected way={way} what="days" currency={currency} />
           </dd>
         </div>
         <div>
@@ -87,6 +105,7 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
               {plan.budget !== null &&
                 ` ${t("plan.budget", { amount: money(plan.budget, currency, i18n.language) })}`}
             </span>
+            <Corrected way={way} what="cost" currency={currency} />
           </dd>
         </div>
         {way.chance && (
@@ -127,9 +146,11 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
       <p>
         <strong>{way.title}.</strong> {way.approach}
       </p>
+      {!followed && <Follow key={`follow ${shown}`} track={track} onFollow={() => props.onFollow(shown)} />}
+      <Timeline key={`${saved.version} ${shown}`} way={way} done={followed ? track.done : undefined} />
       <ol className="steps">
         {way.steps.map((step, index) => (
-          <li key={index}>
+          <li key={index} className={followed && track.done[index + 1] ? "done" : undefined}>
             <span className="node" aria-hidden="true">
               {index + 1}
             </span>
@@ -157,6 +178,23 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
                 {t("plan.assumes")} {text}
               </p>
             ))}
+            {step.dearer && (
+              <p className="dearer">
+                {t("plan.dearer", {
+                  seller: step.dearer.seller,
+                  price: money(step.dearer.price, currency, i18n.language),
+                  other: step.dearer.other,
+                  otherPrice: money(step.dearer.other_price, currency, i18n.language),
+                })}
+              </p>
+            )}
+            {marking && (
+              <StepMark
+                number={index + 1}
+                on={track.done[index + 1]}
+                onMark={(on) => props.onMark(index + 1, on)}
+              />
+            )}
           </li>
         ))}
       </ol>
@@ -187,6 +225,7 @@ export function PlanView({ saved }: { saved: SavedPlan }) {
           </ul>
         </>
       )}
+      <Export key={`export ${shown}`} make={() => planDocument(t, i18n.language, saved, shown, track, props.goal)} />
     </article>
   );
 }
@@ -214,6 +253,11 @@ function Risks(props: {
           return (
             <li key={index}>
               <h3>{risk.description}</h3>
+              {risk.lesson && (
+                <p className="quiet">
+                  <span className="tag">{t("learn.tag")}</span> {t("plan.lesson", risk.lesson)}
+                </p>
+              )}
               <details className="likelihood">
                 <summary>
                   {t("plan.likelihood")}: {rate ? share(rate) : <LevelText value={risk.likelihood} />} ·{" "}

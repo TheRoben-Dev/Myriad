@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from myriad.api.plans import plan_routes
+from myriad.api.tracks import track_routes
 from myriad.api.watches import watch_routes
 from myriad.db.files import FileStore
 from myriad.db.plans import PlanStore
@@ -90,6 +91,7 @@ GOOD = {
 
 
 STEP_OF = {
+    "new_work": "recall", "lessons": "use_lessons",
     "plans": "outline_plans", "sizes": "size_risks", "matches": "match_rates",
     "purpose": "harm", "hidden": "split", "choice": "weigh_options", "amounts": "amounts",
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
@@ -110,7 +112,7 @@ class Script:
         }
         self.model_id, self.state = "test-model", "loaded"
         self.asked: list[tuple[str, list[dict]]] = []
-        self.block = False
+        self.block = self.exact = False
 
     def chat(self, messages, *, schema, cancelled, **_):
         fields = {*schema["properties"]}
@@ -134,6 +136,11 @@ class Script:
         answer = self.answers[name]
         if isinstance(answer, list):
             answer = answer.pop(0)
+        if name == "recall" and not self.exact and isinstance(answer, dict):
+            count = (
+                messages[1]["content"].split("<earlier>")[1].split("</earlier>")[0].count("\n") - 1
+            )
+            answer = answer | {"earlier": answer["earlier"][:count]}
         if name == "amounts":
             answer = {"comparisons": []} | answer
         if name == "find_gaps":
@@ -149,7 +156,7 @@ class Case:
     def __init__(self, store):
         self.script, self.plans, self.store = Script(), PlanStore(store.db), store
         self.shelf = Shelf(FileStore(store.db), store.db.path.parent / "files")
-        self.web = FakeWeb()
+        self.web, self.today = FakeWeb(), TODAY
         self.live = Live(store.db, store.settings, FakeKeys(), self.web)
         self.planner = Planner(
             self.plans,
@@ -158,13 +165,15 @@ class Case:
             self.live,
             currency=lambda: "EUR",
             country=lambda: "SE",
-            today=lambda: TODAY,
+            today=lambda: self.today,
+            learn=lambda: store.settings().learn,
         )
         self.watcher = Watcher(store.db, self.planner, today=lambda: TODAY)
         self.id = str(store.create_project(NewProject(goal="Save 100 000 kr in 6 months")).id)
         app = FastAPI()
         app.include_router(plan_routes(self.plans, self.planner, self.shelf, self.watcher))
         app.include_router(watch_routes(self.watcher))
+        app.include_router(track_routes(self.planner))
         app.add_exception_handler(
             ModelError, lambda _, e: JSONResponse({"error": e.as_dict()}, status_code=409)
         )
@@ -977,6 +986,28 @@ def test_risks_count_in_the_simulation(case):
     case.script.answers["generate_plan"] = PLAN
     plan = case.run("plan")["latest"]["plan"]
     assert plan["risks"] and not plan["risks"][0]["effect"]["stops"]
+
+
+def test_a_risk_far_dearer_than_the_plan_is_asked_about_again(case):
+    two_ways(case, outline_plans="bad")
+    paid = PLAN | {"steps": [STEP | {"pays_for": "a new pump", "cost": "1000-10000"}]}
+    much = {"sizes": [SIZE | {"effect": "cost", "cost": "100000-1000000"}]}
+    less = {"sizes": [SIZE | {"effect": "cost", "cost": "1000-10000"}]}
+    for answers, tries, high in (
+        ([much, less], 2, 10_000),
+        (much, 3, 1_000_000),
+        (less, 1, 10_000),
+    ):
+        before = case.script.count("size_risks")
+        case.script.answers |= {"generate_plan": paid, "size_risks": answers}
+        plan = case.run("plan")["latest"]["plan"]
+        assert case.script.count("size_risks") == before + tries
+        assert plan["risks"][0]["effect"]["cost"]["high"] == high
+    # Nothing to compare with when the plan is free.
+    before = case.script.count("size_risks")
+    case.script.answers |= {"generate_plan": PLAN, "size_risks": much}
+    case.run("plan")
+    assert case.script.count("size_risks") == before + 1
 
 
 MATCH = {

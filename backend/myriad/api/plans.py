@@ -187,6 +187,7 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf, watcher: Watch
             "blocker_checks": found[1] if found else [],
             "versions": versions,
             "latest": latest,
+            "track": planner.tracks.view(project_id, planner.today()),
         }
 
     @routes.post("/run", status_code=202)

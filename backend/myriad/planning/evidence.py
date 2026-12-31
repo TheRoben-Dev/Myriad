@@ -655,11 +655,19 @@ class Search:
         currency = _KRONA.get(page.site.rpartition(".")[2]) if page else None
         currency = currency or ("SEK" if page else self._understanding.currency)
 
+        # Shops and products have numbers in their names, and the label may say which one it is.
+        named = (
+            [page.url, self._understanding.target, *(q.label for q in questions or [])]
+            if page
+            else []
+        )
+        in_names = numbers_in(" ".join(named))
+
         def checked(f: FoundFact) -> Found | str:
             result = _checked(f, passages, file, currency, self._language)
             if page and isinstance(result, Found):
                 # The label goes into later prompts, so it must not say more than the page does.
-                said = numbers_in(f.quote)
+                said = numbers_in(f.quote) | in_names
                 if made_up := unsupported(f.label, said) + unsupported_words(f.label, said):
                     return f'"{f.label}": the number {made_up[0]} is not in the quote'
                 if isinstance(result.value, str) and len(result.value) > 200:

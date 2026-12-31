@@ -1,0 +1,23 @@
+{
+  "bundle": {
+    "targets": ["deb"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png"
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "depends": [
+          "libgomp1",
+          "libssl3"
+        ],
+        "recommends": [
+          "libvulkan1",
+          "mesa-vulkan-drivers"
+        ]
+      }
+    }
+  }
+}

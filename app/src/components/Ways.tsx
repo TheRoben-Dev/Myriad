@@ -1,7 +1,9 @@
 import { useTranslation } from "react-i18next";
-import type { BaseRate, Chance, Driver, Level, Plan, Range, Way } from "../api";
-import { money, percent, timeRange } from "../format";
+import type { BaseRate, Chance, Driver, Level, OwnRate, Plan, Range, Way } from "../api";
+import { percent } from "../format";
+import { bestIf, writeAmounts, writeShare } from "../words";
 import { WebLink } from "./Files";
+import { Own } from "./Learned";
 
 const BARS = { low: "▮▯▯", medium: "▮▮▯", high: "▮▮▮" };
 
@@ -21,22 +23,7 @@ export function LevelText({ value }: { value: Level }) {
 /** Writes times and costs the way the user's language does. */
 export function useAmounts(currency: string | null) {
   const { t, i18n } = useTranslation();
-  const days = (low: number, high = low) => timeRange(low, high, i18n.language, t("plan.to"));
-  const cost = (low: number, high = low) => {
-    if (high === 0) return t("plan.free");
-    const [first, last] = [low, high].map((v) => money(low === high ? v : tidy(v), currency, i18n.language));
-    return first === last ? first : `${first} ${t("plan.to")} ${last}`;
-  };
-  /** One outcome of the simulation. */
-  const roughCost = (value: number) => cost(tidy(value));
-  return { days, cost, roughCost };
-}
-
-/** A simulated 4 873 looks more exact than it is. What the user has said is not touched. */
-function tidy(value: number): number {
-  if (value < 10) return value;
-  const step = 10 ** (Math.floor(Math.log10(value)) - 1);
-  return Math.round(value / step) * step;
+  return writeAmounts(t, i18n.language, currency);
 }
 
 /** A guess is only ever a level. A percentage needs a source. */
@@ -90,11 +77,6 @@ export function scales(ways: Way[], plan: Plan) {
     days: top(ways.map((w) => w.total_days.high), daysUntil(plan)),
     cost: top(ways.map((w) => w.total_cost.high), plan.budget),
   };
-}
-
-/** "If you are in a hurry." reads as half a sentence on its own. */
-export function bestIf(text: string, t: (key: string, values: { text: string }) => string): string {
-  return /^(if|om)\s/i.test(text) ? t("plan.bestIf", { text: text[0].toLowerCase() + text.slice(1) }) : text;
 }
 
 /** The ways side by side. Choosing one shows its plan below. */
@@ -201,18 +183,18 @@ export function RateSource({ rate }: { rate: BaseRate }) {
 /** The published share, turned round if the source counts the others. */
 export function useShare() {
   const { t, i18n } = useTranslation();
-  return ({ low, high, opposite }: BaseRate) =>
-    percent(opposite ? 1 - high : low, opposite ? 1 - low : high, i18n.language, t("plan.to"), 1);
+  return (rate: BaseRate) => writeShare(t, i18n.language, rate);
 }
 
-/** How it goes for others with a goal like this. */
-export function Rates({ rates }: { rates: BaseRate[] }) {
+/** How it goes for others with a goal like this, and how it has gone for the user. */
+export function Rates({ rates, own }: { rates: BaseRate[]; own?: OwnRate | null }) {
   const { t } = useTranslation();
   const share = useShare();
   return (
     <>
-      <h2>{t("plan.rates")}</h2>
+      <h2>{t(rates.length ? "plan.rates" : "plan.ownRates")}</h2>
       <ul className="rates">
+        {own && <Own rate={own} />}
         {rates.map((rate) => (
           <li key={`${rate.name} ${rate.what}`}>
             {/* The number stands beside what the source counted, so it is not turned round. */}

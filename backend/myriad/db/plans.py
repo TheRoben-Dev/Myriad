@@ -51,6 +51,10 @@ def predictions(plan: Plan) -> list[dict]:
         low, high = (1 - rate.high, 1 - rate.low) if rate.opposite else (rate.low, rate.high)
         share = Range(low=low, high=high, typical=(low + high) / 2, source="base_rate")
         add("goal_rate", rate.what, "base_rate", span=share, unit="share")
+    if plan.own_rate and plan.own_rate.enough:
+        own = plan.own_rate
+        share = Range(low=own.low, high=own.high, typical=own.reached / own.total, source="data")
+        add("goal_rate", target, "data", span=share, unit="share")
     for way, one in enumerate((plan, *plan.others)):
         days, cost = one.total_days, one.total_cost
         add("total_days", target, days.source, way=way, span=days, unit="days")
@@ -219,6 +223,20 @@ class PlanStore:
                     "AND status IN ('proposed', 'approved')",
                     (project_id, number),
                 ).rowcount
+            )
+
+    def similar(self, project_id: str) -> dict | None:
+        """Which earlier goals are like this one, and what that was decided from."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT similar FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
+
+    def save_similar(self, project_id: str, found: dict) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE projects SET similar = ? WHERE id = ?", (json.dumps(found), project_id)
             )
 
     def looked_up(self, project_id: str) -> bool:

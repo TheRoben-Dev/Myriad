@@ -1,4 +1,4 @@
-# Tests on Linux and macOS, with a stand-in for the AI model, and an unsigned Mac app.
+# Tests on Linux and macOS, with a stand-in for the AI model, and unsigned installers for both.
 name: Checks
 
 on:
@@ -63,11 +63,57 @@ jobs:
       - name: App shell
         working-directory: app/src-tauri
         run: cargo test --release
+      - name: Start the backend in the app
+        run: scripts/try_backend.sh app/src-tauri/target/release/bundle/macos/Myriad.app/Contents/Resources
       - name: Pack the app
         run: ditto -c -k --keepParent app/src-tauri/target/release/bundle/macos/Myriad.app Myriad-mac.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Myriad-mac
-          path: Myriad-mac.zip
+          path: |
+            Myriad-mac.zip
+            app/src-tauri/target/release/bundle/dmg/*.dmg
+          retention-days: 7
+          if-no-files-found: error
+
+  linux_app:
+    name: App on Linux
+    runs-on: ubuntu-22.04 # the oldest system it should run on
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: What the app is built with
+        run: >
+          sudo apt-get update -q && sudo apt-get install -qy
+          libwebkit2gtk-4.1-dev librsvg2-dev patchelf file binutils
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            app/src-tauri/target/release/deps
+            app/src-tauri/target/release/build
+            app/src-tauri/target/release/.fingerprint
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+      - name: Tests and app
+        run: (cd app && npm ci) && ./scripts/build_linux.sh
+      - name: App shell
+        working-directory: app/src-tauri
+        run: cargo test --release
+      - name: Install it and start its backend
+        run: |
+          sudo apt-get install -qy ./app/src-tauri/target/release/bundle/deb/*.deb
+          scripts/try_backend.sh /usr/lib/Myriad
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Myriad-linux
+          path: app/src-tauri/target/release/bundle/deb/*.deb
           retention-days: 7
           if-no-files-found: error

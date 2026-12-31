@@ -207,7 +207,7 @@ main h1 { max-width: fit-content; padding-bottom: 8px; border-bottom: 1px solid;
 .question { border: 0; margin: 0 0 24px; padding: 0; min-width: 0; }
 .label { font-weight: 600; }
 .label::first-letter { text-transform: uppercase; }
-.question > label:first-child, .question > .label { display: block; font-weight: 600; margin-bottom: 4px; padding: 0; }
+.question > label:first-child:not(.option), .question > .label { display: block; font-weight: 600; margin-bottom: 4px; padding: 0; }
 .question p, .bubble p { margin-bottom: 8px; font-size: 14px; }
 :is(.question, .reply) input:not([type="radio"], [type="checkbox"]) { width: 160px; flex: none; background: var(--field); }
 .option { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; width: fit-content; }
@@ -305,7 +305,7 @@ main h1[tabindex] { view-transition-name: title; }
 .known { view-transition-name: known; }
 .picked { view-transition-name: picked; }
 .picked.unsure { view-transition-name: unsure; }
-.files:not(.online, .watches, .picked) { view-transition-name: files; }
+.files:not(.online, .watches, .picked, .track, .export) { view-transition-name: files; }
 ::view-transition-group(*) { animation-duration: var(--calm); animation-timing-function: var(--ease); }
 ::view-transition-old(*) { animation: leave var(--quick) ease-in both; }
 ::view-transition-new(*) { animation: arrive var(--calm) var(--ease) both; }
@@ -441,3 +441,64 @@ dd > .span { max-width: 380px; }
 .values { margin: 14px 0; padding: 0; border: 0; min-width: 0; }
 .values input[type="search"] { margin: 6px 0; width: 260px; }
 .values .option span { overflow-wrap: anywhere; }
+
+/* Following a plan, and what came of it */
+.track { view-transition-name: track; }
+.track progress { height: 8px; }
+.track h3 { margin-top: 14px; }
+.track .plain-list { list-style: disc; padding-left: 18px; }
+.track .plain-list li { display: list-item; padding: 2px 0; border: 0; }
+.follow { margin: 16px 0 24px; }
+.mark { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: 8px; font-size: 14px; }
+.mark .option, .switches .option { font-weight: 500; }
+.mark input[type="date"] { min-height: 30px; margin-left: 6px; background: var(--field); }
+.steps .node { transition: background-color var(--calm), color var(--calm), box-shadow var(--calm); }
+.steps .done .node { background: var(--badge); color: #fff; box-shadow: 0 0 18px var(--glow); }
+.steps .done::before { background: var(--accent) !important; }
+.dearer { padding-left: 12px; border-left: 2px solid var(--violet); }
+.telling .reply { margin-top: 16px; }
+.telling .question { margin-bottom: 18px; }
+.telling .question p { margin-top: 4px; }
+.telling fieldset .option { align-items: flex-start; }
+.telling fieldset .option input, .switches .option input { margin-top: 4px; }
+.compared { margin: 10px 0; }
+.became { top: 1px; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; background: var(--text); box-shadow: 0 0 8px var(--light); }
+.became.outside { background: var(--danger); box-shadow: none; }
+.learned { margin-top: 8px; font-size: 13px; }
+.learned summary { width: auto; }
+.learned .tag, .risks .tag { display: inline-block; margin-left: 0; }
+.learned ul, .rates .source ul { margin: 6px 0; padding-left: 18px; }
+.rates .source li { display: list-item; padding: 2px 0; border: 0; }
+
+/* The steps along a line of time */
+.timeline { margin: 8px 0 30px; padding: 18px 22px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; font-size: 14px; }
+.timeline ol { list-style: none; margin: 10px 0 0; padding: 0; }
+.timeline li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: 18px; padding: 4px 0; }
+.timeline .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline .name > span { display: inline-block; width: 1.4em; color: var(--accent); font-weight: 600; }
+.timeline p { margin: 6px 0; font-size: 13px; }
+.lane { position: relative; height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 / 25% 100%; }
+.lane > span { position: absolute; top: 2px; bottom: 2px; border-radius: 6px; transform-origin: left; animation: stretch 0.7s var(--ease) calc(var(--n) * 90ms) backwards; }
+.lane .most { background: color-mix(in srgb, var(--violet) 24%, transparent); }
+.lane .usual { background: linear-gradient(90deg, var(--violet), var(--accent)); box-shadow: 0 0 10px var(--accent-glow); }
+.timeline .done .name { color: var(--quiet); }
+.timeline .done .usual { background: var(--light); }
+.scale { display: flex; justify-content: space-between; max-width: none; margin-left: calc(40% + 11px) !important; }
+@keyframes stretch { from { transform: scaleX(0); } }
+
+/* Finished goals, and what Myriad may use of them */
+.finished, .switches { list-style: none; margin: 0; padding: 0; }
+.finished > li { padding: 16px 20px 8px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); animation: arrive var(--calm) var(--ease) backwards; }
+.finished p { margin: 2px 0; font-size: 14px; }
+.link-like { padding: 0; min-height: 0; border: 0; border-radius: 4px; background: none; text-align: left; font: inherit; }
+.link-like:hover:not(:disabled) { color: var(--accent); box-shadow: none; text-decoration: underline; text-underline-offset: 3px; }
+.switches li { padding: 10px 0; border-top: 1px solid var(--line); }
+.switches p { margin: 0 0 0 54px; font-size: 14px; }
+[role="switch"] { appearance: none; flex: none; position: relative; width: 42px; height: 24px; padding: 0; border-radius: 12px; background: var(--field); transition: background-color var(--quick), border-color var(--quick); }
+[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--quiet); transition: transform var(--calm) var(--ease), background-color var(--quick); }
+[role="switch"]:checked { background: var(--badge); border-color: var(--violet); box-shadow: 0 0 14px var(--accent-glow); }
+[role="switch"]:checked::after { transform: translateX(18px); background: #fff; }
+.switches .option { align-items: center; gap: 12px; }
+.switches .option input { min-height: 24px; margin: 0; }
+@media (max-width: 760px) { .timeline li { grid-template-columns: 1fr; gap: 2px; } .scale { margin-left: 0 !important; } }
+.export .arrive { margin: 10px 0 0; }

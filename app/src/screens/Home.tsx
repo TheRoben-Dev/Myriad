@@ -143,14 +143,19 @@ export function Home(props: {
                   {project.goal}
                 </span>
                 <span className="quiet">
-                  {project.verdict
-                    ? t(`verdict.short.${project.verdict}`)
-                    : t(`home.stage.${project.stage}`)}
+                  {project.track?.result
+                    ? t(`track.result.${project.track.result}`)
+                    : project.verdict
+                      ? t(`verdict.short.${project.verdict}`)
+                      : t(`home.stage.${project.stage}`)}
+                  {project.track && !project.track.result && ` · ${t("home.progress", project.track)}`}
                   {" · "}
                   {date.format(new Date(project.updated_at))}
                 </span>
               </span>
-              {project.flagged && <span className="flag">{t("watch.flag")}</span>}
+              {(project.flagged || project.track?.due) && (
+                <span className="flag">{t(project.flagged ? "watch.flag" : "home.due")}</span>
+              )}
               <span className="go">{t("home.open")} →</span>
             </button>
             {confirming === project.id ? (

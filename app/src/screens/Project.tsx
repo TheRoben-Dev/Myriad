@@ -17,6 +17,7 @@ import { chooseFiles, fileName, Files, SourceOf } from "../components/Files";
 import { Approval, OnlinePanel } from "../components/Online";
 import { Picked } from "../components/Picked";
 import { asProblem, ProblemText } from "../components/ProblemText";
+import { TrackPanel } from "../components/Track";
 import { WatchAlert, WatchPanel } from "../components/Watches";
 import { Checks, VerdictBox } from "../components/Verdict";
 import { useFactValue } from "../format";
@@ -36,7 +37,7 @@ const shapeOf = (data: ProjectDetail) =>
   JSON.stringify([
     data.stage, isWorking(data), data.job?.error?.code, data.versions.length,
     data.files.map((f) => f.id), data.lookups.map((l) => [l.number, l.status]), data.facts.map((f) => [f.number, f.status]),
-    data.watches.map((w) => [w.id, w.state, w.side]),
+    data.watches.map((w) => [w.id, w.state, w.side]), data.track,
   ]);
 
 export function ProjectScreen({ start, problem: before, onBack, onModels, onSettings, onFlags }: Props) {
@@ -329,7 +330,7 @@ export function ProjectScreen({ start, problem: before, onBack, onModels, onSett
               onKeep={() => act(() => api.keepPlan(id))}
             />
           )}
-          <Versions key={latest.version} data={data} latest={latest} />
+          <Versions key={latest.version} data={data} latest={latest} onAct={act} />
           <h2>{t("project.basedOn")}</h2>
           <div className="buttons">
             {change}
@@ -598,29 +599,44 @@ function Known({ understanding, facts }: { understanding: Understanding; facts: 
 }
 
 /** The latest plan, with a choice to read an earlier one. */
-function Versions({ data, latest }: { data: ProjectDetail; latest: SavedPlan }) {
+function Versions(props: {
+  data: ProjectDetail;
+  latest: SavedPlan;
+  onAct: (action: () => Promise<unknown>) => Promise<void>;
+}) {
+  const { data, latest, onAct } = props;
+  const { id, track } = data;
   const { t, i18n } = useTranslation();
   const [shown, setShown] = useState(latest);
   const [problem, setProblem] = useState<Problem | null>(null);
   const time = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const { understanding, facts } = shown.plan;
+  const show = (version: number) =>
+    api.plan(id, version).then(
+      (found) => {
+        setProblem(null);
+        change(() => setShown(found));
+      },
+      (error) => setProblem(asProblem(error)),
+    );
   return (
     <>
+      {track && (
+        <TrackPanel
+          data={data}
+          track={track}
+          latest={latest}
+          onAct={onAct}
+          onShow={track.version === shown.version ? undefined : () => void show(track.version)}
+        />
+      )}
       {data.versions.length > 1 && (
         <div className="field">
           <label htmlFor="version">{t("project.version")}</label>
           <select
             id="version"
             value={shown.version}
-            onChange={(e) =>
-              api.plan(data.id, Number(e.target.value)).then(
-                (found) => {
-                  setProblem(null);
-                  change(() => setShown(found));
-                },
-                (error) => setProblem(asProblem(error)),
-              )
-            }
+            onChange={(e) => void show(Number(e.target.value))}
           >
             {data.versions.map((v) => (
               <option key={v.version} value={v.version}>
@@ -631,7 +647,14 @@ function Versions({ data, latest }: { data: ProjectDetail; latest: SavedPlan }) 
         </div>
       )}
       {problem && <ProblemText problem={problem} />}
-      <PlanView saved={shown} />
+      <PlanView
+        key={shown.version}
+        saved={shown}
+        goal={data.goal}
+        track={track}
+        onFollow={(way) => onAct(() => api.follow(id, shown.version, way))}
+        onMark={(step, on) => onAct(() => api.markStep(id, step, on))}
+      />
       <Known understanding={understanding} facts={facts} />
     </>
   );

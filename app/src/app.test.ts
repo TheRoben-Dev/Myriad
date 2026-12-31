@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { bestIf } from "./components/Ways";
 import { gigabytes, money, percent, timeRange } from "./format";
 import { pickLanguage } from "./i18n";
+import { bestIf } from "./words";
 import en from "./locales/en.json";
 import sv from "./locales/sv.json";
 

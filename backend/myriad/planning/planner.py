@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Literal
 
+from ..config.learning import CANDIDATES_MAX
 from ..config.live import LINKS_MAX
 from ..db.plans import PlanStore
 from ..files.shelf import Shelf
@@ -17,10 +18,12 @@ from ..live.gateway import Live
 from ..models import ModelError
 from .currencies import rates_needed
 from .evidence import Source
+from .learning import Past
 from .online import LookingUp, links_in
 from .pipeline import Pipeline
 from .schemas import Check, Fact, Lookup, Understanding, Verdict
 from .sources import Option, about, day_named, options
+from .tracking import Finished, TrackStore
 
 log = logging.getLogger("myriad.planning")
 
@@ -45,15 +48,18 @@ class Planner:
         currency: Callable[[], str | None] = lambda: None,
         country: Callable[[], str | None] = lambda: None,
         today: Callable[[], date] = date.today,
+        learn: Callable[[], list[str]] = lambda: ["ranges", "rates", "lessons"],
     ):
         self.plans = plans
         self.runtime = runtime
         self.shelf = shelf
         self.live = live
+        self.tracks = TrackStore(plans.db)
         self._steps: list[str] = []
         self._currency = currency
         self.country = country
-        self._today = today
+        self.today = today
+        self._learn = learn
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
@@ -112,6 +118,8 @@ class Planner:
                 self._steps = self._online_steps(project_id, look_up) + self._steps
             if kind != "understand" and self._new_files(project_id):
                 self._steps.insert(0, "read_files")
+            if kind != "understand" and self._must_compare(project_id, understanding):
+                self._steps.insert(0, "recall")
             self.project_id, self.kind, self.step = project_id, kind, self._steps[0]
             self.state, self.error, self.part = "running", None, None
             self._cancel = threading.Event()
@@ -124,7 +132,7 @@ class Planner:
                 pipeline = Pipeline(
                     self.runtime,
                     language,
-                    self._today(),
+                    self.today(),
                     self._cancel,
                     progress,
                     online=self._can_search(),
@@ -339,7 +347,7 @@ class Planner:
         self, project_id: str, understanding: Understanding, language: str
     ) -> list[Option]:
         """Weather, statistics and the user's own sources that could matter and are not known yet."""
-        today = self._today()
+        today = self.today()
         current = {
             f.evidence.online.key
             for f in self.plans.facts(project_id)
@@ -387,7 +395,7 @@ class Planner:
         known |= {(i.base, i.quote) for i in old if once or i.status != "done"}
         found = [
             {"kind": "rate", "base": base, "quote": quote}
-            for base, quote in rates_needed(understanding, facts, self._today())
+            for base, quote in rates_needed(understanding, facts, self.today())
             if (base, quote) not in known
         ]
         found += [
@@ -435,7 +443,51 @@ class Planner:
         if not understanding:
             raise ModelError("not_understood")
         if self.plans.outdated(project_id):
+            pipeline.past = Past()
             understanding = pipeline.reread(self.plans.goal(project_id) or "", understanding)
             self.plans.save_understanding(project_id, understanding)
             self.blockers.pop(project_id, None)
+        pipeline.past = self._recall(pipeline, project_id, understanding)
         return understanding, self.plans.facts(project_id)
+
+    # Earlier goals
+
+    def _earlier(self, project_id: str) -> list[Finished]:
+        return [f for f in self.tracks.finished() if f.track.project_id != project_id]
+
+    def _compared_with(self, understanding: Understanding, goals: list[Finished]) -> dict:
+        """What a choice of similar goals rests on. The same again needs no new choice."""
+        return {
+            "asked": 2,  # goes up when the question changes, so that older choices are made again
+            "goal": understanding.target,
+            "earlier": [[g.track.project_id, g.plan.understanding.target] for g in goals],
+        }
+
+    def _candidates(self, project_id: str) -> list[Finished]:
+        """The newest, and only when something depends on which ones are alike."""
+        if not {"rates", "lessons"} & {*self._learn()}:
+            return []
+        return [f for f in self._earlier(project_id) if f.outcome.counts][-CANDIDATES_MAX:]
+
+    def _must_compare(self, project_id: str, understanding: Understanding | None) -> bool:
+        goals = self._candidates(project_id)
+        if not goals or not understanding:
+            return False
+        saved = self.plans.similar(project_id) or {}
+        return saved.get("from") != self._compared_with(understanding, goals)
+
+    def _recall(self, pipeline: Pipeline, project_id: str, understanding: Understanding) -> Past:
+        goals = self._candidates(project_id)
+        if self._must_compare(project_id, understanding):
+            found = pipeline.similar(understanding, [g.plan.understanding for g in goals])
+            alike = {
+                "from": self._compared_with(understanding, goals),
+                "goals": [goals[n].track.project_id for n in found],
+            }
+            self.plans.save_similar(project_id, alike)
+        chosen = {*(self.plans.similar(project_id) or {}).get("goals", [])}
+        return Past(
+            finished=self._earlier(project_id),
+            similar=[g for g in goals if g.track.project_id in chosen],
+            use=frozenset(self._learn()),
+        )
