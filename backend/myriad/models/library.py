@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..db.store import InstalledModel, Store
 from . import ModelError
-from .catalog import Catalog, CatalogModel
+from .catalog import Catalog, CatalogFile, CatalogModel, Forecaster
 from .downloads import Download, check_disk, part_path
 from .gguf import summary
 
@@ -37,9 +37,15 @@ class Library:
             raise ModelError("file_missing", model.path)
         return model
 
+    def forecaster(self) -> Path | None:
+        """The optional model for forecasts, if it is downloaded and still the one in the catalog."""
+        known, saved = self.catalog.forecaster, self.store.value("forecaster")
+        path = Path(saved) if saved else None
+        return path if known and path and path.name == known.filename and path.is_file() else None
+
     # Downloads
 
-    def partial_bytes(self, model: CatalogModel) -> int:
+    def partial_bytes(self, model: CatalogFile) -> int:
         try:
             return part_path(self.folder, model).stat().st_size
         except OSError:
@@ -47,7 +53,7 @@ class Library:
 
     def download(self, model_id: str) -> None:
         with self._lock:
-            model = self.catalog.find(model_id)
+            model = self.catalog.file(model_id)
             if not model:
                 raise ModelError("unknown_model")
             running = self.downloads.get(model_id)
@@ -55,6 +61,8 @@ class Library:
                 return
             installed = self.installed(model_id)
             if installed and Path(installed.path).is_file():
+                return
+            if model == self.catalog.forecaster and self.forecaster():
                 return
             folder = self._ready_folder()
             # Running downloads have reserved their space too.
@@ -76,7 +84,7 @@ class Library:
     def cancel(self, model_id: str) -> None:
         """Stops the download and removes what was downloaded so far."""
         with self._lock:
-            model = self.catalog.find(model_id)
+            model = self.catalog.file(model_id)
             download = self.downloads.get(model_id)
             if not model or (download and not download.stop()):
                 return
@@ -89,7 +97,10 @@ class Library:
         for download in list(self.downloads.values()):
             download.stop(timeout=3)
 
-    def _register(self, model: CatalogModel, path: Path) -> None:
+    def _register(self, model: CatalogModel | Forecaster, path: Path) -> None:
+        if isinstance(model, Forecaster):
+            self.store.set_value("forecaster", str(path))
+            return
         about = summary(path)
         self.store.add_model(
             InstalledModel(
@@ -130,6 +141,12 @@ class Library:
     def delete(self, model_id: str) -> None:
         """Deletes a downloaded file. An imported file is only taken off the list."""
         with self._lock:
+            if self.catalog.forecaster and model_id == self.catalog.forecaster.id:
+                if path := self.forecaster():
+                    path.unlink(missing_ok=True)
+                self.store.set_value("forecaster", None)
+                self.downloads.pop(model_id, None)
+                return
             model = self.installed(model_id)
             if not model:
                 raise ModelError("not_installed")
@@ -142,7 +159,11 @@ class Library:
 
     def set_folder(self, folder: str | None) -> None:
         with self._lock:
-            unfinished = any(self.partial_bytes(m) for m in self.catalog.models)
+            unfinished = any(
+                self.partial_bytes(m)
+                for m in (*self.catalog.models, self.catalog.forecaster)
+                if m is not None
+            )
             if unfinished or any(
                 d.state in ("downloading", "verifying") for d in self.downloads.values()
             ):

@@ -1,6 +1,6 @@
 [project]
 name = "myriad"
-version = "0.8.0"
+version = "0.9.0"
 description = "Local backend for Myriad"
 requires-python = ">=3.13,<3.14"
 dependencies = [
@@ -20,6 +20,8 @@ dependencies = [
     "keyring==25.7.0",
     "numpy==2.6.0",
     "reportlab==5.2.0",
+    "scipy==1.18.1",
+    "lightgbm==4.7.0",
 ]
 
 [dependency-groups]
@@ -31,6 +33,12 @@ dev = [
 
 [tool.uv]
 package = false
+# The published build for Mac needs OpenMP from Homebrew, which users do not have. Myriad only fits small
+# models, on one thread, so it is built without. Takes a minute the first time.
+no-binary-package = ["lightgbm"]
+
+[tool.uv.config-settings-package]
+lightgbm = { "cmake.define.USE_OPENMP" = "OFF" }
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

@@ -164,7 +164,9 @@ def _with_names(node) -> set[str]:
     return found
 
 
-def query(tables: dict[str, tuple[Path, str]], sql: str) -> tuple[list[str], list[tuple]]:
+def query(
+    tables: dict[str, tuple[Path, str]], sql: str, rows_max: int = QUERY_ROWS
+) -> tuple[list[str], list[tuple]]:
     """Runs one SELECT. `tables` maps the name in the query to a database file and its table.
 
     Four things keep it harmless: the statement is checked before it runs, the files are opened
@@ -203,15 +205,15 @@ def query(tables: dict[str, tuple[Path, str]], sql: str) -> tuple[list[str], lis
         try:
             result = db.execute(sql)
             names = [column[0] for column in result.description]
-            rows = result.fetchmany(QUERY_ROWS + 1)
+            rows = result.fetchmany(rows_max + 1)
         except duckdb.InterruptException as error:
             raise BadQuery("the query took too long") from error
         except duckdb.Error as error:
             raise BadQuery(_first_line(error)) from error
         finally:
             timer.cancel()
-    if len(rows) > QUERY_ROWS:
-        raise BadQuery(f"the result has more than {QUERY_ROWS} rows")
+    if len(rows) > rows_max:
+        raise BadQuery(f"the result has more than {rows_max} rows")
     return names, [tuple(_plain(v) for v in row) for row in rows]
 
 

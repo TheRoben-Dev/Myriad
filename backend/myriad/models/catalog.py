@@ -12,7 +12,9 @@ FILE = Path(__file__).parent.parent / "config" / "models.json"
 MIB = 1024**2
 
 
-class CatalogModel(BaseModel):
+class CatalogFile(BaseModel):
+    """Something to download, exactly this version of it."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str = Field(pattern=r"^[a-z0-9.\-]+$")
@@ -24,6 +26,13 @@ class CatalogModel(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     license: str
     license_url: str
+
+    @property
+    def url(self) -> str:
+        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.filename}"
+
+
+class CatalogModel(CatalogFile):
     context_limit: int = Field(gt=0)
     vision: bool
     tools: bool
@@ -39,9 +48,16 @@ class CatalogModel(BaseModel):
             raise ValueError("must be a plain .gguf file name")
         return value
 
+
+class Forecaster(CatalogFile):
+    """The optional model for forecasts. Another size of Chronos-3 works without changes to the code."""
+
+    filename: str = Field(pattern=r"^[\w][\w.\-]*\.safetensors$")
+    published_as: str  # its name there, which says nothing about what it is
+
     @property
     def url(self) -> str:
-        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.filename}"
+        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.published_as}"
 
 
 class Catalog(BaseModel):
@@ -49,9 +65,16 @@ class Catalog(BaseModel):
     checked: str
     engine: str
     models: list[CatalogModel]
+    forecaster: Forecaster | None = None
 
     def find(self, model_id: str) -> CatalogModel | None:
         return next((m for m in self.models if m.id == model_id), None)
+
+    def file(self, file_id: str) -> CatalogFile | None:
+        """A model, or the one for forecasts."""
+        if self.forecaster and self.forecaster.id == file_id:
+            return self.forecaster
+        return self.find(file_id)
 
 
 @lru_cache(maxsize=1)

@@ -3,7 +3,7 @@
 A local-first planning app for Mac and Linux. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 8 of 9 (tracking, learning from outcomes, export and installers).** Describe a goal, check how Myriad understood it, answer
+**Status: milestone 9 of 9 (forecasts of your own numbers).** Describe a goal, check how Myriad understood it, answer
 a few questions, and get a verdict and up to three different plans side by side, with one recommended.
 If the goal is to choose, such as keeping or selling something, you get the options side by side and a
 recommendation. Change an answer to get a new version.
@@ -35,6 +35,29 @@ each plan through 10,000 times to get a time, a cost and a chance to keep to you
 A result is as weak as the weakest thing that affects it. "What to find out first" shows which unknowns
 move the plan most. Published figures come from pages and files, and from a short list that ships with
 the app and works offline. If none fits, Myriad says so.
+
+## If you carry on as before
+
+Attach a table with dates and numbers, such as savings per month, a bank export or your weight. If the goal depends on
+them, the plan shows where they are heading if nothing changes, and how likely that is to reach the goal.
+
+The model only points at the columns. Code reads them, goes back to earlier points in your numbers, and tests which
+method would have forecast the rest best. The size of those errors becomes the range.
+
+| Method | When it is used |
+| --- | --- |
+| Four simple ones: the latest value, the average, the usual change, the same as last year or week | From the start |
+| [LightGBM](https://github.com/microsoft/LightGBM), fitted on your numbers | If it was at least 5% closer than the best simple one, and closer in more than half the tests |
+| [Chronos-3 mini](https://huggingface.co/amazon/chronos-3-mini), an optional download of 93 MB under Models | The same rule |
+
+| Your numbers | What you see |
+| --- | --- |
+| Reach far enough back for at least three separate tests | A range and a chance in percent, marked "Your data" |
+| A little shorter, or the deadline is far away | A range, and why there is no chance |
+| Fewer than about ten periods, many gaps, or ranges that would have been too narrow in the tests | Why there is no forecast |
+
+A forecast says nothing about what the plan leads to, or why the numbers are what they are, and it does not change the
+verdict. "This is not about my goal" leaves it out of the next plan, and only the rows that it was about.
 
 ## Follow a plan, and let Myriad learn from it
 
@@ -95,8 +118,8 @@ by itself. Web pages cannot be watched.
 
 | System | File | How |
 | --- | --- | --- |
-| Mac with Apple silicon, macOS 14.5 or later | `Myriad_0.8.0_aarch64.dmg` | Open it and drag Myriad to Applications |
-| Debian, Ubuntu and similar, 64-bit Intel or AMD | `Myriad_0.8.0_amd64.deb` | `sudo apt install ./Myriad_0.8.0_amd64.deb` |
+| Mac with Apple silicon, macOS 14.5 or later | `Myriad_0.9.0_aarch64.dmg` | Open it and drag Myriad to Applications |
+| Debian, Ubuntu and similar, 64-bit Intel or AMD | `Myriad_0.9.0_amd64.deb` | `sudo apt install ./Myriad_0.9.0_amd64.deb` |
 
 Both files are under Actions, in the latest run, for 7 days, or you can build them yourself.
 
@@ -113,7 +136,7 @@ slower. Reading text in images only works on a Mac.
 
 ## Build it
 
-Needs Node 24, [uv](https://docs.astral.sh/uv/) and Rust. On a Mac also Xcode Command Line Tools, and on Linux
+Needs Node 24, [uv](https://docs.astral.sh/uv/), Rust and a C++ compiler, which builds LightGBM once in a minute or two. On a Mac also Xcode Command Line Tools, and on Linux
 `libwebkit2gtk-4.1-dev librsvg2-dev patchelf file binutils`.
 
 ```bash
@@ -142,6 +165,8 @@ installed app, so close that first.
 ```bash
 cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application Support/dev.roben.myriad" --model gemma-4-26b
 ```
+
+`evals.forecast` takes the same options, reads a made-up table for each of 12 goals as the app does, and checks that the model picks the right numbers to forecast. `--only 1,8` runs some of them.
 
 Close the app first. The model also plays the user, from the descriptions in `evals/cases.json`. No
 goals are saved.
@@ -189,6 +214,8 @@ Never commit your own goals, files or the database. The examples in the tests ar
 | Following a plan, and comparing it with what happened | `backend/myriad/planning/tracking.py` |
 | What earlier goals say about a new one | `backend/myriad/planning/learning.py`, with its limits in `config/learning.py` |
 | What an exported plan says, and how it looks | `app/src/exporting.ts`, `backend/myriad/export` |
+| Finding and reading series in tables, and what a forecast says | `backend/myriad/planning/series.py` |
+| Forecasting methods, their tests on the past, and Chronos | `backend/myriad/forecast`, with its limits in `config/forecast.py` |
 | Published figures that ship with the app, with sources | `backend/myriad/config/base_rates.json` |
 | llama.cpp engine (downloaded, not in git) | `vendor/engine` |
 | Mascot sketch | `design/core-mascot.html` |

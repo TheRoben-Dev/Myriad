@@ -157,7 +157,10 @@
     "folderNote": "A new folder is used for new downloads. Models you already have stay where they are.",
     "import": "Import a model file",
     "importNote": "Use a GGUF file you already have. It stays where it is and is not copied.",
-    "importFilter": "Model files"
+    "importFilter": "Model files",
+    "forecasting": "Forecasting (optional)",
+    "forecastingNote": "This small model can make better forecasts of numbers in your files, such as savings or weight. Without it, Myriad uses simpler methods. It is only used where it did better on your own past numbers, and it runs on this computer.",
+    "factsForecasting": "{{size}} on disk, only used while a plan is made"
   },
   "problems": {
     "unknown_model": "This model is not on the list.",
@@ -353,7 +356,8 @@
       "look_up": "Look it up online",
       "outline_plans": "Find different ways",
       "estimate": "Calculate the chances",
-      "recall": "Learn from your earlier goals"
+      "recall": "Learn from your earlier goals",
+      "forecast": "Forecast your numbers"
     },
     "read_files": "Looking for answers in your files…",
     "weigh_options": "Weighing the options…",
@@ -365,7 +369,8 @@
       "generate_plan": "Writing plan {{number}} of {{total}}…",
       "critique_plan": "Looking for what could go wrong in plan {{number}} of {{total}}…"
     },
-    "recall": "Looking at your earlier goals…"
+    "recall": "Looking at your earlier goals…",
+    "forecast": "Looking at where your numbers are heading…"
   },
   "verdict": {
     "feasible": "This goal is feasible.",
@@ -955,5 +960,84 @@
     "after": "After step",
     "note": "Note",
     "footer": "Made with Myriad on {{date}}. Version {{version}}, model {{model}}. A plan is a support for your decision, and the ranges are estimates unless another source is given."
+  },
+  "forecast": {
+    "title": "If you carry on as before",
+    "note": "Calculated from the numbers in your own files. It shows where they are heading if nothing changes, not what the plan leads to, and it says nothing about why they are what they are.",
+    "level": "By {{date}}: about {{middle}}. Probably between {{low}} and {{high}}.",
+    "total": "Added up until {{date}}: about {{middle}}. Probably between {{low}} and {{high}}.",
+    "wanted_at_least": "You want at least {{aim}}.",
+    "wanted_at_most": "You want at most {{aim}}.",
+    "chance_at_least": "Chance to reach {{aim}} by {{date}} without any change",
+    "chance_at_most": "Chance to be at {{aim}} or less by {{date}} without any change",
+    "notWholeWay": "Your deadline is further away than these numbers can be tested for, so the forecast ends on {{date}} and gives no chance.",
+    "noDeadline": "Your goal has no deadline, so the forecast ends on {{date}} and gives no chance.",
+    "noChance": "There are too few numbers to test a percentage on, so none is shown.",
+    "none": {
+      "too_short": "{{file}} covers {{count}} so far. That is too little to test a forecast on, so none is shown.",
+      "gaps": "Too many dates in {{file}} have no number, so no forecast is shown.",
+      "unreliable": "The ranges of earlier forecasts would have been too narrow for these numbers, so none is shown."
+    },
+    "from": "{{each}} of “{{value}}” by “{{date}}” in {{file}}: {{count}} in full.",
+    "only": "Counts only the rows with {{only}}.",
+    "quoted": "“{{name}}”",
+    "rows_in": "Only the plus numbers.",
+    "rows_out": "Only the minus numbers, counted as plus.",
+    "soFar": "What you have already, {{amount}}, is included.",
+    "each": {
+      "sum": "The sum",
+      "average": "The average",
+      "last": "The latest value",
+      "count": "The number of rows"
+    },
+    "tests_one": "Myriad went back to {{count}} earlier point in your numbers, hid what came after and tried to forecast it.",
+    "tests_other": "Myriad went back to {{count}} earlier points in your numbers, hid what came after and tried to forecast it.",
+    "simple": "This method came closest: {{method}}. At the end of the forecast it was usually off by {{error}}.",
+    "fitted": "{{method}} came closest and was usually off by {{error}} at the end of the forecast. The best simple method was off by {{other}}: {{simple}}.",
+    "lost": "{{models}} did not do clearly better, so the simple method is used.",
+    "held": "The range is as wide as those errors. Tested the same way, it would have held in {{inside}} of {{ranged}} cases. The aim is 8 of 10.",
+    "limits": "Something that has never happened in your numbers, such as a new job or a new price, is not in the forecast.",
+    "method": {
+      "last": "it stays at the latest value",
+      "average": "it goes back to the average of the whole time",
+      "trend": "it changes as much as it has done on average",
+      "season": "it does the same as one round earlier, such as last year",
+      "lightgbm": "LightGBM",
+      "chronos": "Chronos"
+    },
+    "per": {
+      "day": "per day",
+      "week": "per week",
+      "month": "per month",
+      "year": "per year"
+    },
+    "period": {
+      "day": "Day",
+      "week": "Week from",
+      "month": "Month",
+      "year": "Year"
+    },
+    "count": {
+      "day_one": "{{count}} day",
+      "day_other": "{{count}} days",
+      "week_one": "{{count}} week",
+      "week_other": "{{count}} weeks",
+      "month_one": "{{count}} month",
+      "month_other": "{{count}} months",
+      "year_one": "{{count}} year",
+      "year_other": "{{count}} years"
+    },
+    "table": "The numbers as a table",
+    "middle": "Number",
+    "range": "Probably between",
+    "happened": "happened",
+    "until": "until the end of {{date}}",
+    "aim": "Your aim",
+    "name": "Forecast",
+    "today": "Today",
+    "legend": "The dotted line is the forecast until {{date}}, and the shaded area is where it will probably end up.",
+    "leaveOut": "This is not about my goal",
+    "leftOut": "Left out. It is gone the next time you make the plan.",
+    "takeBack": "Use it after all"
   }
 }

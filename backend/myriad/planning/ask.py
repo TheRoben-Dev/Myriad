@@ -69,6 +69,8 @@ def _fields(value, name=""):
                 "known_from",
                 "options",
                 "place",
+                "only",
+                "so_far",
             ):
                 yield from _fields(getattr(value, field), f"{name}.{field}".strip("."))
     elif isinstance(value, list):
@@ -93,7 +95,7 @@ def _write_out(value, names: dict[str, str]):
         old = getattr(value, field)
         if isinstance(old, Answer):
             _write_out(old, names)
-        elif isinstance(old, list):
+        elif isinstance(old, list) and field != "only":
             for item in old:
                 if isinstance(item, Answer):
                     _write_out(item, names)
@@ -109,6 +111,9 @@ def _write_out(value, names: dict[str, str]):
             "known_from",
             "rate",
             "about",
+            "series",
+            "only",
+            "so_far",
         ):
             setattr(value, field, written(old))
 

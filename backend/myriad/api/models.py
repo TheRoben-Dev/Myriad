@@ -66,16 +66,22 @@ def overview(library: Library, runtime: Runtime) -> dict:
                     "context_limit": model.context_limit,
                 }
             )
+    helper = library.catalog.forecaster
+    if helper:
+        about = helper.model_dump(include={"id", "name", "repo", "size", "license", "license_url"})
+        rows.append(about | {"source": "forecaster", "layers": None})
     for row in rows:
         row |= {"state": "not_installed", "progress": None, "error": None, "path": None}
         model, download = installed.get(row["id"]), library.downloads.get(row["id"])
-        known = library.catalog.find(row["id"])
+        known = library.catalog.file(row["id"])
         if model:
             row["path"] = model.path
             row["layers"] = model.layers
             row["state"] = "ready" if Path(model.path).is_file() else "missing"
             if active["model_id"] == model.id and active["state"] != "unloaded":
                 row["state"] = active["state"]
+        if row["source"] == "forecaster" and (path := library.forecaster()):
+            row |= {"path": str(path), "state": "ready"}
         if known and row["state"] in ("not_installed", "missing"):
             if download and download.state != "finished":
                 speed = download.speed()
@@ -89,15 +95,17 @@ def overview(library: Library, runtime: Runtime) -> dict:
             elif partial := library.partial_bytes(known):
                 row["state"] = "paused"
                 row["progress"] = {"done": partial, "speed": None, "seconds_left": None}
+    used = sum(m.size for m in installed.values() if m.source == "catalog")
     return {
-        "models": rows,
+        "models": [r for r in rows if r["source"] != "forecaster"],
+        "forecaster": next((r for r in rows if r["source"] == "forecaster"), None),
         "runtime": active,
         "recommended": best.id if best else None,
         "memory_total": memory_total,
         "folder": str(library.folder),
         "folder_is_default": library.folder == library.default_folder,
         "folder_free": _folder_free(library.folder),
-        "folder_used": sum(m.size for m in installed.values() if m.source == "catalog"),
+        "folder_used": used + (helper.size if helper and library.forecaster() else 0),
     }
 
 

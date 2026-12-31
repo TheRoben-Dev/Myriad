@@ -9,8 +9,11 @@ from the case's persona.
 import argparse
 import json
 import logging
+import sqlite3
+import tempfile
 import threading
 import time
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -56,6 +59,20 @@ def reply_as_user(runtime: Runtime, persona: str, fact: Fact) -> Fact:
     return fact.model_copy(
         update={"status": "known" if known else "unknown", "value": value if known else None}
     )
+
+
+def copied(data_dir: Path) -> Database:
+    """The list of models from a copy. Updating the app's own database here would lock out an older app."""
+    copy = Path(tempfile.mkdtemp()) / "myriad.db"
+    if (data_dir / "myriad.db").exists():
+        with (
+            closing(sqlite3.connect(data_dir / "myriad.db")) as source,
+            closing(sqlite3.connect(copy)) as target,
+        ):
+            source.backup(target)
+    db = Database(copy)
+    db.migrate()
+    return db
 
 
 def run_case(runtime: Runtime, case: dict, result: dict) -> None:
@@ -128,8 +145,7 @@ def main() -> None:
     logging.getLogger("myriad.planning").setLevel(logging.DEBUG)
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
-    db = Database(args.data_dir / "myriad.db")
-    db.migrate()
+    db = copied(args.data_dir)
     store, catalog = Store(db), load_catalog()
     runtime = Runtime(
         LlamaBackend(args.engine_dir), Library(store, catalog, args.data_dir / "models"), catalog,

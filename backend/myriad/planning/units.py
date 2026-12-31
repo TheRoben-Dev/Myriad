@@ -73,3 +73,19 @@ def with_period(unit: str, question: str) -> str:
         return unit
     period = (match[1] or _ADVERBS[match[2].lower()]).lower()
     return f"{unit} per {period}"
+
+
+def without_period(unit: str) -> str:
+    """`SEK per month` is counted in SEK, each month."""
+    return _PER.split(unit.strip())[0] if period_of(unit) else unit
+
+
+def period_of(unit: str | None) -> str | None:
+    """The day, week, month or year in `SEK per month`."""
+    for part in _PER.split((unit or "").strip())[1:]:
+        scale, dimension = _single(part)
+        if dimension == "days":
+            return next(
+                (p for p in ("day", "week", "month", "year") if _CALENDAR[p] == scale), None
+            )
+    return None

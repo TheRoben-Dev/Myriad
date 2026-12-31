@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
+from ..config.forecast import RANGE_SHARE
 from ..planning.schemas import READER, Fact, Lookup, Plan, Range, SavedPlan, Understanding
 from . import Database
 
@@ -55,6 +56,16 @@ def predictions(plan: Plan) -> list[dict]:
         own = plan.own_rate
         share = Range(low=own.low, high=own.high, typical=own.reached / own.total, source="data")
         add("goal_rate", target, "data", span=share, unit="share")
+    for forecast in plan.forecasts:
+        if forecast.ahead:
+            end = forecast.ahead[-1]
+            span = Range(
+                low=end.low, high=end.high, typical=end.middle, source="data", coverage=RANGE_SHARE
+            )
+            subject = f"{forecast.label}, {forecast.until}"
+            add("forecast", subject, "data", span=span, unit=forecast.unit)
+            if forecast.chance:
+                add("forecast_chance", subject, "data", span=forecast.chance, unit="share")
     for way, one in enumerate((plan, *plan.others)):
         days, cost = one.total_days, one.total_cost
         add("total_days", target, days.source, way=way, span=days, unit="days")
@@ -237,6 +248,21 @@ class PlanStore:
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE projects SET similar = ? WHERE id = ?", (json.dumps(found), project_id)
+            )
+
+    def left_out(self, project_id: str) -> list[str]:
+        """What the user does not want to see forecast for this goal."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT not_forecast FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+        return json.loads(row[0]) if row and row[0] else []
+
+    def leave_out(self, project_id: str, key: str, out: bool) -> None:
+        keys = [k for k in self.left_out(project_id) if k != key] + ([key] if out else [])
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE projects SET not_forecast = ? WHERE id = ?", (json.dumps(keys), project_id)
             )
 
     def looked_up(self, project_id: str) -> bool:

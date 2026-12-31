@@ -16,6 +16,7 @@ vendor/
 *.db-*
 *.duckdb
 *.gguf
+*.safetensors
 *.part
 *.log
 *.pem

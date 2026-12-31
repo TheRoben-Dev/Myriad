@@ -68,7 +68,9 @@ export function ModelsScreen() {
     await refresh();
   };
 
-  const names = new Map(data?.models.map((m) => [m.id, m.name]));
+  const names = new Map(
+    [...(data?.models ?? []), data?.forecaster].filter((m) => !!m).map((m) => [m.id, m.name]),
+  );
   const show = (found: Problem | null | undefined) =>
     found && <ProblemText problem={found} names={names} />;
   const at = (place: string) => show(problem?.place === place ? problem.problem : null);
@@ -124,6 +126,19 @@ export function ModelsScreen() {
           </Row>
         ))}
       </ul>
+
+      {data.forecaster && (
+        <>
+          <h2>{t("models.forecasting")}</h2>
+          <p>{t("models.forecastingNote")}</p>
+          <ul className="models">
+            <Row model={data.forecaster} recommended={false} free={free} loadable act={act}>
+              {show(data.forecaster.error)}
+              {at(data.forecaster.id)}
+            </Row>
+          </ul>
+        </>
+      )}
 
       <h2>{t("models.import")}</h2>
       <p className="quiet">{t("models.importNote")}</p>
@@ -271,6 +286,8 @@ function Row(props: {
   const [layers, setLayers] = useState("");
   const { name, state, progress } = model;
   const known = model.source === "catalog" ? model : null;
+  /** Can be downloaded, so it is Myriad's file and not the user's own. */
+  const offered = model.source === "import" ? null : model;
   const size = gigabytes(model.size, "storage", i18n.language);
   const tokens = new Intl.NumberFormat(i18n.language);
 
@@ -306,7 +323,7 @@ function Row(props: {
                   size,
                   memory: gigabytes(known.memory_mib * MIB, "memory", i18n.language),
                 })
-              : t("models.factsImport", { size })}
+              : t(offered ? "models.factsForecasting" : "models.factsImport", { size })}
           </p>
           {known && !known.fits && (
             <p className="quiet">
@@ -345,12 +362,12 @@ function Row(props: {
       )}
       {props.children}
 
-      {asking === "download" && known && (
+      {asking === "download" && offered && (
         <div className="ask">
-          <p>{t("models.confirm", { size, repo: known.repo, free: props.free })}</p>
+          <p>{t("models.confirm", { size, repo: offered.repo, free: props.free })}</p>
           <p>
-            {t("models.license", { license: known.license })}{" "}
-            <span className="mono">{known.license_url}</span>
+            {t("models.license", { license: offered.license })}{" "}
+            <span className="mono">{offered.license_url}</span>
           </p>
           <div className="buttons">
             <button autoFocus onClick={() => setAsking(null)}>
@@ -364,13 +381,13 @@ function Row(props: {
       )}
       {asking === "delete" && (
         <div className="ask">
-          <p>{t(known ? "models.deleteConfirm" : "models.removeConfirm", { name, size })}</p>
+          <p>{t(offered ? "models.deleteConfirm" : "models.removeConfirm", { name, size })}</p>
           <div className="buttons">
             <button autoFocus onClick={() => setAsking(null)}>
               {t("models.cancel")}
             </button>
             <button className="danger" onClick={() => run(() => api.deleteModel(model.id))}>
-              {t(known ? "models.deleteNow" : "models.remove")}
+              {t(offered ? "models.deleteNow" : "models.remove")}
             </button>
           </div>
         </div>
@@ -378,26 +395,26 @@ function Row(props: {
 
       {!asking && (
         <div className="buttons">
-          {(state === "not_installed" || (state === "missing" && known)) &&
+          {(state === "not_installed" || (state === "missing" && offered)) &&
             button(t("models.download"), () => setAsking("download"))}
           {state === "downloading" &&
             button(t("models.pause"), () => run(() => api.modelAction(model.id, "pause")))}
           {state === "paused" && button(t("models.resume"), download)}
-          {state === "error" && known && !model.path && button(t("models.retry"), download)}
+          {state === "error" && offered && !model.path && button(t("models.retry"), download)}
           {started &&
             button(t("models.cancelDownload"), () =>
               run(() => api.modelAction(model.id, "cancel")),
             )}
-          {(state === "ready" || (state === "error" && model.path)) &&
+          {model.source !== "forecaster" && (state === "ready" || (state === "error" && model.path)) &&
             button(t("models.load"), load, { disabled: !props.loadable })}
           {["ready", "missing", "loaded"].includes(state) &&
-            button(t(known ? "models.delete" : "models.remove"), () => setAsking("delete"), {
+            button(t(offered ? "models.delete" : "models.remove"), () => setAsking("delete"), {
               disabled: !props.loadable,
             })}
         </div>
       )}
 
-      {state === "ready" && !asking && (
+      {state === "ready" && !asking && model.source !== "forecaster" && (
         <details>
           <summary>{t("models.options")}</summary>
           <p className="quiet">{t("models.optionsNote")}</p>

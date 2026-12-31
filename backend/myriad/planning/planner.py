@@ -5,17 +5,23 @@ import threading
 import traceback
 from collections.abc import Callable
 from datetime import date
+from pathlib import Path
 from typing import Literal
 
+from ..config.forecast import DATES_MAX
 from ..config.learning import CANDIDATES_MAX
 from ..config.live import LINKS_MAX
+from ..db.files import StoredFile
 from ..db.plans import PlanStore
 from ..files.shelf import Shelf
 from ..files.tables import query
+from ..forecast.chronos import Chronos
+from ..forecast.methods import Method, lightgbm
 from ..inference.base import Cancelled
 from ..inference.runtime import Runtime
 from ..live.gateway import Live
 from ..models import ModelError
+from . import series
 from .currencies import rates_needed
 from .evidence import Source
 from .learning import Past
@@ -37,6 +43,11 @@ STEPS = {
 }  # fmt: skip
 
 
+def _guess(model: Chronos) -> Method:
+    """Chronos finds the length of the pattern itself."""
+    return lambda history, steps, season: model.forecast(history, steps)
+
+
 class Planner:
     def __init__(
         self,
@@ -49,6 +60,7 @@ class Planner:
         country: Callable[[], str | None] = lambda: None,
         today: Callable[[], date] = date.today,
         learn: Callable[[], list[str]] = lambda: ["ranges", "rates", "lessons"],
+        forecaster: Callable[[], Path | None] = lambda: None,
     ):
         self.plans = plans
         self.runtime = runtime
@@ -60,6 +72,9 @@ class Planner:
         self.country = country
         self.today = today
         self._learn = learn
+        self._forecaster = (
+            forecaster  # where the optional forecasting model is, if it is downloaded
+        )
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
@@ -114,6 +129,8 @@ class Planner:
                 self._steps = [
                     "weigh_options", "generate_plan", "critique_plan", "estimate", "explain",
                 ]  # fmt: skip
+            if kind == "plan" and self._can_forecast(project_id, understanding):
+                self._steps.insert(1, "forecast")  # after the numbers have been checked
             if kind == "plan" and not go_on:
                 self._steps = self._online_steps(project_id, look_up) + self._steps
             if kind != "understand" and self._new_files(project_id):
@@ -237,9 +254,42 @@ class Planner:
             self.blockers[project_id] = (verdict, checks)
             self.plans.save_facts(project_id, facts, "blocked")
             return
+        if self._can_forecast(project_id, understanding):
+            left_out = self.plans.left_out(project_id)
+            if found := series.find(self._tables(project_id), self.today(), left_out):
+                pipeline.forecasts = pipeline.forecast(
+                    understanding, facts, found, self._forecasters, left_out
+                )
         plan = pipeline.plan(understanding, facts, checks)
         self.plans.save_facts(project_id, facts)
         self.plans.add_plan(project_id, self.runtime.model_id or "", plan)
+
+    # Forecasts
+
+    def _can_forecast(self, project_id: str, understanding: Understanding | None) -> bool:
+        """A choice between options is not about where one number is heading."""
+        files = self.shelf.store.files(project_id)
+        return bool(understanding and not understanding.options) and any(
+            f.tables or f.status == "reading" for f in files
+        )
+
+    def _tables(self, project_id: str) -> list[tuple[StoredFile, series.Query]]:
+        def ask(file: StoredFile) -> series.Query:
+            tables = self._database(project_id, file)
+            return lambda sql: query(tables, sql, DATES_MAX)[1]
+
+        files = self.shelf.store.files(project_id)
+        return [(f, ask(f)) for f in files if f.status == "ready" and f.tables]
+
+    def _forecasters(self) -> dict[str, Method]:
+        """What has to beat the simple methods. Loaded for one plan and then let go."""
+        found = {"lightgbm": lightgbm}
+        try:
+            if path := self._forecaster():
+                found["chronos"] = _guess(Chronos.load(path))
+        except Exception as error:  # noqa: BLE001 - a broken file must not stop the plan
+            log.warning("The forecasting model could not be loaded: %s", type(error).__name__)
+        return found
 
     # Online
 
@@ -414,9 +464,12 @@ class Planner:
     def _waiting(self, project_id: str) -> bool:
         return any(f.status in ("asked", "unsure") for f in self.plans.facts(project_id))
 
-    def _source(self, project_id: str, file) -> Source:
+    def _database(self, project_id: str, file: StoredFile) -> dict[str, tuple[Path, str]]:
         database = self.shelf.folder_of(project_id, file.id) / "tables.duckdb"
-        tables = {t["name"]: (database, t["name"]) for t in file.tables}
+        return {t["name"]: (database, t["name"]) for t in file.tables}
+
+    def _source(self, project_id: str, file) -> Source:
+        tables = self._database(project_id, file)
         return Source(file, self.shelf.store.passages(file.id), lambda sql: query(tables, sql))
 
     def _read_files(
