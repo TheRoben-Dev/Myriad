@@ -286,3 +286,81 @@ def test_a_price_in_a_file_does_not_replace_the_budget(case, tmp_path):
     budget, found = case.run("plan")["facts"][1:]
     assert (budget["value"], budget["status"]) == (120000, "known")
     assert (found["value"], found["status"], found["conflicts_with"]) == (148000, "known", None)
+
+
+def test_what_each_month_gave_is_not_what_there_is(case, tmp_path):
+    """Gemma took all savings since the start, or the last month's, for what the user has now."""
+    total = {"label": "total amount saved", "sql": "SELECT sum(saved) FROM budget", "unit": "SEK"}
+    latest = {"label": "current savings", "sql": "SELECT arg_max(saved, month) FROM budget"}
+    usual = {
+        "label": "average savings per month",
+        "sql": "SELECT avg(saved) FROM budget",
+        "unit": "SEK per month",
+    }
+    case.script.answers |= {
+        "find_in_tables": [{"queries": [SUM | q]} for q in (total, latest, usual)],
+        "find_gaps": {"questions": []},
+    }
+    case.run("understand")
+    amounts = [8000, 9100, 7600, 8800, 7900, 9000, 7700, 8600, 7800, 8900]
+    rows = "".join(f"2026-{n:02d}-01,{v}\n" for n, v in enumerate(amounts, 1))
+    case.attach(tmp_path / "budget.csv", "month,saved\n" + rows)
+    assert case.run("questions")["facts"][1]["value"] == sum(amounts) / 10
+    assert str(case.script.asked).count("each row is an amount of its own") >= 2
+
+
+def test_a_balance_that_grows_can_be_read(case, tmp_path):
+    latest = {"label": "current savings", "sql": "SELECT arg_max(saved, month) FROM budget"}
+    case.script.answers |= {
+        "find_in_tables": {"queries": [SUM | latest]}, "find_gaps": {"questions": []},
+    }  # fmt: skip
+    case.run("understand")
+    rows = "".join(f"2026-{n:02d}-01,{9000 * n}\n" for n in range(1, 11))
+    case.attach(tmp_path / "budget.csv", "month,saved\n" + rows)
+    assert case.run("questions")["facts"][1]["value"] == 90_000
+
+
+def test_a_question_about_now_is_not_answered_with_all_years(case, tmp_path):
+    """From a real run: the average over five years became the number of orders now."""
+    now = QUESTION | {
+        "question": "How many orders do you currently get per month?",
+        "unit": "orders",
+    }
+    case.script.answers["find_gaps"] = [{"questions": [now]}, {"questions": []}]
+    every = {
+        "label": "orders per month",
+        "sql": "SELECT avg(orders) FROM shop",
+        "unit": "orders per month",
+        "answers": "F2",
+    }
+    recent = every | {"sql": "SELECT avg(orders) FROM shop WHERE month >= '2026-05'"}
+    case.run("understand")
+    case.run("questions")
+    case.script.answers["find_in_tables"] = [{"queries": [SUM | q]} for q in (every, recent)]
+    months = [f"{y}-{m:02d}" for y in range(2022, 2027) for m in range(1, 13)][:-1]
+    rows = "".join(f"{m},{60 + 2 * n}\n" for n, m in enumerate(months))
+    case.attach(tmp_path / "shop.csv", "month,orders\n" + rows)
+    case.run("plan")
+    asked = str(case.script.asked)
+    assert "what counts is how it is now" in asked and "from 2026-05 on" in asked
+    assert case.plans.facts(case.id)[-1].value > 150
+
+
+@pytest.mark.parametrize(("step", "tries"), [(2, 2), (0, 1)])
+def test_an_average_of_years_that_have_changed_is_refused(case, tmp_path, step, tries):
+    every = {
+        "label": "average orders per month",
+        "sql": "SELECT avg(orders) FROM shop",
+        "unit": "orders per month",
+    }
+    recent = every | {"sql": "SELECT avg(orders) FROM shop WHERE month >= '2026-05'"}
+    case.script.answers |= {
+        "find_in_tables": [{"queries": [SUM | q]} for q in (every, recent)],
+        "find_gaps": {"questions": []},
+    }
+    months = [f"{y}-{m:02d}" for y in range(2022, 2027) for m in range(1, 13)][:-1]
+    rows = "".join(f"{m},{60 + step * n + n % 3}\n" for n, m in enumerate(months))
+    case.run("understand")
+    case.attach(tmp_path / "shop.csv", "month,orders\n" + rows)
+    case.run("questions")
+    assert case.script.count("find_in_tables") == tries

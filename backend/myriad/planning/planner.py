@@ -470,7 +470,11 @@ class Planner:
 
     def _source(self, project_id: str, file) -> Source:
         tables = self._database(project_id, file)
-        return Source(file, self.shelf.store.passages(file.id), lambda sql: query(tables, sql))
+        return Source(
+            file,
+            self.shelf.store.passages(file.id),
+            lambda sql, **limits: query(tables, sql, **limits),
+        )
 
     def _read_files(
         self, pipeline: Pipeline, project_id: str, understanding: Understanding, facts: list[Fact]

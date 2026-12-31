@@ -40,7 +40,14 @@ from .learning import Past, scaled
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
 from .offers import dearer
-from .periods import next_season, periods_in, time_given, too_short
+from .periods import (
+    next_month_like,
+    next_season,
+    periods_in,
+    time_given,
+    too_short,
+    unknown_birthday,
+)
 from .pick import pick
 from .privacy import private_details
 from .rates import base_rate, between, candidates, for_plan
@@ -209,7 +216,9 @@ def as_effect(answer, coming: set[float]) -> list[str]:
         taken_as_effect(s, coming) for text in _texts(answer) for s in _SENTENCE.split(text)
     )
     return (
-        ['Say "if nothing changes" in every sentence with a number from <if_nothing_changes>']
+        [
+            'Say "if nothing changes", once, in every sentence with a number from <if_nothing_changes>'
+        ]
         if wrong
         else []
     )
@@ -421,7 +430,10 @@ class Pipeline:
     def understand(self, text: str) -> tuple[ParsedGoal, Understanding, list[Fact]]:
         self._progress("parse_goal")
         # Half a year is also 6 months.
-        in_goal = numbers_in(text) | {p.amount for p in periods_in(text)}
+        times = periods_in(text)
+        in_goal = numbers_in(text) | {p.amount for p in times}
+        # And a year and a half is 1.5 years.
+        in_goal |= {p.amount / 12 for p in times if p.unit == "months" and p.amount % 6 == 0}
 
         def passed(parsed: ParsedGoal) -> date | None:
             """A deadline before today, unless the user wrote that year."""
@@ -473,7 +485,9 @@ class Pipeline:
                 quote = " ".join(number.quote.split()).lower()
                 if not quote or quote not in " ".join(text.split()).lower():
                     problems.append(f'The quote "{number.quote}" is not in the goal word for word')
-                elif number.value not in numbers_in(number.quote):
+                elif number.value not in numbers_in(number.quote) and not (
+                    is_calendar(number.unit) and number.value in in_goal
+                ):
                     problems.append(f'{number.value:g} is not the number in "{number.quote}"')
             allowed = in_goal | {self.today.year}
             if day := parsed.deadline.date:
@@ -510,6 +524,15 @@ class Pipeline:
         if parsed.harm == "none" and not parsed.options:
             self._keep_time(text, parsed)
             parsed.target = own_words(text, parsed) or parsed.target
+            if day := next_month_like(text, deadline_date(parsed.deadline, self.today), self.today):
+                parsed.deadline = Deadline(
+                    kind="date", date=day.isoformat(), amount=None, unit=None
+                )
+            if parsed.deadline.kind == "date" and (age := unknown_birthday(text)):
+                # The model has guessed how old the user is.
+                parsed.deadline = Deadline(kind="none", date=None, amount=None, unit=None)
+                if age.lower() not in " ".join([parsed.target, *parsed.constraints]).lower():
+                    parsed.constraints = [*parsed.constraints, age[0].upper() + age[1:]]
             if day := next_season(text, deadline_date(parsed.deadline, self.today), self.today):
                 parsed.deadline = Deadline(
                     kind="date", date=day.isoformat(), amount=None, unit=None
@@ -1356,6 +1379,19 @@ class Pipeline:
                 ):
                     step.cost_fact = None
 
+        def repeated(answer: GeneratedPlan) -> list[str]:
+            """Twice can be meant, such as an appointment that comes back."""
+            for n, step in enumerate(answer.steps, 1):
+                same = [
+                    m for m, s in enumerate(answer.steps, 1) if same_question(s.action, step.action)
+                ]
+                if len(same) > 2 and same[0] == n:
+                    numbers = ", ".join(map(str, same))
+                    return [
+                        f"Steps {numbers} are the same. Write it once, with how long it goes on"
+                    ]
+            return []
+
         told: set[str] = set()
 
         def shorter_than_said(answer: GeneratedPlan) -> list[str]:
@@ -1426,6 +1462,7 @@ class Pipeline:
             wording=lambda answer: (
                 meaning(answer)
                 + shorter_than_said(answer)
+                + repeated(answer)
                 + price_not_used(answer)
                 + dearer_offer(answer)
             ),

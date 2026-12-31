@@ -384,3 +384,15 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     try, on at least two tests side by side.
 148. **Ranges that held in 6 of 10 tests are still shown.** In simulations with random walks and noise, asking for 7 of 10 hid more forecasts, and those
     that were left held no more often (75 to 87% either way).
+
+## After milestone 9: how goals and files are read
+
+149. **A time that depends on the user's age is no deadline until the age is known.** "Before I turn 40" became a guessed year. Now it is a limit,
+    there is no deadline, and Gemma asks for the age.
+150. **"By December", written on the last day of December, means the next one.** A day, a year or "the end of" beside the month keeps today.
+151. **What each month gave is not what there is.** A sum or the latest value of such amounts is refused as savings or a balance, by the same
+    measure as for forecasts (144).
+152. **A question about now, or an average of numbers that have moved more than 15%, is answered from the last half year of a longer table.** The
+    average over five years was given as the number of orders now.
+153. **The model sees the smallest, largest and average value of whole-number columns too.** They were missing for the most common type.
+154. **A plan with the same step three times or more is written again.** Twice can be meant.
