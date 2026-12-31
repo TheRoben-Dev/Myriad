@@ -1,10 +1,11 @@
 import i18next from "i18next";
 import { expect, test } from "vitest";
-import type { Plan, SavedPlan, Track } from "./api";
+import type { Correction, Plan, SavedPlan, Track } from "./api";
 import { documentName, planDocument } from "./exporting";
 import en from "./locales/en.json";
 import sv from "./locales/sv.json";
 import { schedule } from "./planning";
+import { writeAdjusted } from "./words";
 
 const range = (low: number, high: number) =>
   ({ low, high, typical: (low + high) / 2, source: "estimate", coverage: 0.8 }) as const;
@@ -51,6 +52,21 @@ for (const [language, texts] of Object.entries({ en, sv })) {
     expect(all).not.toMatch(/\{\{|undefined|null|NaN|"(plan|track|verdict|learn|exporting)\.\w/);
   });
 }
+
+test("the note says how much the total changed, not how much the steps were moved", async () => {
+  const i18n = i18next.createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
+  const note = (what: "days" | "cost", factor: number, total: number, plain: number | null) => {
+    const of = (typical: number) => ({ ...range(1, 9), typical });
+    const way = { ...plan, [`total_${what}`]: of(total), [`plain_${what}`]: plain === null ? null : of(plain) };
+    return writeAdjusted(i18n.t, "en", way, { what, factor } as Correction).text;
+  };
+  expect(note("days", 1.35, 13, 10)).toMatch(/^Made 30% longer/);
+  expect(note("cost", 0.8, 90, 100)).toMatch(/^Made 10% cheaper/);
+  expect(note("days", 1.35, 1, 1)).toMatch(/longer than planned, but that hardly changes the total/);
+  expect(note("cost", 1.2, 0, 0)).toMatch(/hardly changes/);
+  expect(note("cost", 1.2, 5, null)).toMatch(/^Made 20% more/);
+});
 
 test("a file name works on every system", () => {
   expect(documentName('Save 50/50: "now"?')).toBe("Save 50 50 now");

@@ -341,3 +341,5 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     more than a cheap plan.
 129. **What a page's fact is called may have numbers from its address, the goal or the question.** A price was dropped because the
     shop's name had a "two" in it.
+130. **"Made 30% longer" is the change of each way's own total.** The steps of all ways are moved alike, but known times and prices, and
+    what risks add, are not, so the total often changes less. Under 5% the note says that it hardly matters here.
