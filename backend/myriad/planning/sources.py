@@ -170,10 +170,12 @@ def options(
     home: str | None,
     custom: list[CustomSource],
     known: Iterable[str] = (),
+    written: str = "",
 ) -> list[Option]:
-    """What could be looked up for this goal. `known` are the keys of what is up to date already."""
+    """What could be looked up for this goal. `known` are the keys of what is up to date already. `written`
+    is the goal in the user's own words, because the description can lack something that matters here."""
     text, found = _texts(understanding), []
-    words = set(re.findall(r"\w+", text.lower()))
+    words = set(re.findall(r"\w+", f"{text} {written}".lower()))
     until = understanding.deadline
     if until and until >= today and _OUTDOORS.search(text):
         what = (
@@ -182,8 +184,10 @@ def options(
             else "what the weather usually is at that time of the year"
         )
         found.append(Option("W1", f"weather for a place, {what}", {"kind": "weather"}))
-    at_home = not countries_in(text)
-    if country := country_in(text, home):
+    # What the user has corrected in the description comes first.
+    where_text = text if countries_in(text) else written
+    at_home = not countries_in(where_text)
+    if country := country_in(where_text, home):
         fitting = (
             s
             for s in statistics().values()

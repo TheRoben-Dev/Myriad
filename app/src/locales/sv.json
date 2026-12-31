@@ -791,6 +791,10 @@
     "why_unsure": "Det är inte säkert att den passar din situation.",
     "why_you": "Du valde den andra.",
     "use": "Använd {{value}} i stället",
-    "both": "Använd båda, de är olika saker"
+    "both": "Använd båda, de är olika saker",
+    "titleUnsure": "Det här använde jag inte",
+    "introUnsure": "Det är inte säkert att det gäller dig. Du kan använda det ändå.",
+    "introUnsureAgain": "Det är inte säkert att det gäller dig. Om du använder det görs planen om.",
+    "useThis": "Använd {{value}}"
   }
 }

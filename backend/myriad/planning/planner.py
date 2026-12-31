@@ -349,7 +349,15 @@ class Planner:
             i for i in self.plans.lookups(project_id) if i.status in ("proposed", "approved")
         ]
         known = {*current, *(i.key for i in waiting)} - {None}
-        found = options(understanding, today, language, self.country(), self.live.custom, known)
+        found = options(
+            understanding,
+            today,
+            language,
+            self.country(),
+            self.live.custom,
+            known,
+            self.plans.goal(project_id) or "",
+        )
         # Which place it is about is only known when the model has chosen. A new date is a new question.
         if any(
             i.kind == "weather"

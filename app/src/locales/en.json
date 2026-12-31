@@ -791,6 +791,10 @@
     "why_unsure": "It is not certain that it fits your situation.",
     "why_you": "You chose the other one.",
     "use": "Use {{value}} instead",
-    "both": "Use both, they are different things"
+    "both": "Use both, they are different things",
+    "titleUnsure": "What I did not use",
+    "introUnsure": "It is not certain that this applies to you. You can still use it.",
+    "introUnsureAgain": "It is not certain that this applies to you. If you use it, the plan is made again.",
+    "useThis": "Use {{value}}"
   }
 }

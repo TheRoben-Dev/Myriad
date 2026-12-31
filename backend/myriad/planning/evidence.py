@@ -383,7 +383,9 @@ _LIMIT = re.compile(
     r"\b(?:max\w*|at most|limit\w*|budget\w*|afford|willing to pay|högst\w*|gräns\w*|råd med)\b",
     re.IGNORECASE,
 )
-_PRICE_WORD = re.compile(r"\b(?:\w*pris(?:et|er)?|\w*prices?)\b", re.IGNORECASE)
+_PRICE_WORD = re.compile(
+    r"\b(?:\w*pris(?:et|er)?|\w*prices?|costs?|kostar|\w*kostnad(?:en|er)?)\b", re.IGNORECASE
+)
 _ABOUT_USER = re.compile(
     r"\b(?:you|your|yours|yourself|(?-i:I)|my|du|dig|din|ditt|dina|ni|er|jag|min|mitt|mina)\b",
     re.IGNORECASE,
@@ -605,6 +607,9 @@ class Search:
         for item in found:
             evidence = item.evidence
             evidence.online = online
+            if wanted is None and item.input == "number" and not evidence.doubt:
+                # The user gave this page, and the number stands on it. The model has no doubt to name.
+                evidence.certain = True
             if item.answers:
                 target = next((f for f in facts if f.ref == item.answers), None)
                 if (

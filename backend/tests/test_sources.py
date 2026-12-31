@@ -405,3 +405,15 @@ def test_the_weather_is_for_the_day_it_happens(sources, day, until):
     sources.run("understand")
     [lookup] = sources.run("plan")["lookups"]
     assert lookup["until"] == until
+
+
+def test_the_goal_in_the_users_own_words_counts_too():
+    source = CustomSource(id="abcdef0123", name="Elpris Stockholm", url="https://a.example",
+                          path=["price"], unit="SEK")  # fmt: skip
+    written = "Ladda elbilen så billigt som möjligt i Köpenhamn, utifrån dagens elpris"
+    found = options(goal("Ladda bilen billigt"), TODAY, "sv", "SE", [source], (), written)
+    assert [(o.lookup["kind"], o.sure) for o in found] == [("statistic", False), ("custom", True)]
+    assert found[0].lookup["country"] == "DK"
+    # A place that the user has corrected in the description counts, and not the old one.
+    found = options(goal("Ladda bilen i Oslo"), TODAY, "sv", "SE", [], (), written)
+    assert found[0].lookup["country"] == "NO"

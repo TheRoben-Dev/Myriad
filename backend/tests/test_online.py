@@ -624,6 +624,25 @@ def test_a_price_is_no_contradiction_of_the_budget_or_of_another_shop(online, an
     assert "shop-two" in two["label"]
 
 
+@pytest.mark.parametrize("label", ["cost of the table", "kostnad för bordet", "price of the table"])
+@pytest.mark.parametrize("doubt", [None, "I do not know if it is the same table."])
+def test_a_number_on_a_page_from_the_user_is_used_unless_there_is_a_doubt(online, label, doubt):
+    use(online, network="automatic", search=None)
+    page = "<html><body><h1>Table</h1><p>The table costs {} SEK</p></body></html>"
+    online.web.pages = {SHOPS[0]: page.format(9800), SHOPS[1]: page.format(12500)}
+    unsure = {"certain": False, "doubt": doubt}
+    online.script.answers["find_facts"] = [
+        {"facts": [price(9800, label=label) | unsure]},
+        {"facts": [price(12500, "F2", label=label) | unsure]},
+    ]
+    online.run("understand")
+    for url in SHOPS:
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    facts = online.run("plan")["facts"][1:]
+    assert [f["value"] for f in facts] == [9800, 12500]
+    assert {f["status"] for f in facts} == {"unused" if doubt else "known"}
+
+
 def test_what_only_the_user_knows_is_not_answered_by_a_page():
     def question(label, **more):
         return Fact(

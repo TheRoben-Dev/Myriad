@@ -278,8 +278,12 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     but never one about the user.
 101. **The user's own source is always proposed when its name fits the goal.** The model often passed it
     over for an average. It still chooses when only a place or a word such as "price" is the same.
+    The goal in the user's own words counts too, because the description can leave out what matters here.
 102. **The weather is for the day it happens** when the goal gives one besides the deadline. The model finds
     the day, and code only uses it if it stands in the goal.
-103. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+103. **A number on a page that the user linked to is used,** unless the model names a doubt. Two quotes for the
+    same work were left out as uncertain without a reason, and the plan guessed the cost instead. What is
+    left out because of a doubt has its own heading, apart from sources that differ.
+104. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.
