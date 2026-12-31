@@ -146,7 +146,7 @@ export function PlanView(props: {
       <p>
         <strong>{way.title}.</strong> {way.approach}
       </p>
-      {!followed && <Follow key={shown} track={track} onFollow={() => props.onFollow(shown)} />}
+      {!followed && <Follow key={`follow ${shown}`} track={track} onFollow={() => props.onFollow(shown)} />}
       <Timeline key={`${saved.version} ${shown}`} way={way} done={followed ? track.done : undefined} />
       <ol className="steps">
         {way.steps.map((step, index) => (
@@ -225,7 +225,7 @@ export function PlanView(props: {
           </ul>
         </>
       )}
-      <Export key={shown} make={() => planDocument(t, i18n.language, saved, shown, track, props.goal)} />
+      <Export key={`export ${shown}`} make={() => planDocument(t, i18n.language, saved, shown, track, props.goal)} />
     </article>
   );
 }

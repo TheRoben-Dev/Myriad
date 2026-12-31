@@ -22,12 +22,13 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from . import Document, Heading, Items
+from . import Document, Heading, Items, one_line
 from . import Paragraph as Text
 
 FONTS = Path(__file__).parent / "fonts"
 INK, QUIET, LINE, ACCENT = (HexColor(c) for c in ("#17193a", "#4f5480", "#c9cdec", "#4b35c4"))
 MARGIN = 20 * mm
+PADDING = 6  # what the page itself keeps free at each side
 
 
 @cache
@@ -43,11 +44,12 @@ def _signs() -> frozenset[int]:
 def _drawn(text: str) -> str:
     """Without signs that would become empty boxes, such as emoji."""
     signs = _signs()
+    text = text.replace("\u202f", "\u00a0")  # the only hard space that lines are not broken at
     return "".join(c for c in text if ord(c) in signs or c in " \n")
 
 
 def _words(text: str) -> str:
-    return escape(_drawn(" ".join(text.split())))
+    return escape(_drawn(one_line(text)))
 
 
 def _style(size: float, **more) -> ParagraphStyle:
@@ -123,18 +125,18 @@ def pdf(document: Document) -> bytes:
                 )
             )
         elif block.rows:
-            parts.append(_rows(block.rows, page.width))
+            parts.append(_rows(block.rows, page.width - 2 * PADDING))
     parts += [Spacer(1, 12), HRFlowable(width="100%", thickness=0.5, color=LINE, spaceAfter=6)]
     parts.append(Paragraph(_words(document.footer), SMALL))
 
-    name = _drawn(" ".join(document.title.split()))
+    name = _drawn(one_line(document.title))
     name = name if len(name) <= 80 else name[:79] + "…"
 
     def bottom(canvas, _):
         canvas.setFont("Inter", 8)
         canvas.setFillColor(QUIET)
-        canvas.drawString(MARGIN, 11 * mm, name)
-        canvas.drawRightString(A4[0] - MARGIN, 11 * mm, str(canvas.getPageNumber()))
+        canvas.drawString(MARGIN + PADDING, 11 * mm, name)
+        canvas.drawRightString(A4[0] - MARGIN - PADDING, 11 * mm, str(canvas.getPageNumber()))
 
     page.build(parts, onFirstPage=bottom, onLaterPages=bottom)
     return file.getvalue()

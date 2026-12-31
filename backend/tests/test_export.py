@@ -34,7 +34,7 @@ def test_markdown_keeps_signs_as_signs():
     assert text.startswith("# Måla om köket\n\n*Dina ord*\n\n## Målet är genomförbart.")
     assert r"- Räcker \*precis\*" in text
     assert r"- 2\. Se <https://example.com/a_b>." in text
-    assert "### 1\\. Köp färg" in text
+    assert "### 1. Köp färg" in text
     assert "- **Kostnad:** 1 000 kr\n  <br>Uppskattning" in text
 
 
@@ -59,6 +59,14 @@ def test_a_very_long_row_and_unknown_signs_do_not_stop_it():
     rows = [["Namn", "ord " * 4000], ["😀 glad", "中"]]
     content = pdf(Document(title="T 😀", footer="F", blocks=[{"kind": "rows", "rows": rows}]))
     assert "glad" in words(content)
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u202f"])
+def test_amounts_are_not_split_between_lines(space):
+    amount = f"22{space}000{space}kr"
+    blocks = [{"kind": "text", "text": f"{'x' * n} {amount} slut"} for n in range(60, 100)]
+    text = words(pdf(Document(title="T", footer="F", blocks=blocks)))
+    assert text.replace("\u202f", " ").replace("\u00a0", " ").count("22 000 kr") == 40
 
 
 def test_the_file_is_whole_or_untouched(tmp_path, monkeypatch):

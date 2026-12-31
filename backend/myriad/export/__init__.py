@@ -3,6 +3,7 @@ decides how it looks."""
 
 import contextlib
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Annotated, Literal
@@ -46,6 +47,11 @@ class Document(BaseModel):
     title: Text
     footer: Text
     blocks: list[Block] = Field(max_length=2000)
+
+
+def one_line(text: str) -> str:
+    """Keeps hard spaces, which hold `22 000 kr` together."""
+    return re.sub(r"[ \t\r\n]+", " ", text).strip()
 
 
 def save(document: Document, path: Path, kind: Kind) -> Path:

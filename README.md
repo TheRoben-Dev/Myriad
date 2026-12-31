@@ -1,9 +1,9 @@
 # Myriad
 
-A local-first planning app for Mac. You describe a goal, and Myriad asks for what it needs, then
+A local-first planning app for Mac and Linux. You describe a goal, and Myriad asks for what it needs, then
 produces a plan with risks, side effects and honest likelihoods. All AI runs on your own computer.
 
-**Status: milestone 7 of 9 (more sources and watched values).** Describe a goal, check how Myriad understood it, answer
+**Status: milestone 8 of 9 (tracking, learning from outcomes, export and installers).** Describe a goal, check how Myriad understood it, answer
 a few questions, and get a verdict and up to three different plans side by side, with one recommended.
 If the goal is to choose, such as keeping or selling something, you get the options side by side and a
 recommendation. Change an answer to get a new version.
@@ -36,6 +36,26 @@ A result is as weak as the weakest thing that affects it. "What to find out firs
 move the plan most. Published figures come from pages and files, and from a short list that ships with
 the app and works offline. If none fits, Myriad says so.
 
+## Follow a plan, and let Myriad learn from it
+
+Choose "Follow this plan", tick off the steps, and tell Myriad how it went. The page then shows what the plan
+said beside what happened. When all steps are done, or the deadline has passed, Core asks by itself.
+
+| What Myriad learns | How it is used | When |
+| --- | --- | --- |
+| How far off the times and costs were | New ranges move the same way, by less than your average while the goals are few | From 5 finished goals of about the same size, and only if it would have made earlier plans better |
+| How many similar goals you reached | "4 of 6" beside the published figures, marked "Your data", with a range | Shown from the first, counts in the verdict from 5 |
+| What surprised you, and risks that came true | Come up as questions or risks when a new goal is similar | From the first |
+
+All of it is counted by code on your computer. The model is not retrained, and is never told how the earlier
+goals went when it picks which ones are similar. Under History you see how well the plans have held, and can
+switch each of the three off. Leave a single goal out with "Myriad may learn from this goal".
+
+## Save a plan as a file
+
+"Take the plan with you", below the plan, saves it as a PDF or as Markdown, in the language of the app. The file has
+the verdict, steps, risks and where the numbers come from. It is not protected, so think of who gets it.
+
 ## Live data
 
 Myriad can look up exchange rates, weather and official statistics, search the web and read web pages
@@ -62,7 +82,7 @@ Without a search service, everything else still works. SearXNG must allow JSON: 
 `json` under `search: formats:` in its `settings.yml`. A SearXNG on your own computer or network works
 after you allow that one address in Settings.
 
-Keys are kept in the macOS keychain, never in the database, the logs or what the model reads.
+Keys are kept in the keychain of the system, never in the database, the logs or what the model reads.
 
 ### Watched values
 
@@ -71,22 +91,30 @@ Myriad asks the source again, from every 15 minutes to once a week depending on 
 limit is reached, the goal is flagged and Core asks if the plan should be made again. The plan never changes
 by itself. Web pages cannot be watched.
 
-## Open the app
+## Install the app
 
-Open `app/src-tauri/target/release/bundle/macos/Myriad.app` in Finder. You can drag it to
-Applications. It runs on this Mac without an Apple Developer account. On another Mac, macOS asks
-for approval in Privacy & Security first.
+| System | File | How |
+| --- | --- | --- |
+| Mac with Apple silicon, macOS 14.5 or later | `Myriad_0.8.0_aarch64.dmg` | Open it and drag Myriad to Applications |
+| Debian, Ubuntu and similar, 64-bit Intel or AMD | `Myriad_0.8.0_amd64.deb` | `sudo apt install ./Myriad_0.8.0_amd64.deb` |
+
+The Mac app is not signed with an Apple Developer account. On another Mac than the one that built it, macOS stops it the first
+time: open System Settings, Privacy & Security, and choose Open Anyway.
+
+On Linux the model runs on the graphics card through Vulkan, or on the processor if there is none, which is much
+slower. Reading text in images only works on a Mac.
 
 ## Build it
 
-Needs Xcode Command Line Tools, Node 24, [uv](https://docs.astral.sh/uv/) and Rust.
+Needs Node 24, [uv](https://docs.astral.sh/uv/) and Rust. On a Mac also Xcode Command Line Tools, and on Linux
+`libwebkit2gtk-4.1-dev librsvg2-dev patchelf file binutils`.
 
 ```bash
-(cd app && npm ci) && ./scripts/build_mac.sh
+(cd app && npm ci) && ./scripts/build_mac.sh    # or build_linux.sh
 ```
 
 The script downloads the pinned llama.cpp engine and checks it, runs the Python and interface tests,
-packages the backend, and builds the app.
+packages the backend, and builds the app and its installer in `app/src-tauri/target/release/bundle`.
 
 ## Develop
 
@@ -114,17 +142,16 @@ goals are saved.
 ## Working without a Mac
 
 GitHub runs the tests on Linux and macOS for every change, with a stand-in for the AI model. It also
-builds the Mac app, which is under Actions, in the latest run, for 7 days. It is not signed by a known
-developer, so macOS asks for approval the first time.
+builds both installers, which are under Actions, in the latest run, for 7 days.
 
 | Works anywhere | Needs a Mac |
 | --- | --- |
 | Backend and interface code, with their tests | Reading text in images |
-| Prompts and rules, checked with the stand-in | Building and trying the app itself (GitHub can build it) |
+| Prompts and rules, checked with the stand-in | Building and trying the Mac app (GitHub can build it) |
 | The interface in a browser, with a running backend | Checking answers with the real model: Apple silicon and about 24 GB of memory for Gemma |
 
 On Linux, set up and test the backend with `cd backend && uv sync && uv run pytest`, and the interface
-with `cd app && npm ci && npm test`. The app itself is not made for Linux yet.
+with `cd app && npm ci && npm test`.
 
 Never commit your own goals, files or the database. The examples in the tests are made up.
 
@@ -152,12 +179,15 @@ Never commit your own goals, files or the database. The examples in the tests ar
 | Ranges for time and cost, likelihoods, and settings for the simulation | `backend/myriad/config/estimates.py` |
 | The simulation | `backend/myriad/planning/simulate.py` |
 | Rules for which plan is recommended | `backend/myriad/planning/pick.py` |
+| Following a plan, and comparing it with what happened | `backend/myriad/planning/tracking.py` |
+| What earlier goals say about a new one | `backend/myriad/planning/learning.py`, with its limits in `config/learning.py` |
+| What an exported plan says, and how it looks | `app/src/exporting.ts`, `backend/myriad/export` |
 | Published figures that ship with the app, with sources | `backend/myriad/config/base_rates.json` |
 | llama.cpp engine (downloaded, not in git) | `vendor/engine` |
 | Mascot sketch | `design/core-mascot.html` |
-| Your data | `~/Library/Application Support/dev.roben.myriad` |
+| Your data | `~/Library/Application Support/dev.roben.myriad`, on Linux `~/.local/share/dev.roben.myriad` |
 | Downloaded models | `models` in the data folder, unless you choose another |
-| Logs | `~/Library/Logs/dev.roben.myriad` |
+| Logs | `~/Library/Logs/dev.roben.myriad`, on Linux `logs` in the data folder |
 
 To add a source, add a file with a `Connector` class in `backend/myriad/live/connectors`, with tests
 that use saved answers. It is found by itself. Its texts go in `app/src/locales`.

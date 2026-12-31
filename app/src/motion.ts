@@ -8,7 +8,8 @@ const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
  * itself is never delayed, and a new one skips to the end of the last.
  */
 export function change(update: () => void): void {
-  if (!document.startViewTransition || calm.matches || document.hidden) {
+  const safe = !(window as { __MYRIAD_NO_TRANSITIONS__?: boolean }).__MYRIAD_NO_TRANSITIONS__;
+  if (!safe || !document.startViewTransition || calm.matches || document.hidden) {
     update();
     return;
   }
