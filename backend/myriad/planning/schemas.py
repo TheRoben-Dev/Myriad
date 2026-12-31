@@ -791,6 +791,7 @@ class Forecast(BaseModel):
     history: list[Seen]  # the last part of it
     ahead: list[Ahead] = []
     until: date | None = None  # the last day of the forecast
+    has_deadline: bool = True
     whole_way: bool = True  # False if the deadline is further away than can be tested
     aim: float | None = None
     direction: Literal["at_least", "at_most"] | None = None

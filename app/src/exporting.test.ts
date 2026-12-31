@@ -90,7 +90,7 @@ const forecast: Forecast = {
   key: "a/b/c/d", label: "Money saved", unit: "SEK", file: "budget.csv", table: "budget", date_column: "month",
   value_column: "saved", only: [], rows: "all", each_period: "sum", counts: "total", period: "month",
   state: "chance", periods: 36, history: [{ start: "2026-11-01", value: 9000 }],
-  ahead: [{ start: "2027-01-01", low: 8000, middle: 9871, high: 11000 }], until: "2027-01-31", whole_way: true,
+  ahead: [{ start: "2027-01-01", low: 8000, middle: 9871, high: 11000 }], until: "2027-01-31", has_deadline: true, whole_way: true,
   aim: 100000, direction: "at_least", so_far: 5000, chance: { low: 0, middle: 0.01, high: 0.143 },
   method: "lightgbm", error: 812, simple_method: "average", simple_error: 1200, tried: ["lightgbm"], tests: 20,
   inside: 9, ranged: 11,
@@ -119,6 +119,12 @@ for (const [language, texts] of Object.entries({ en, sv })) {
       ...(["too_short", "gaps", "unreliable"] as const).map((state) => ({ state, ahead: [], chance: null, aim: null })),
       ...(["last", "trend", "season", "chronos"] as const).map((method) => ({ method, period: "year" as const })),
     ]) write(f);
+    // Nothing is said about a deadline that the user never gave.
+    for (const whole_way of [true, false]) {
+      const open = write({ has_deadline: false, whole_way, chance: null });
+      expect(open).toMatch(/has no deadline|har inget slutdatum/);
+      expect(open).not.toMatch(/further away|längre bort|too few numbers|för få siffror/);
+    }
     const file = planDocument(i18n.t, language, { ...saved, plan: { ...plan, forecasts: [forecast] } }, 0, null, "");
     expect(JSON.stringify(file)).toContain("Money saved");
   });

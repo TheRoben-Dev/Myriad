@@ -334,6 +334,18 @@ def test_a_deadline_further_away_than_can_be_tested(case, tmp_path):  # noqa: F8
     assert (found["whole_way"], found["until"], found["chance"]) == (False, "2027-02-28", None)
 
 
+def test_no_deadline_is_not_one_far_away(case, tmp_path):  # noqa: F811
+    set_goal(case, "Spend at most 1 500 kr per month on restaurants")
+    goal = PER_MONTH | {"deadline": {"kind": "none", "date": None, "amount": None, "unit": None}}
+    right = FOOD | {"only": ["restaurants"], "aim": "F1", "direction": "at_most"}
+    until = date(2026, 12, 12)
+    for text in (bank(until), bank(until).split("2025-09-", 1)[0].rsplit("\n", 1)[0] + "\n"):
+        seen = planned(case, tmp_path, text, pick(right), name="bank.csv", parse_goal=goal)
+        [found] = forecasts(seen)
+        assert (found["has_deadline"], found["whole_way"], found["aim"]) == (False, True, 1500)
+        assert found["chance"] is None
+
+
 def test_missing_months_are_not_zero(case, tmp_path):  # noqa: F811
     lines = monthly(36).splitlines()
     del lines[20]

@@ -971,6 +971,7 @@
     "chance_at_least": "Chans att nå {{aim}} till den {{date}} utan någon ändring",
     "chance_at_most": "Chans att ligga på {{aim}} eller mindre den {{date}} utan någon ändring",
     "notWholeWay": "Ditt slutdatum ligger längre bort än de här siffrorna kan prövas för, så prognosen slutar den {{date}} och ger ingen chans.",
+    "noDeadline": "Ditt mål har inget slutdatum, så prognosen slutar den {{date}} och ger ingen chans.",
     "noChance": "Det finns för få siffror att pröva en procentsats på, så ingen visas.",
     "none": {
       "too_short": "{{file}} täcker {{count}} hittills. Det är för lite att pröva en prognos på, så ingen visas.",

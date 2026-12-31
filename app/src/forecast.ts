@@ -58,7 +58,9 @@ export function writeForecast(t: TFunction, language: string, f: Forecast) {
     if (f.aim !== null) {
       result.push(t(`forecast.wanted_${f.direction}`, { aim: exact(f.aim) }));
     }
-    if (!f.whole_way) result.push(t("forecast.notWholeWay", { date: until }));
+    if (!f.has_deadline) {
+      if (f.aim !== null) result.push(t("forecast.noDeadline", { date: until }));
+    } else if (!f.whole_way) result.push(t("forecast.notWholeWay", { date: until }));
     else if (f.aim !== null && !f.chance) result.push(t("forecast.noChance"));
   } else {
     result.push(t(`forecast.none.${f.state}`, { file: f.file, count }));

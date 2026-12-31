@@ -542,7 +542,8 @@ def forecast(
     base = in_unit(so_far, picked) if so_far and total else None
     first = _next(chosen.start, period, size)
     about |= {
-        "until": _next(first, period, steps) - timedelta(days=1), "whole_way": steps == chosen.steps,
+        "until": _next(first, period, steps) - timedelta(days=1), "has_deadline": bool(understanding.deadline),
+        "whole_way": steps == chosen.steps or not understanding.deadline,
         "aim": in_unit(aim, picked) if aim else None, "direction": picked.direction if aim else None,
         "so_far": base, "method": result.method, "error": result.error,
         "simple_method": result.simple_method, "simple_error": result.simple_error, "tried": result.tried,

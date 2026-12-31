@@ -971,6 +971,7 @@
     "chance_at_least": "Chance to reach {{aim}} by {{date}} without any change",
     "chance_at_most": "Chance to be at {{aim}} or less by {{date}} without any change",
     "notWholeWay": "Your deadline is further away than these numbers can be tested for, so the forecast ends on {{date}} and gives no chance.",
+    "noDeadline": "Your goal has no deadline, so the forecast ends on {{date}} and gives no chance.",
     "noChance": "There are too few numbers to test a percentage on, so none is shown.",
     "none": {
       "too_short": "{{file}} covers {{count}} so far. That is too little to test a forecast on, so none is shown.",

@@ -416,6 +416,7 @@ export type Forecast = {
   ahead: { start: string; low: number; middle: number; high: number }[];
   until: string | null;
   /** False if the deadline is further away than can be tested. */
+  has_deadline: boolean;
   whole_way: boolean;
   aim: number | null;
   direction: "at_least" | "at_most" | null;
