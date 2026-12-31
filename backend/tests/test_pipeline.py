@@ -988,6 +988,28 @@ def test_risks_count_in_the_simulation(case):
     assert plan["risks"] and not plan["risks"][0]["effect"]["stops"]
 
 
+def test_a_risk_far_dearer_than_the_plan_is_asked_about_again(case):
+    two_ways(case, outline_plans="bad")
+    paid = PLAN | {"steps": [STEP | {"pays_for": "a new pump", "cost": "1000-10000"}]}
+    much = {"sizes": [SIZE | {"effect": "cost", "cost": "100000-1000000"}]}
+    less = {"sizes": [SIZE | {"effect": "cost", "cost": "1000-10000"}]}
+    for answers, tries, high in (
+        ([much, less], 2, 10_000),
+        (much, 3, 1_000_000),
+        (less, 1, 10_000),
+    ):
+        before = case.script.count("size_risks")
+        case.script.answers |= {"generate_plan": paid, "size_risks": answers}
+        plan = case.run("plan")["latest"]["plan"]
+        assert case.script.count("size_risks") == before + tries
+        assert plan["risks"][0]["effect"]["cost"]["high"] == high
+    # Nothing to compare with when the plan is free.
+    before = case.script.count("size_risks")
+    case.script.answers |= {"generate_plan": PLAN, "size_risks": much}
+    case.run("plan")
+    assert case.script.count("size_risks") == before + 1
+
+
 MATCH = {
     "rate": "B1", "about": "R1", "share_of": "it_does_not_happen", "fit": "close",
     "population": "Drivers", "period": "A year", "difference": "You practise more.",

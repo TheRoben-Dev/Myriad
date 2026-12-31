@@ -60,12 +60,15 @@ def _shift(ratios: list[float]) -> float:
 
 
 def correction(what: str, goals: list[PastGoal], *planned: float) -> Correction | None:
-    """`goals` in the order they ended, and what each way to reach the new goal is planned to take. Only
-    goals that can be compared with every way count. None if there are none."""
+    """`goals` in the order they ended, and what each way to reach the new goal is planned to take. A
+    goal counts if it is about as large as at least one of the ways, since doing it yourself and hiring
+    someone often differ many times over. None if there are none."""
     near = [
-        g for g in goals if all(p / SIZE_FACTOR <= g.planned <= p * SIZE_FACTOR for p in planned)
+        g
+        for g in goals
+        if any(p / SIZE_FACTOR <= g.planned <= p * SIZE_FACTOR for p in planned if p > 0)
     ]
-    if not near or min(planned) <= 0:
+    if not near:
         return None
     limit = math.log(RATIO_MAX)
     ratios = [max(-limit, min(limit, math.log(g.actual / g.planned))) for g in near]
@@ -152,9 +155,10 @@ class Past:
         if "ranges" not in self.use:
             return []
         found = []
-        if min(d.typical for d in days) >= DAYS_MIN:
+        # A quick way is not compared with anything, but does not stop the others.
+        if longer := [d.typical for d in days if d.typical >= DAYS_MIN]:
             goals = [g for f in self.finished if (g := _measured(f, "days"))]
-            found.append(correction("days", goals, *(d.typical for d in days)))
+            found.append(correction("days", goals, *longer))
         # A way with only known prices is not moved, so it does not count.
         guessed = [c.typical for c in costs if c.source == "estimate" and c.typical > 0]
         if guessed:

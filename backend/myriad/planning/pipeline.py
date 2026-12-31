@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from ..config.estimates import QUESTIONS_MAX, QUESTIONS_PER_ROUND, RUNS, SEED
+from ..config.estimates import COSTS, QUESTIONS_MAX, QUESTIONS_PER_ROUND, RISK_COST_MAX, RUNS, SEED
 from ..config.learning import NEW_RISKS_MAX
 from ..config.live import PAGES_PER_SEARCH, RESULTS_SHOWN, SEARCHES_MAX
 from ..inference.runtime import Runtime
@@ -25,6 +25,7 @@ from .calculate import (
     only_repeats_deadline,
     plenty_of_time,
     run_check,
+    size,
     steps_with_ranges,
     time_left,
 )
@@ -1411,9 +1412,9 @@ class Pipeline:
 
         def tidy(answer: RiskSizes) -> None:
             first = {s.risk: s for s in reversed(answer.sizes) if 1 <= s.risk <= len(risks)}
-            for size in first.values():
-                if size.same_cause_as is not None and not 1 <= size.same_cause_as < size.risk:
-                    size.same_cause_as = None
+            for one in first.values():
+                if one.same_cause_as is not None and not 1 <= one.same_cause_as < one.risk:
+                    one.same_cause_as = None
             answer.sizes = [first[n] for n in sorted(first)]
 
         def check(answer: RiskSizes) -> list[str]:
@@ -1427,6 +1428,18 @@ class Pipeline:
             ]
             return problems
 
+        planned = sum(s.cost.typical for s in draft.steps)
+
+        def too_dear(answer: RiskSizes) -> list[str]:
+            """Accepted if the model keeps to it, because an accident can cost more than a cheap plan."""
+            return [
+                f"Risk {s.risk}: {s.cost} is far more than the whole plan costs, which is about "
+                f"{prompts.number_text(round(planned))}. Choose only what the risk adds to that"
+                for s in answer.sizes
+                if s.effect in ("cost", "delay_and_cost")
+                and 0 < planned * RISK_COST_MAX < size(*COSTS[s.cost]).typical
+            ]
+
         generated = draft.generated
         plan_text = prompts.plan_text(generated.title, generated.approach, draft.steps)
         try:
@@ -1436,6 +1449,7 @@ class Pipeline:
                 prompts.SIZE_RISKS.format(currency=understanding.currency or "the user's currency"),
                 RiskSizes,
                 check=check,
+                wording=too_dear,
                 without=tidy,
             ).sizes
             # Choices from lists only, nothing that the user wrote.

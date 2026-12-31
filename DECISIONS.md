@@ -331,7 +331,13 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     when `WEBKIT_DISABLE_COMPOSITING_MODE` or `WEBKIT_DISABLE_DMABUF_RENDERER` was set, and both are common advice for NVIDIA.
 125. **The model says for every earlier goal if it is similar,** and names the kind of work first. Asked for a list, Gemma went
     by the room: 34 of 90 right ones were found, against 88 of 90 this way, with as many wrong ones.
-126. **All ways in a plan are adjusted alike,** by goals that can be compared with every one of them, or not at all. One way had been
-    made dearer and the other not, which could change what is recommended.
+126. **All ways in a plan are adjusted alike,** by goals that are about as large as at least one of them. One way had been made dearer
+    and the other not, which could change what is recommended. Asking for goals close to every way left almost no plan adjusted,
+    because doing it yourself and hiring someone often differ five to ten times.
 127. **Offers are for the same thing when the shorter name fits in the longer,** without words such as "total" and "including work". The
     prices must not be more than three times apart then, and a price for only the material is another thing.
+128. **A risk that costs over ten times the whole plan is asked about again,** up to twice, and then accepted. The model had sized
+    "dearer than expected" for a small job at a hundred thousand or more. Code does not lower it, because an accident can cost far
+    more than a cheap plan.
+129. **What a page's fact is called may have numbers from its address, the goal or the question.** A price was dropped because the
+    shop's name had a "two" in it.

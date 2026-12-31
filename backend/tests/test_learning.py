@@ -193,26 +193,40 @@ def test_one_strange_goal_does_not_decide():
     assert found.factor < 1.2
 
 
-def test_a_goal_must_be_comparable_with_every_way():
+def test_a_goal_must_be_about_as_large_as_one_of_the_ways():
     goals = past(*[1.4] * 6)
-    assert correction("cost", goals, 30, 60).state == "used"
-    assert correction("cost", goals, 30, 400) is None
+    alone = correction("cost", goals, 30)
+    assert alone.state == "used"
+    assert correction("cost", goals, 30, 4000) == correction("cost", goals, 4000, 30, 0) == alone
+    assert correction("cost", goals, 3000, 4000) is None
 
 
-def test_all_ways_get_the_same_adjustment(case):
+@pytest.mark.parametrize(
+    "other",
+    [
+        WEEKS | {"cost": "100-1000"},
+        # Doing it yourself, beside a firm that is many times dearer.
+        WEEKS | {"cost": "100000-1000000"},
+        # Or one that is done within the day.
+        WEEKS | {"duration": "hours", "cost": "10000-100000"},
+    ],
+)
+def test_all_ways_get_the_same_adjustment(case, other):
     earlier(case, ["reached"] * 5, cost=5000)
+    drafts = [PLAN | {"steps": [WEEKS, WEEKS]}, PLAN | {"steps": [other]}]
     ways = OUTLINES | {"plans": [WAY, OTHER_WAY]}
-    for cost, state in (("100-1000", "used"), ("100000-1000000", None)):
-        drafts = [
-            PLAN | {"steps": [WEEKS, WEEKS]},
-            PLAN | {"steps": [WEEKS] * 3 + [WEEKS | {"cost": cost}]},
-        ]
-        seen = plan(case, "Renovate the kitchen", outline_plans=ways, generate_plan=drafts)
-        both = [seen["latest"]["plan"], *seen["latest"]["plan"]["others"]]
-        assert len(both) == 2
-        found = [{c["what"]: (c["state"], c["factor"]) for c in w["corrections"]} for w in both]
-        assert found[0] == found[1]
-        assert found[0]["days"][0] == "used" and found[0].get("cost", [None])[0] == state
+    seen = plan(case, "Renovate the kitchen", outline_plans=ways, generate_plan=drafts)
+    both = [seen["latest"]["plan"], *seen["latest"]["plan"]["others"]]
+    assert len(both) == 2
+    one, two = ({c["what"]: (c["state"], c["factor"]) for c in w["corrections"]} for w in both)
+    assert one == two and {what: c[0] for what, c in one.items()} == {
+        "days": "used",
+        "cost": "used",
+    }
+    for way in both:
+        for what in ("days", "cost"):
+            ratio = way[f"total_{what}"]["typical"] / way[f"plain_{what}"]["typical"]
+            assert ratio == pytest.approx(one[what][1], rel=0.02)
 
 
 def test_new_ranges_follow_the_history(case):
