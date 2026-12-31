@@ -288,8 +288,17 @@ class Critique(Answer):
     hidden_assumptions: list[Text] = Field(max_length=4)
 
 
+class ComparedGoal(Answer):
+    number: int
+    work: str
+    alike: bool
+
+
 class SimilarGoals(Answer):
-    alike: list[int] = Field(max_length=15)
+    """The kind of work comes first, because the model then judges by it."""
+
+    new_work: str
+    earlier: list[ComparedGoal] = Field(max_length=15)
 
 
 class LessonHere(Answer):

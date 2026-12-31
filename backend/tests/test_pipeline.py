@@ -91,7 +91,7 @@ GOOD = {
 
 
 STEP_OF = {
-    "alike": "recall", "lessons": "use_lessons",
+    "new_work": "recall", "lessons": "use_lessons",
     "plans": "outline_plans", "sizes": "size_risks", "matches": "match_rates",
     "purpose": "harm", "hidden": "split", "choice": "weigh_options", "amounts": "amounts",
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
@@ -112,7 +112,7 @@ class Script:
         }
         self.model_id, self.state = "test-model", "loaded"
         self.asked: list[tuple[str, list[dict]]] = []
-        self.block = False
+        self.block = self.exact = False
 
     def chat(self, messages, *, schema, cancelled, **_):
         fields = {*schema["properties"]}
@@ -136,6 +136,11 @@ class Script:
         answer = self.answers[name]
         if isinstance(answer, list):
             answer = answer.pop(0)
+        if name == "recall" and not self.exact and isinstance(answer, dict):
+            count = (
+                messages[1]["content"].split("<earlier>")[1].split("</earlier>")[0].count("\n") - 1
+            )
+            answer = answer | {"earlier": answer["earlier"][:count]}
         if name == "amounts":
             answer = {"comparisons": []} | answer
         if name == "find_gaps":

@@ -59,10 +59,13 @@ def _shift(ratios: list[float]) -> float:
     return sum(ratios) / (len(ratios) + HELD_BACK)
 
 
-def correction(what: str, goals: list[PastGoal], planned: float) -> Correction | None:
-    """`goals` in the order they ended. None if there is nothing to compare with."""
-    near = [g for g in goals if planned / SIZE_FACTOR <= g.planned <= planned * SIZE_FACTOR]
-    if not near or planned <= 0:
+def correction(what: str, goals: list[PastGoal], *planned: float) -> Correction | None:
+    """`goals` in the order they ended, and what each way to reach the new goal is planned to take. Only
+    goals that can be compared with every way count. None if there are none."""
+    near = [
+        g for g in goals if all(p / SIZE_FACTOR <= g.planned <= p * SIZE_FACTOR for p in planned)
+    ]
+    if not near or min(planned) <= 0:
         return None
     limit = math.log(RATIO_MAX)
     ratios = [max(-limit, min(limit, math.log(g.actual / g.planned))) for g in near]
@@ -142,20 +145,25 @@ class Past:
     similar: list[Finished] = field(default_factory=list)
     use: frozenset[str] = frozenset()
 
-    def corrections(self, days: Range, cost: Range, currency: str | None) -> list[Correction]:
+    def corrections(
+        self, days: list[Range], costs: list[Range], currency: str | None
+    ) -> list[Correction]:
+        """One for time and one for cost, for all ways to reach the goal."""
         if "ranges" not in self.use:
             return []
         found = []
-        if days.typical >= DAYS_MIN:
+        if min(d.typical for d in days) >= DAYS_MIN:
             goals = [g for f in self.finished if (g := _measured(f, "days"))]
-            found.append(correction("days", goals, days.typical))
-        if cost.source == "estimate" and cost.typical > 0:
+            found.append(correction("days", goals, *(d.typical for d in days)))
+        # A way with only known prices is not moved, so it does not count.
+        guessed = [c.typical for c in costs if c.source == "estimate" and c.typical > 0]
+        if guessed:
             goals = [
                 g
                 for f in self.finished
                 if f.plan.understanding.currency == currency and (g := _measured(f, "cost"))
             ]
-            found.append(correction("cost", goals, cost.typical))
+            found.append(correction("cost", goals, *guessed))
         return [c for c in found if c]
 
     def rate(self) -> OwnRate | None:

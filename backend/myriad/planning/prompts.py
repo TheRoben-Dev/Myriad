@@ -211,13 +211,17 @@ ONLY_AMOUNTS = (
 )
 
 # Only sent when there are finished goals of the user's.
-PICK_SIMILAR = """The user has finished some earlier goals. Choose those that are like the new one.
+# Going through every goal finds far more than asking for a list of the similar ones, and naming the kind of
+# work first keeps the model from going by the room or the words. Measured with Gemma 4 26B.
+PICK_SIMILAR = """The user has finished some earlier goals. Say for each of them if it is like the new one.
 
-- alike: the numbers of the earlier goals that ask the same kind of thing of a person as the new one, so
-  that how one of them went says something about the other. Two renovations are alike, and so are two
-  exams, two languages to learn or two races. A renovation and a race are not.
-- Judge what has to be done, not the words. The same place, person or amount does not make goals alike.
-- An empty list if none of them is. That is common."""
+- new_work: the kind of work that the new goal asks of a person, in a few words.
+- earlier: every earlier goal once.
+  number: its number.
+  work: the kind of work it asked, in a few words.
+  alike: true if the work is of the same kind, so that how it went says something about the new goal. Two
+  renovations are alike, whatever is renovated, and so are two exams, two languages to learn or two races.
+  A renovation and a race are not. The same place, person or amount does not make goals alike."""
 
 # Only sent with something from an earlier goal.
 ASK_FROM_LESSONS = """

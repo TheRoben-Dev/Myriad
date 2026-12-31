@@ -458,6 +458,7 @@ class Planner:
     def _compared_with(self, understanding: Understanding, goals: list[Finished]) -> dict:
         """What a choice of similar goals rests on. The same again needs no new choice."""
         return {
+            "asked": 2,  # goes up when the question changes, so that older choices are made again
             "goal": understanding.target,
             "earlier": [[g.track.project_id, g.plan.understanding.target] for g in goals],
         }

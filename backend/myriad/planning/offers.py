@@ -7,7 +7,13 @@ from .schemas import Dearer, Fact
 from .units import amount
 
 _SMALL = {"the", "a", "an", "of", "for", "on", "at", "from", "in", "på", "för", "av", "hos", "från", "i",
-          "en", "ett", "den", "det"}  # fmt: skip
+          "en", "ett", "den", "det", "and", "och", "with", "med", "inkl", "inklusive", "including", "incl",
+          "total", "totalt", "totala", "all", "allt", "hela", "whole"}  # fmt: skip
+# A price for the parts is not one for the whole job, but both together are.
+_WORK = {"work", "labour", "labor", "arbete", "arbetet", "arbets", "installation"}
+_PARTS = {"material", "materials", "materialet", "parts", "delar"}
+# A shorter name can also be another thing, such as a bag for a camera. Then the prices are far apart.
+_FAR_APART = 3
 
 
 def _seller(fact: Fact) -> str | None:
@@ -25,7 +31,20 @@ def _thing(fact: Fact) -> set[str]:
 
 def _same(one: Fact, other: Fact) -> bool:
     a, b = _thing(one), _thing(other)
-    return len(a & b) >= 0.6 * len(a | b)  # "price" alone on both is the same too
+    if _only_a_part(a) != _only_a_part(b):
+        return False
+    a, b = a - _WORK - _PARTS, b - _WORK - _PARTS
+    if not a or not b:
+        return a == b  # "price" alone on both is the same too
+    if len(a & b) >= 0.6 * len(a | b):
+        return True
+    near = max(one.value, other.value) <= _FAR_APART * min(one.value, other.value)
+    return near and len(a & b) >= 0.6 * min(len(a), len(b))
+
+
+def _only_a_part(words: set[str]) -> str | None:
+    work, parts = bool(words & _WORK), bool(words & _PARTS)
+    return None if work == parts else "work" if work else "parts"
 
 
 def dearer(ref: str | None, facts: list[Fact], payable: set[str]) -> Dearer | None:

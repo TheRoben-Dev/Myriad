@@ -2,15 +2,19 @@
 decides how it looks."""
 
 import contextlib
+import logging
 import os
 import re
-import tempfile
+import secrets
+import shutil
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 from ..models import ModelError
+
+log = logging.getLogger("myriad.export")
 
 Text = Annotated[str, Field(max_length=20_000)]
 
@@ -60,22 +64,24 @@ def save(document: Document, path: Path, kind: Kind) -> Path:
     from .pdf import pdf
 
     if not path.is_absolute():
-        raise ModelError("export_failed", "not a full path")
+        raise ModelError("export_failed")
     # Never another kind of file than the user chose, such as one that the system runs.
     if path.suffix.lower() != f".{kind}":
         path = path.with_name(f"{path.name}.{kind}")
         if path.exists():  # the save window asked about another name
-            raise ModelError("export_failed", f"{path.name} exists")
+            raise ModelError("export_failed")
     content = pdf(document) if kind == "pdf" else markdown(document).encode()
-    draft = None
+    # Made like any other new file, so it gets the rights that the user's files usually have.
+    draft = path.with_name(f".myriad-{secrets.token_hex(6)}")
     try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".myriad-", delete=False) as file:
-            draft = file.name
+        with draft.open("xb") as file:
             file.write(content)
+        if path.exists():
+            shutil.copymode(path, draft)
         os.replace(draft, path)
     except OSError as error:
-        if draft:
-            with contextlib.suppress(OSError):
-                os.unlink(draft)
-        raise ModelError("export_failed", str(error)) from error
+        with contextlib.suppress(OSError):
+            draft.unlink()
+        log.warning("A plan could not be saved: %s", error.strerror or type(error).__name__)
+        raise ModelError("export_failed") from error
     return path

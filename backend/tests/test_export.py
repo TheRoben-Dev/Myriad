@@ -75,7 +75,7 @@ def test_the_file_is_whole_or_untouched(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", lambda *_: (_ for _ in ()).throw(PermissionError("open")))
     with pytest.raises(ModelError) as error:
         save(PLAN, path, "md")
-    assert error.value.code == "export_failed"
+    assert (error.value.code, error.value.detail) == ("export_failed", "")
     assert path.read_text() == "old" and [f.name for f in tmp_path.iterdir()] == ["plan.md"]
     monkeypatch.undo()
     assert save(PLAN, path, "md") == path and path.read_text().startswith("# Måla")
@@ -92,4 +92,7 @@ def test_only_the_chosen_kind_is_written(tmp_path):
     with pytest.raises(ModelError):
         save(PLAN, tmp_path.relative_to("/") / "plan.md", "md")
     made = save(PLAN, tmp_path / "other.pdf", "pdf")
-    assert not stat.S_IMODE(made.stat().st_mode) & 0o077
+    (tmp_path / "usual").touch()
+    assert made.stat().st_mode == (tmp_path / "usual").stat().st_mode
+    made.chmod(0o600)
+    assert stat.S_IMODE(save(PLAN, made, "pdf").stat().st_mode) == 0o600

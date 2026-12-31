@@ -6,10 +6,13 @@ import pytest
 from test_pipeline import (
     CHOICE,
     CRITIQUE,
+    OTHER_WAY,
+    OUTLINES,
     PARSED,
     PLAN,
     STEP,
     TODAY,
+    WAY,
     case,  # noqa: F401 - a shared fixture
     choose,
 )
@@ -27,6 +30,15 @@ WEEKS = STEP | {
 RISK = CRITIQUE["risks"][0]
 
 
+def similar(*alike, total=15):
+    """The model's answer. The stand-in cuts it to the goals there are."""
+    earlier = [{"number": n, "work": "building", "alike": n in alike} for n in range(1, total + 1)]
+    return {"new_work": "building", "earlier": earlier}
+
+
+NONE = similar()
+
+
 def plan(case, target="Renovate the kitchen", **answers):
     """A new goal with a plan of two steps that take weeks."""
     case.id = str(case.store.create_project(NewProject(goal=target)).id)
@@ -37,7 +49,7 @@ def plan(case, target="Renovate the kitchen", **answers):
         },
         "find_gaps": {"questions": []}, "check_numbers": {"checks": []},
         "generate_plan": PLAN | {"steps": [WEEKS, WEEKS | {"after": [1]}]},
-        "recall": {"alike": []},
+        "recall": NONE,
     } | answers  # fmt: skip
     case.run("understand")
     case.run("questions")
@@ -181,6 +193,28 @@ def test_one_strange_goal_does_not_decide():
     assert found.factor < 1.2
 
 
+def test_a_goal_must_be_comparable_with_every_way():
+    goals = past(*[1.4] * 6)
+    assert correction("cost", goals, 30, 60).state == "used"
+    assert correction("cost", goals, 30, 400) is None
+
+
+def test_all_ways_get_the_same_adjustment(case):
+    earlier(case, ["reached"] * 5, cost=5000)
+    ways = OUTLINES | {"plans": [WAY, OTHER_WAY]}
+    for cost, state in (("100-1000", "used"), ("100000-1000000", None)):
+        drafts = [
+            PLAN | {"steps": [WEEKS, WEEKS]},
+            PLAN | {"steps": [WEEKS] * 3 + [WEEKS | {"cost": cost}]},
+        ]
+        seen = plan(case, "Renovate the kitchen", outline_plans=ways, generate_plan=drafts)
+        both = [seen["latest"]["plan"], *seen["latest"]["plan"]["others"]]
+        assert len(both) == 2
+        found = [{c["what"]: (c["state"], c["factor"]) for c in w["corrections"]} for w in both]
+        assert found[0] == found[1]
+        assert found[0]["days"][0] == "used" and found[0].get("cost", [None])[0] == state
+
+
 def test_new_ranges_follow_the_history(case):
     earlier(case, ["reached"] * 5, cost=5000)
     seen = plan(case, "Renovate the kitchen")["latest"]["plan"]
@@ -219,7 +253,7 @@ def test_what_the_user_leaves_out_or_drops_does_not_count(case):
 @pytest.mark.parametrize(("alike", "total"), [([1, 2, 3, 4, 5], 5), ([2], 1), ([], None)])
 def test_similar_goals_are_counted(case, alike, total):
     earlier(case, ["reached", "missed", "reached", "partly", "reached"])
-    seen = plan(case, "Renovate the kitchen", recall={"alike": alike})["latest"]["plan"]
+    seen = plan(case, "Renovate the kitchen", recall=similar(*alike))["latest"]["plan"]
     rate = seen["own_rate"]
     assert (rate and rate["total"]) == total
     if total == 5:
@@ -234,16 +268,33 @@ def test_similar_goals_are_counted(case, alike, total):
 
 def test_a_goal_that_the_user_seldom_reaches_is_not_simply_feasible(case):
     earlier(case, ["missed"] * 6)
-    alike = {"alike": [1, 2, 3, 4, 5, 6]}
-    verdict = plan(case, "Renovate the kitchen", recall=alike)["latest"]["plan"]["verdict"]
+    verdict = plan(case, "Renovate the kitchen", recall=similar(1, 2, 3, 4, 5, 6))["latest"][
+        "plan"
+    ]["verdict"]
     assert (verdict["code"], verdict["source"]) == ("with_changes", "data")
     assert verdict["reasons"][0]["code"] == "few_reached"
     assert verdict["reasons"][0]["values"] == {"reached": 0, "total": 6}
 
 
+def test_every_earlier_goal_must_be_judged(case):
+    earlier(case, ["reached"] * 3)
+    wrong = similar(1, total=2)
+    wrong["earlier"][1]["number"] = 7
+    case.script.exact = True
+    count = case.script.count("recall")
+    seen = plan(case, "Renovate the kitchen", recall=[wrong, similar(1, 3, total=3)])
+    assert case.script.count("recall") == count + 2
+    assert seen["latest"]["plan"]["own_rate"]["total"] == 2
+    said = str([m for n, m in case.script.asked if n == "recall"][-1])
+    assert "There is no earlier goal 7" in said and "Earlier goal 3 is missing" in said
+    # After three tries, what it did answer is used.
+    seen = plan(case, "Renovate the hall", recall=wrong)
+    assert seen["latest"]["plan"]["own_rate"]["total"] == 1
+
+
 def test_similar_goals_are_only_chosen_again_when_something_is_new(case):
     earlier(case, ["reached"])
-    plan(case, "Renovate the kitchen", recall={"alike": [1]})
+    plan(case, "Renovate the kitchen", recall=similar(1))
     count = case.script.count("recall")
     case.run("plan")
     assert case.script.count("recall") == count
@@ -275,7 +326,7 @@ def new_risk(**more):
 
 def with_lesson(case, answer):
     earlier(case, ["reached"], surprises=["The wall was damp"])
-    answers = {"recall": {"alike": [1]}, "use_lessons": {"lessons": answer}}
+    answers = {"recall": similar(1), "use_lessons": {"lessons": answer}}
     return plan(case, "Renovate the bathroom", **answers)["latest"]["plan"]["risks"]
 
 
@@ -309,7 +360,7 @@ def test_a_lesson_is_checked(case, answer, count, marked):
 
 def test_a_risk_that_came_true_is_a_lesson(case):
     earlier(case, ["reached"], happened=[1])
-    plan(case, "Renovate the bathroom", recall={"alike": [1]}, use_lessons={"lessons": []})
+    plan(case, "Renovate the bathroom", recall=similar(1), use_lessons={"lessons": []})
     asked = next(m for n, m in reversed(case.script.asked) if n == "use_lessons")[1]["content"]
     assert "1. Unexpected bills (in: Renovate room a)" in asked
 
@@ -318,7 +369,7 @@ def test_a_choice_gets_lessons_but_no_share(case):
     earlier(case, ["reached"] * 5, surprises=["The buyer never came"])
     case.id = str(case.store.create_project(NewProject(goal="Keep or sell")).id)
     case.script.answers |= {
-        "recall": {"alike": [1, 2, 3, 4, 5]}, "use_lessons": {"lessons": [new_risk(covered_by=1)]},
+        "recall": similar(1, 2, 3, 4, 5), "use_lessons": {"lessons": [new_risk(covered_by=1)]},
         "critique_plan": CRITIQUE,
     }  # fmt: skip
     seen = choose(case)["latest"]["plan"]

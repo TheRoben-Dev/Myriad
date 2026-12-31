@@ -98,8 +98,15 @@ by itself. Web pages cannot be watched.
 | Mac with Apple silicon, macOS 14.5 or later | `Myriad_0.8.0_aarch64.dmg` | Open it and drag Myriad to Applications |
 | Debian, Ubuntu and similar, 64-bit Intel or AMD | `Myriad_0.8.0_amd64.deb` | `sudo apt install ./Myriad_0.8.0_amd64.deb` |
 
-The Mac app is not signed with an Apple Developer account. On another Mac than the one that built it, macOS stops it the first
-time: open System Settings, Privacy & Security, and choose Open Anyway.
+Both files are under Actions, in the latest run, for 7 days, or you can build them yourself.
+
+The Mac app is not signed with an Apple Developer account, so macOS stops a downloaded copy the first time:
+
+1. Open Myriad, and close the message that says it could not be checked.
+2. Open System Settings, Privacy & Security, scroll down, and choose Open Anyway beside Myriad.
+3. Confirm with your password. After that it opens as usual.
+
+A copy that you built on the same Mac opens at once.
 
 On Linux the model runs on the graphics card through Vulkan, or on the processor if there is none, which is much
 slower. Reading text in images only works on a Mac.

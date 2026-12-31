@@ -570,8 +570,15 @@ class Pipeline:
         cannot decide which ones count."""
         self._progress("recall")
 
-        def tidy(answer: SimilarGoals) -> None:
-            answer.alike = [n for n in answer.alike if 1 <= n <= len(earlier)]
+        every = {*range(1, len(earlier) + 1)}
+
+        def check(answer: SimilarGoals) -> list[str]:
+            seen = [g.number for g in answer.earlier]
+            problems = [f"There is no earlier goal {n}" for n in sorted({*seen} - every)]
+            problems += [f"Earlier goal {n} is missing" for n in sorted(every - {*seen})]
+            return problems + [
+                f"Earlier goal {n} is there twice" for n in every if seen.count(n) > 1
+            ]
 
         try:
             answer = self._ask(
@@ -579,16 +586,13 @@ class Pipeline:
                 prompts.earlier_goals(understanding, earlier),
                 prompts.PICK_SIMILAR,
                 SimilarGoals,
-                check=lambda a: [
-                    f"There is no earlier goal {n}" for n in a.alike if not 1 <= n <= len(earlier)
-                ],
-                without=tidy,
+                wording=check,  # after the last try, what it did answer is used
             )
         except ModelError as error:
             if error.code != "bad_answer":
                 raise
             return []
-        return sorted({n - 1 for n in answer.alike})
+        return sorted({g.number - 1 for g in answer.earlier if g.alike and g.number in every})
 
     # Interview
 
@@ -1058,10 +1062,7 @@ class Pipeline:
         rates, of_risks = self._match_rates(understanding, facts, allowed, drafts)
 
         budget = budget_of(facts)
-        variants = [
-            self._variant(draft, of_risks.get(n, {}), understanding, budget)
-            for n, draft in enumerate(drafts)
-        ]
+        variants = self._variants(drafts, of_risks, understanding, budget)
         best, picked_for = pick(variants)
         chosen = variants[best]
 
@@ -1551,53 +1552,64 @@ class Pipeline:
                 for_risks.setdefault(n, {}).setdefault(risk + 1, base_rate(match, rate, False))
         return [*for_goal.values()], for_risks
 
-    def _variant(
+    def _variants(
         self,
-        draft: Draft,
-        rates: dict[int, BaseRate],
+        drafts: list[Draft],
+        rates: dict[int, dict[int, BaseRate]],
         understanding: Understanding,
         budget: float | None,
-    ) -> Variant:
-        generated, critique = draft.generated, draft.critique
-        deadline, steps = understanding.deadline, draft.steps
+    ) -> list[Variant]:
+        left = time_left(understanding.deadline, self.today)
         risks = [
-            PlanRisk(**risk.model_dump(), effect=effect, lesson=draft.lessons.get(n))
-            for n, (risk, effect) in enumerate(
-                zip(
-                    critique.risks,
-                    effects(draft.sizes, critique.risks, rates, deadline, self.today),
-                    strict=True,
-                ),
-                1,
-            )
+            self._risks(draft, rates.get(n, {}), understanding) for n, draft in enumerate(drafts)
         ]
-        left = time_left(deadline, self.today)
-        outcome = plain = simulate(steps, risks, left, budget)
+        plain = [simulate(d.steps, r, left, budget) for d, r in zip(drafts, risks, strict=True)]
+        # The same for all, or the way that has more history would look dearer beside the others.
         corrections = self.past.corrections(
-            plain.total_days, plain.total_cost, understanding.currency
+            [p.total_days for p in plain], [p.total_cost for p in plain], understanding.currency
         )
         factors = {c.what: c.factor for c in corrections if c.state == "used"}
-        if factors:
-            # Everything that follows from the ranges is played again, so the chance fits them too.
-            steps = scaled(steps, factors.get("days", 1), factors.get("cost", 1))
-            outcome = simulate(steps, risks, left, budget)
-        return Variant(
-            # The names of the ways are made to tell them apart, so they are kept.
-            title=draft.name,
-            approach=generated.approach,
-            best_if=self._best_if(draft.outline.best_if) if draft.outline else None,
-            steps=steps,
-            total_days=outcome.total_days,
-            total_cost=outcome.total_cost,
-            chance=outcome.chance,
-            drivers=outcome.drivers,
-            risks=risks,
-            side_effects=critique.side_effects,
-            assumptions=critique.hidden_assumptions,
-            corrections=corrections,
-            plain_days=plain.total_days if "days" in factors else None,
-            plain_cost=plain.total_cost if "cost" in factors else None,
-        )
+        found = []
+        for draft, its_risks, before in zip(drafts, risks, plain, strict=True):
+            steps, outcome = draft.steps, before
+            if factors:
+                # What follows from the ranges is played again, so the chance fits them too.
+                steps = scaled(steps, factors.get("days", 1), factors.get("cost", 1))
+                outcome = simulate(steps, its_risks, left, budget)
+            about = [
+                c for c in corrections if c.what == "days" or before.total_cost.source == "estimate"
+            ]
+            shown = {c.what for c in about} & {*factors}
+            found.append(
+                Variant(
+                    # The names of the ways are made to tell them apart, so they are kept.
+                    title=draft.name,
+                    approach=draft.generated.approach,
+                    best_if=self._best_if(draft.outline.best_if) if draft.outline else None,
+                    steps=steps,
+                    total_days=outcome.total_days,
+                    total_cost=outcome.total_cost,
+                    chance=outcome.chance,
+                    drivers=outcome.drivers,
+                    risks=its_risks,
+                    side_effects=draft.critique.side_effects,
+                    assumptions=draft.critique.hidden_assumptions,
+                    corrections=about,
+                    plain_days=before.total_days if "days" in shown else None,
+                    plain_cost=before.total_cost if "cost" in shown else None,
+                )
+            )
+        return found
+
+    def _risks(
+        self, draft: Draft, rates: dict[int, BaseRate], understanding: Understanding
+    ) -> list[PlanRisk]:
+        risks = draft.critique.risks
+        found = effects(draft.sizes, risks, rates, understanding.deadline, self.today)
+        return [
+            PlanRisk(**risk.model_dump(), effect=effect, lesson=draft.lessons.get(n))
+            for n, (risk, effect) in enumerate(zip(risks, found, strict=True), 1)
+        ]
 
     def _amounts(
         self, understanding: Understanding, facts: list[Fact], situation: str

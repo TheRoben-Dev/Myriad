@@ -329,3 +329,9 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     start on other systems than the one it was made on.
 124. **With some graphics settings on Linux, pages change without a transition.** The web view crashed in a transition
     when `WEBKIT_DISABLE_COMPOSITING_MODE` or `WEBKIT_DISABLE_DMABUF_RENDERER` was set, and both are common advice for NVIDIA.
+125. **The model says for every earlier goal if it is similar,** and names the kind of work first. Asked for a list, Gemma went
+    by the room: 34 of 90 right ones were found, against 88 of 90 this way, with as many wrong ones.
+126. **All ways in a plan are adjusted alike,** by goals that can be compared with every one of them, or not at all. One way had been
+    made dearer and the other not, which could change what is recommended.
+127. **Offers are for the same thing when the shorter name fits in the longer,** without words such as "total" and "including work". The
+    prices must not be more than three times apart then, and a price for only the material is another thing.
