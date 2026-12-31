@@ -395,6 +395,42 @@ export type OwnRate = {
   enough: boolean;
 };
 
+/** Where the user's own numbers are heading if nothing changes. */
+export type Forecast = {
+  key: string;
+  label: string;
+  unit: string;
+  file: string;
+  table: string;
+  date_column: string;
+  value_column: string;
+  only: string | null;
+  rows: "all" | "in" | "out";
+  each_period: "sum" | "average" | "last" | "count";
+  /** The number at the deadline, or everything added up until then. */
+  counts: "level" | "total";
+  period: "day" | "week" | "month" | "year";
+  state: "chance" | "range" | "unreliable" | "too_short" | "gaps";
+  periods: number;
+  history: { start: string; value: number }[];
+  ahead: { start: string; low: number; middle: number; high: number }[];
+  until: string | null;
+  /** False if the deadline is further away than can be tested. */
+  whole_way: boolean;
+  aim: number | null;
+  direction: "at_least" | "at_most" | null;
+  so_far: number | null;
+  chance: { low: number; middle: number; high: number } | null;
+  method: string | null;
+  error: number | null;
+  simple_method: string | null;
+  simple_error: number | null;
+  tried: string[];
+  tests: number;
+  inside: number;
+  ranged: number;
+};
+
 /** The recommended way, with the verdict on the goal and the other ways. */
 export type Plan = Way & {
   verdict: Verdict;
@@ -420,6 +456,7 @@ export type Plan = Way & {
   do_nothing?: string | null;
   rates?: BaseRate[];
   own_rate?: OwnRate | null;
+  forecasts?: Forecast[];
   simulation?: { runs: number; seed: number } | null;
   understanding: Understanding;
   facts: Fact[];
@@ -454,6 +491,8 @@ export type ProjectDetail = {
   blocker_checks: Check[];
   versions: { version: number; verdict: VerdictCode; created_at: string }[];
   latest: SavedPlan | null;
+  /** Forecasts that the user has said are not about the goal. */
+  not_forecast: string[];
   track: Track | null;
 };
 
@@ -525,12 +564,15 @@ export type Model = {
       fits: boolean;
     }
   | { source: "import" }
+  /** Makes forecasts, and is never talked to. */
+  | { source: "forecaster"; repo: string; license: string; license_url: string }
 );
 
 export type Notice = { code: string; from?: number; to?: number | null };
 
 export type Models = {
   models: Model[];
+  forecaster: Model | null;
   runtime: {
     state: "unloaded" | "loading" | "loaded" | "unloading" | "error";
     model_id: string | null;
@@ -631,6 +673,8 @@ export const api = {
     }),
   saveLookups: (id: string, choices: LookupChoice[]) =>
     request<void>("PUT", `/projects/${id}/lookups`, choices),
+  leaveOutForecast: (id: string, key: string, leave_out: boolean) =>
+    request<void>("PUT", `/projects/${id}/forecasts`, { key, leave_out }),
   addLink: (id: string, url: string) => request<void>("POST", `/projects/${id}/links`, { url }),
   removeLookup: (id: string, number: number) =>
     request<void>("DELETE", `/projects/${id}/lookups/${number}`),

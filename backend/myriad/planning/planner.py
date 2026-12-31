@@ -130,7 +130,7 @@ class Planner:
                     "weigh_options", "generate_plan", "critique_plan", "estimate", "explain",
                 ]  # fmt: skip
             if kind == "plan" and self._can_forecast(project_id, understanding):
-                self._steps.insert(0, "forecast")
+                self._steps.insert(1, "forecast")  # after the numbers have been checked
             if kind == "plan" and not go_on:
                 self._steps = self._online_steps(project_id, look_up) + self._steps
             if kind != "understand" and self._new_files(project_id):

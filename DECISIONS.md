@@ -343,3 +343,31 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     shop's name had a "two" in it.
 130. **"Made 30% longer" is the change of each way's own total.** The steps of all ways are moved alike, but known times and prices, and
     what risks add, are not, so the total often changes less. Under 5% the note says that it hardly matters here.
+
+## Milestone 9: forecasting
+
+131. **Chronos-3 mini replaces Chronos-2, which the plan for this milestone named.** Amazon recommends the newer family instead. On
+    the model's page it does better in both general tests (40.3 against 35.5 and 33.5 against 30.2, higher is better), and the file is 93 MB
+    against 478 MB. It is one entry in `models.json`, and the other sizes of Chronos-3 can take its place.
+132. **Chronos runs in NumPy.** The published package needs PyTorch, which is larger than the rest of Myriad. One series and the
+    middle forecast need about 200 lines. They gave the same results as the published code on eight series, and the tests
+    compare a tiny made-up model with saved answers from that code.
+133. **LightGBM is built from source, without OpenMP.** The ready-made Mac build needs a library from Homebrew, which a user would
+    have to install. Histories this short gain nothing from several threads.
+134. **A model must beat four simple methods on the user's own past:** at least 5% closer, and closer in more than half of the tests.
+    Otherwise the simple one is used, and the plan says so.
+135. **Ranges come from the errors in the tests, not from the models.** Overlapping tests are counted as the number that would stand
+    side by side, and few tests give a wider range (Student's t). Each earlier range is checked with only what was known then. If under
+    6 of 10 held, no forecast is shown.
+136. **The chance is a range too** (Wilson's, as for the share of reached goals), because it rests on few tests.
+137. **The model picks the columns and code writes the query.** A wrong query looks as good as a right one. The model says what each series is
+    before it picks, and an aim in another unit, or per month against a total, is refused.
+138. **A forecast does not decide the verdict.** It is about doing nothing, and the verdict is about the plan. The model gets the numbers
+    without the chance, and is told that they show neither effects nor causes.
+139. **A period without rows is zero in a list of payments, and unknown in a table with a row for each period.** Unknown ones are filled in
+    from their neighbours if at most one in five is missing. Periods that have not ended are left out.
+140. **Months are tried before weeks and days,** because they even out what changes from day to day. An aim per week or month decides the period.
+141. **Not included:** forecasts of exchange rates and statistics, steering Chronos with text, and comparing a forecast with how it went.
+    Forecasts are stored as predictions, so the last can be added.
+142. **Known limit:** with little more than two years of months that both grow and follow the seasons, ranges are too narrow. In simulations they held
+    about 5 times of 10 instead of 8, because the tests never saw a whole year.

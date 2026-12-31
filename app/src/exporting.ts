@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { Fact, Range, SavedPlan, Track, Way } from "./api";
 import { factValue, longDate, money, percent } from "./format";
+import { writeForecast } from "./forecast";
 import { bestIf, reasonText, writeAdjusted, writeAmount, writeAmounts, writeFormula, writeShare } from "./words";
 
 /** One part of an exported file. The backend writes it as Markdown or PDF. */
@@ -87,6 +88,18 @@ export function planDocument(
       ]),
     );
     rows(plan.amounts.map((a) => [a.name, `${amount(a.value, a.unit)} = ${formula(a.formula)}`]));
+  }
+
+  if (plan.forecasts?.length) {
+    heading(t("forecast.title"));
+    text(t("forecast.note"), true);
+    for (const forecast of plan.forecasts) {
+      const words = writeForecast(t, language, forecast);
+      heading(forecast.label, 3);
+      text(words.result.join(" "));
+      text(words.chance && `${words.chanceOf}: ${words.chance}.`);
+      text(words.how.join(" "), true);
+    }
   }
 
   const own = plan.own_rate;

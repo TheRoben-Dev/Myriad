@@ -654,6 +654,8 @@ function Versions(props: {
         track={track}
         onFollow={(way) => onAct(() => api.follow(id, shown.version, way))}
         onMark={(step, on) => onAct(() => api.markStep(id, step, on))}
+        leftOut={data.not_forecast}
+        onLeaveOut={(key, out) => onAct(() => api.leaveOutForecast(id, key, out))}
       />
       <Known understanding={understanding} facts={facts} />
     </>

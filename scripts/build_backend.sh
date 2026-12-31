@@ -28,6 +28,7 @@ fi
   --collect-submodules duckdb \
   --collect-submodules myriad.live \
   --collect-data trafilatura \
+  --collect-all lightgbm \
   --add-data "myriad/export/fonts:myriad/export/fonts" \
   ${only_here[@]+"${only_here[@]}"} \
   --paths . launcher.py)

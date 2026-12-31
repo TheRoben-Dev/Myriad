@@ -14,6 +14,7 @@ import sys
 import threading
 from pathlib import Path
 
+import numpy as np
 import uvicorn
 
 from .api.app import create_app
@@ -23,6 +24,7 @@ from .db.plans import PlanStore
 from .db.store import Store
 from .files import reading
 from .files.shelf import Shelf
+from .forecast.methods import lightgbm
 from .hardware import detect
 from .inference.llama import LlamaBackend
 from .inference.runtime import Runtime
@@ -55,6 +57,8 @@ def main() -> int:
             *sorted(connectors()),
             f"rates:{len(listed_rates())}",
             f"statistics:{len(statistics())}",
+            # Runs it, because its library is a file of its own that a package can miss.
+            f"lightgbm:{len(lightgbm(np.arange(40.0) % 7, 3, 7))}",
         ]
         print(" ".join(names), flush=True)
         return 0

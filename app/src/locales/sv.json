@@ -157,7 +157,10 @@
     "folderNote": "En ny mapp används för nya nedladdningar. Modeller du redan har ligger kvar.",
     "import": "Importera en modellfil",
     "importNote": "Använd en GGUF-fil du redan har. Den ligger kvar där den är och kopieras inte.",
-    "importFilter": "Modellfiler"
+    "importFilter": "Modellfiler",
+    "forecasting": "Prognoser (valfritt)",
+    "forecastingNote": "Den här lilla modellen kan göra bättre prognoser av siffror i dina filer, till exempel sparande eller vikt. Utan den använder Myriad enklare metoder. Den används bara där den var bättre på dina egna tidigare siffror, och den körs på den här datorn.",
+    "factsForecasting": "{{size}} på disken, används bara medan en plan görs"
   },
   "problems": {
     "unknown_model": "Modellen finns inte i listan.",
@@ -353,7 +356,8 @@
       "look_up": "Slå upp det på nätet",
       "outline_plans": "Hitta olika vägar",
       "estimate": "Räkna på chanserna",
-      "recall": "Lär av dina tidigare mål"
+      "recall": "Lär av dina tidigare mål",
+      "forecast": "Gör en prognos av dina siffror"
     },
     "read_files": "Letar efter svar i dina filer…",
     "weigh_options": "Väger alternativen…",
@@ -365,7 +369,8 @@
       "generate_plan": "Skriver plan {{number}} av {{total}}…",
       "critique_plan": "Letar efter det som kan gå fel i plan {{number}} av {{total}}…"
     },
-    "recall": "Tittar på dina tidigare mål…"
+    "recall": "Tittar på dina tidigare mål…",
+    "forecast": "Tittar på vart dina siffror är på väg…"
   },
   "verdict": {
     "feasible": "Målet är genomförbart.",
@@ -955,5 +960,82 @@
     "after": "Efter steg",
     "note": "Obs",
     "footer": "Gjord med Myriad den {{date}}. Version {{version}}, modell {{model}}. En plan är ett stöd för ditt beslut, och intervallen är uppskattningar om ingen annan källa anges."
+  },
+  "forecast": {
+    "title": "Om du fortsätter som förut",
+    "note": "Beräknat från siffrorna i dina egna filer. Det visar vart de är på väg om inget ändras, inte vad planen leder till, och det säger inget om varför de är som de är.",
+    "level": "Den {{date}}: ungefär {{middle}}. Troligen mellan {{low}} och {{high}}.",
+    "total": "Sammanlagt till och med den {{date}}: ungefär {{middle}}. Troligen mellan {{low}} och {{high}}.",
+    "wanted_at_least": "Du vill ha minst {{aim}}.",
+    "wanted_at_most": "Du vill ha högst {{aim}}.",
+    "chance_at_least": "Chans att nå {{aim}} till den {{date}} utan någon ändring",
+    "chance_at_most": "Chans att ligga på {{aim}} eller mindre den {{date}} utan någon ändring",
+    "notWholeWay": "Ditt slutdatum ligger längre bort än de här siffrorna kan prövas för, så prognosen slutar den {{date}} och ger ingen chans.",
+    "noChance": "Det finns för få siffror att pröva en procentsats på, så ingen visas.",
+    "none": {
+      "too_short": "{{file}} täcker {{count}} hittills. Det är för lite att pröva en prognos på, så ingen visas.",
+      "gaps": "För många datum i {{file}} saknar siffra, så ingen prognos visas.",
+      "unreliable": "Intervallen i tidigare prognoser skulle ha varit för smala för de här siffrorna, så ingen visas."
+    },
+    "from": "{{each}} av ”{{value}}” efter ”{{date}}” i {{file}}: {{count}} i sin helhet.",
+    "only": "Bara raderna med ”{{only}}”.",
+    "rows_in": "Bara plussiffrorna.",
+    "rows_out": "Bara minussiffrorna, räknade som plus.",
+    "soFar": "Det du redan har, {{amount}}, är medräknat.",
+    "each": {
+      "sum": "Summan",
+      "average": "Medelvärdet",
+      "last": "Det senaste värdet",
+      "count": "Antalet rader"
+    },
+    "tests_one": "Myriad gick tillbaka till {{count}} tidigare punkt i dina siffror, dolde det som kom efter och försökte förutsäga det.",
+    "tests_other": "Myriad gick tillbaka till {{count}} tidigare punkter i dina siffror, dolde det som kom efter och försökte förutsäga det.",
+    "simple": "Den här metoden kom närmast: {{method}}. I slutet av prognosen låg den vanligen {{error}} fel.",
+    "fitted": "{{method}} kom närmast och låg vanligen {{error}} fel i slutet av prognosen. Den bästa enkla metoden låg {{other}} fel: {{simple}}.",
+    "lost": "{{models}} var inte klart bättre, så den enkla metoden används.",
+    "held": "Intervallet är så brett som de felen. Prövat på samma sätt skulle det ha hållit i {{inside}} av {{ranged}} fall. Målet är 8 av 10.",
+    "limits": "Något som aldrig har hänt i dina siffror, som ett nytt jobb eller ett nytt pris, finns inte med i prognosen.",
+    "method": {
+      "last": "det stannar på det senaste värdet",
+      "average": "det går tillbaka till medelvärdet för hela tiden",
+      "trend": "det ändras lika mycket som det har gjort i genomsnitt",
+      "season": "det gör som ett varv tidigare, till exempel förra året",
+      "lightgbm": "LightGBM",
+      "chronos": "Chronos"
+    },
+    "per": {
+      "day": "per dag",
+      "week": "per vecka",
+      "month": "per månad",
+      "year": "per år"
+    },
+    "period": {
+      "day": "Dag",
+      "week": "Vecka från",
+      "month": "Månad",
+      "year": "År"
+    },
+    "count": {
+      "day_one": "{{count}} dag",
+      "day_other": "{{count}} dagar",
+      "week_one": "{{count}} vecka",
+      "week_other": "{{count}} veckor",
+      "month_one": "{{count}} månad",
+      "month_other": "{{count}} månader",
+      "year_one": "{{count}} år",
+      "year_other": "{{count}} år"
+    },
+    "table": "Siffrorna som tabell",
+    "middle": "Siffra",
+    "range": "Troligen mellan",
+    "happened": "har hänt",
+    "until": "till slutet av {{date}}",
+    "aim": "Ditt mål",
+    "name": "Prognos",
+    "today": "I dag",
+    "legend": "Den prickade linjen är prognosen till den {{date}}, och det skuggade området är där det troligen hamnar.",
+    "leaveOut": "Det här handlar inte om mitt mål",
+    "leftOut": "Utelämnad. Den är borta nästa gång du gör planen.",
+    "takeBack": "Använd den ändå"
   }
 }

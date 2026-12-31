@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Range, Risk, SavedPlan, Track, Way } from "../api";
 import { Export } from "../components/Export";
+import { Forecasts } from "../components/Forecast";
 import { Corrected } from "../components/Learned";
 import { Timeline } from "../components/Timeline";
 import { Follow, StepMark } from "../components/Track";
@@ -21,6 +22,8 @@ export function PlanView(props: {
   track: Track | null;
   onFollow: (way: number) => void;
   onMark: (step: number, on: string | null) => Promise<void>;
+  leftOut: string[];
+  onLeaveOut: (key: string, out: boolean) => Promise<void>;
 }) {
   const { saved, track } = props;
   const { t, i18n } = useTranslation();
@@ -69,6 +72,9 @@ export function PlanView(props: {
       />
       {plan.summary && <p className="summary">{plan.summary}</p>}
       {plan.options?.length > 0 && <Options plan={plan} />}
+      {!!plan.forecasts?.length && (
+        <Forecasts forecasts={plan.forecasts} leftOut={props.leftOut} onLeaveOut={props.onLeaveOut} />
+      )}
       {(!!plan.rates?.length || plan.own_rate) && <Rates rates={plan.rates ?? []} own={plan.own_rate} />}
       {(ways.length > 1 || plan.do_nothing) && (
         <Ways

@@ -502,3 +502,30 @@ dd > .span { max-width: 380px; }
 .switches .option input { min-height: 24px; margin: 0; }
 @media (max-width: 760px) { .timeline li { grid-template-columns: 1fr; gap: 2px; } .scale { margin-left: 0 !important; } }
 .export .arrive { margin: 10px 0 0; }
+
+/* Where the user's own numbers are heading */
+.forecast { margin: 14px 0 22px; padding: 18px 22px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; animation: arrive var(--calm) var(--ease) backwards; }
+.forecast h3 { margin-top: 0; }
+.forecast p { margin: 0 0 8px; }
+.forecast .left-out { margin: 10px 0 0; }
+.forecast .left-out:empty { display: none; }
+.forecast button.plain { margin-top: 8px; padding-left: 0; }
+.chart { position: relative; margin: 14px 0 6px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.chart text { fill: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .band { fill: color-mix(in srgb, var(--violet) 24%, transparent); stroke: none; }
+.chart .coming { stroke-dasharray: 2 6; stroke-width: 3; }
+.chart .past { stroke-dasharray: none; }
+.chart .band, .chart .coming { animation: unfold 0.7s var(--ease) backwards; }
+.chart .grid { stroke: var(--line); }
+.chart .now, .chart .cross { stroke: var(--control); }
+.chart .aim { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 10 5; }
+.chart .aim-name { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--solid); stroke-width: 4px; }
+.chart .end { fill: var(--accent); stroke: var(--solid); stroke-width: 2; }
+.chart > p { font-size: 13px; }
+.tip { position: absolute; top: 14px; display: grid; padding: 6px 12px; background: var(--solid); border: 1px solid var(--control); border-radius: 12px; font-size: 13px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.forecast table { margin: 8px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.forecast th, .forecast td { padding: 3px 18px 3px 0; text-align: left; font-weight: 400; border-top: 1px solid var(--line); }
+.forecast thead th { color: var(--quiet); border: 0; }
+@keyframes unfold { from { opacity: 0; } }
