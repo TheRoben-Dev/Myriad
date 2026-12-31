@@ -12,7 +12,7 @@ from myriad.live.connectors.ecb import ECB as Bank
 from myriad.live.connectors.page import WebPage
 from myriad.live.connectors.searxng import SearXNG
 from myriad.planning.currencies import compares_without_rate
-from myriad.planning.evidence import _checked
+from myriad.planning.evidence import _checked, page_may_answer
 from myriad.planning.numbers import unsupported_words
 from myriad.planning.privacy import private_details
 from myriad.planning.schemas import Fact, FoundFact, Understanding
@@ -201,7 +201,7 @@ def test_an_old_fact_is_used_and_marked(online):
 
 def test_a_page_never_answers_for_the_user(online):
     use(online, network="automatic")
-    question = {"question": "What can you pay?", "name": "budget", "why": "It decides.",
+    question = {"question": "What can you pay?", "name": "the fee", "why": "It decides.",
                 "impact": "high", "input": "number", "options": [], "unit": "SEK", "role": "other"}  # fmt: skip
     online.script.answers |= {
         "find_gaps": {"questions": [question]},
@@ -576,3 +576,62 @@ def test_a_price_read_as_text_becomes_a_number(text, value):
     found = check(text, kind="text", text=text)
     assert found.value == value
     assert (found.input, found.unit) == (("number", "SEK") if value != text else ("text", None))
+
+
+# Prices in shops
+
+SHOPS = ("https://shop-one.example/table", "https://shop-two.example/table")
+
+
+def price(number, answers=None, label="price of the table"):
+    text = f"The table costs {number} SEK"
+    return FEE | {
+        "quote": text,
+        "label": label,
+        "number": number,
+        "unit": "SEK",
+        "answers": answers,
+    }
+
+
+@pytest.mark.parametrize("second", [13900, 12400])
+@pytest.mark.parametrize("answers", ["F2", "F3", None])
+def test_a_price_is_no_contradiction_of_the_budget_or_of_another_shop(online, answers, second):
+    use(online, network="automatic", search=None)
+    page = "<html><body><h1>Table</h1><p>The table costs {} SEK</p></body></html>"
+    online.web.pages = {SHOPS[0]: page.format(12400), SHOPS[1]: page.format(second)}
+    ask = {"why": "It decides.", "impact": "high", "input": "number", "options": [], "unit": "SEK"}
+    online.script.answers |= {
+        "find_gaps": {"questions": [
+            ask | {"question": "What is the most you can pay?", "name": "maximum amount",
+                   "role": "spending_limit"},
+            ask | {"question": "What is the price at shop-one.example?", "name": "price at shop-one",
+                   "role": "other"},
+        ]},
+        "find_facts": [{"facts": [price(12400, answers)]}, {"facts": [price(second, answers)]}],
+    }  # fmt: skip
+    online.run("understand")
+    online.run("questions")
+    online.answer((2, 15000), (3, None))
+    for url in SHOPS:
+        online.http.post(f"/projects/{online.id}/links", json={"url": url})
+    seen = online.run("plan")
+    budget, one, two = seen["facts"][1:]
+    assert (budget["value"], budget["status"], budget["source"]) == (15000, "known", "answer")
+    # The open question gets its answer, and both prices are used.
+    assert (one["value"], one["status"], one["source"]) == (12400, "known", "web")
+    assert (two["value"], two["status"], two["conflicts_with"]) == (second, "known", None)
+    assert "shop-two" in two["label"]
+
+
+def test_what_only_the_user_knows_is_not_answered_by_a_page():
+    def question(label, **more):
+        return Fact(
+            number=1, source="answer", status="unknown", label=label, input="number", **more
+        )
+
+    assert page_may_answer(question("Vad är priset i butiken?"), "shop-one.example")
+    assert not page_may_answer(question("What price do you want?"), "shop-one.example")
+    assert not page_may_answer(question("What is the maximum price?"), "shop-one.example")
+    assert not page_may_answer(question("Price", role="spending_limit"), "shop-one.example")
+    assert not page_may_answer(question("Price at shop-two.example?"), "shop-one.example")

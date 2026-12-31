@@ -160,6 +160,7 @@ class PickedSource(Answer):
     source: str  # such as W1 or S2
     place: str | None
     country: str | None  # where the place is
+    day: str | None  # when it happens outdoors
     reason: Text
 
 

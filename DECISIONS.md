@@ -271,6 +271,15 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     If that is missing or does not fit, the statistic is left out. The user's own country is only used when
     no place is named. Nothing is sent to find this out, and the country is shown before the user says yes.
 99. **"Before winter", written in winter, means the next one,** also when the model answers with today.
-100. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+100. **A price never contradicts a limit or another shop.** A price in a shop was taken for another answer to
+    "what can you pay at most" and lost to it, or replaced it. A limit is now only compared with. Prices in
+    two shops are both true, so both are kept, with the name of the website. Picking one source, as in 92, is
+    for sources that differ about the same thing. An open question about a price can be answered by a page,
+    but never one about the user.
+101. **The user's own source is always proposed when its name fits the goal.** The model often passed it
+    over for an average. It still chooses when only a place or a word such as "price" is the same.
+102. **The weather is for the day it happens** when the goal gives one besides the deadline. The model finds
+    the day, and code only uses it if it stands in the goal.
+103. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.

@@ -20,7 +20,7 @@ from .evidence import Source
 from .online import LookingUp, links_in
 from .pipeline import Pipeline
 from .schemas import Check, Fact, Lookup, Understanding, Verdict
-from .sources import Option, about, options
+from .sources import Option, about, day_named, options
 
 log = logging.getLogger("myriad.planning")
 
@@ -352,7 +352,10 @@ class Planner:
         found = options(understanding, today, language, self.country(), self.live.custom, known)
         # Which place it is about is only known when the model has chosen. A new date is a new question.
         if any(
-            i.kind == "weather" and i.key in known and i.until == understanding.deadline
+            i.kind == "weather"
+            and i.key in known
+            and i.until
+            and (i.until == understanding.deadline or day_named(understanding, i.until))
             for i in self.plans.lookups(project_id)
         ):
             found = [o for o in found if o.lookup["kind"] != "weather"]

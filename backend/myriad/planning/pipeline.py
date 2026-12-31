@@ -28,7 +28,7 @@ from .calculate import (
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
-from .evidence import Search
+from .evidence import Search, written_out
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
 from .periods import next_season, periods_in, time_given, too_short
@@ -709,8 +709,10 @@ class Pipeline:
         self, understanding: Understanding, facts: list[Fact], offered: list[Option]
     ) -> list[dict]:
         """Which of the offered sources would help. Without any, the model is not asked."""
+        sure = [o.lookup for o in offered if o.sure]
+        offered = [o for o in offered if not o.sure]
         if not offered:
-            return []
+            return sure
         self._progress("choose_searches")
         known = {o.ref: o for o in offered}
         told = [understanding.target, *understanding.success, *understanding.constraints]
@@ -775,7 +777,7 @@ class Pipeline:
         except ModelError as error:
             if error.code != "bad_answer":
                 raise
-            return []
+            return sure
         chosen = {}
         for picked in answer.sources:
             option, more = known[picked.source], {"reason": picked.reason}
@@ -785,9 +787,18 @@ class Pipeline:
                 option = in_country(option, where.pop(), self.language) or option
             if option.lookup["kind"] == "weather":
                 place = " ".join(picked.place.split())
-                more |= {"place": place, "until": understanding.deadline, "language": self.language}
+                until = self._day_in(picked.day, " ".join(told)) or understanding.deadline
+                more |= {"place": place, "until": until, "language": self.language}
             chosen.setdefault(picked.source, option.lookup | more)
-        return [*chosen.values()]
+        return [*sure, *chosen.values()]
+
+    def _day_in(self, day: str | None, text: str) -> date | None:
+        """The day that the model found, if it is still to come and written in the text."""
+        try:
+            found = date.fromisoformat(day or "")
+        except ValueError:
+            return None
+        return found if found >= self.today and written_out(found, text, numbers_in(text)) else None
 
     def pick_pages(self, query: str, reason: str | None, results: list[Result]) -> list[Result]:
         """The model only chooses numbers, so it cannot come up with an address of its own."""

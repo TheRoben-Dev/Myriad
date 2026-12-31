@@ -29,6 +29,7 @@ PICKED = {
             "source": "W1",
             "place": "Paris",
             "country": "France",
+            "day": None,
             "reason": "Rain would move it indoors.",
         }
     ]
@@ -143,7 +144,11 @@ def test_far_ahead_it_is_the_usual_weather(sources):
 
 @pytest.mark.parametrize("place", ["London", None, "12 Main Street"])
 def test_a_place_that_the_user_has_not_named_is_left_out(sources, place):
-    wrong = {"sources": [{"source": "W1", "place": place, "country": None, "reason": "It helps."}]}
+    wrong = {
+        "sources": [
+            {"source": "W1", "place": place, "country": None, "day": None, "reason": "It helps."}
+        ]
+    }
     sources.script.answers |= {"parse_goal": PICNIC, "choose_sources": wrong}
     sources.run("understand")
     seen = sources.run("plan")
@@ -152,7 +157,9 @@ def test_a_place_that_the_user_has_not_named_is_left_out(sources, place):
 
 def test_code_and_not_the_model_says_what_a_statistic_means(sources):
     picked = {
-        "sources": [{"source": "S1", "place": None, "country": None, "reason": "Prices rise."}]
+        "sources": [
+            {"source": "S1", "place": None, "country": None, "day": None, "reason": "Prices rise."}
+        ]
     }
     later = {"kind": "none", "date": None, "amount": None, "unit": None}
     sources.script.answers |= {
@@ -336,7 +343,13 @@ def test_an_even_chance_of_rain_is_said_in_words(rainy, words):
 )  # fmt: skip
 def test_a_statistic_is_for_the_country_where_it_happens(sources, goal, place, country, expected):
     none = {"kind": "none", "date": None, "amount": None, "unit": None}
-    picked = {"source": "S1", "place": place, "country": country, "reason": "It decides the cost."}
+    picked = {
+        "source": "S1",
+        "place": place,
+        "country": country,
+        "day": None,
+        "reason": "It decides the cost.",
+    }
     sources.script.answers |= {
         "parse_goal": PARSED | {"target": goal, "success": ["Done"], "deadline": none, "numbers": []},
         "choose_sources": {"sources": [picked]},
@@ -352,3 +365,43 @@ def test_words_with_another_meaning_offer_nothing():
     assert refs("Boka tak över huvudet i Paris", "sv", deadline=later) == []
     assert refs("Lägga nytt tak", "sv", deadline=later) == ["weather"]
     assert refs("Pay off my credit card in two years", deadline=later) == []
+
+
+@pytest.mark.parametrize(
+    ("target", "sure"),
+    [("Charge the car cheaply with the price of electricity in Stockholm", [True]),
+     ("Rent a flat in Stockholm", [False]), ("Compare the price of two cars", [False]),
+     ("Learn to play the guitar", [])],
+)  # fmt: skip
+def test_the_users_own_source_for_just_this_is_always_proposed(sources, target, sure):
+    source = CustomSource(id="abcdef0123", name="Electricity price Stockholm", url="https://a.example",
+                          path=["price"], unit="SEK")  # fmt: skip
+    sources.store.save_custom([source])
+    found = options(goal(target), TODAY, "en", "SE", [source])
+    assert [o.sure for o in found if o.lookup["kind"] == "custom"] == sure
+    none = {"kind": "none", "date": None, "amount": None, "unit": None}
+    sources.script.answers |= {
+        "parse_goal": PARSED | {"target": target, "success": ["Done"], "deadline": none, "numbers": []},
+        "choose_sources": {"sources": []},
+    }  # fmt: skip
+    sources.run("understand")
+    assert [i["kind"] for i in sources.run("plan")["lookups"]] == ["custom"] * (sure == [True])
+
+
+@pytest.mark.parametrize(
+    ("day", "until"),
+    [("2027-01-03", "2027-01-03"), ("2027-01-04", "2027-01-08"), ("soon", "2027-01-08"),
+     (None, "2027-01-08")],
+)  # fmt: skip
+def test_the_weather_is_for_the_day_it_happens(sources, day, until):
+    target = "Buy a camera. Hold an outdoor photo walk in Paris on 2027-01-03"
+    sources.script.answers |= {
+        "parse_goal": PICNIC | {"target": target},
+        "choose_sources": {"sources": [PICKED["sources"][0] | {"day": day}]},
+    }
+    # The date stands in the goal, so it is no made-up number.
+    with sources.store.db.connect() as conn:
+        conn.execute("UPDATE projects SET goal = ?", (target,))
+    sources.run("understand")
+    [lookup] = sources.run("plan")["lookups"]
+    assert lookup["until"] == until

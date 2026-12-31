@@ -269,3 +269,20 @@ def test_the_best_parts_of_a_long_file_are_read_in_order(calls):
     pages = [int(p.where) for g in groups for p in g]
     assert len(groups) <= calls + 1 and pages == sorted(pages) and {1, 12, 30} <= set(pages)
     assert all(sum(len(p.text) for p in g) <= 9000 for g in groups)
+
+
+def test_a_price_in_a_file_does_not_replace_the_budget(case, tmp_path):
+    question = QUESTION | {"question": "What is your budget?", "name": "budget", "unit": "SEK",
+                           "role": "spending_limit"}  # fmt: skip
+    quote = FOUND | {"quote": "Total: 148 000 kr", "number": 148000, "unit": "kr", "label": "the quote",
+                     "answers": "F2"}  # fmt: skip
+    case.script.answers |= {
+        "find_gaps": {"questions": [question]}, "find_facts": {"facts": [quote]}
+    }  # fmt: skip
+    case.run("understand")
+    case.run("questions")
+    case.answer((2, 120000))
+    case.attach(tmp_path / "quote.txt", "Total: 148 000 kr")
+    budget, found = case.run("plan")["facts"][1:]
+    assert (budget["value"], budget["status"]) == (120000, "known")
+    assert (found["value"], found["status"], found["conflicts_with"]) == (148000, "known", None)

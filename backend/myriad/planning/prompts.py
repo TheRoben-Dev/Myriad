@@ -313,6 +313,8 @@ CHOOSE_SOURCES = """These sources give current figures. Choose those that would 
   facts. null if none is named there. Then do not choose the weather. Never guess one.
 - country: the country that the place is in, in English, such as "Denmark" for Roskilde. null if place
   is null.
+- day: only for the weather, and only if the goal gives the day of what happens outdoors as well as
+  another deadline. Then that day as YYYY-MM-DD. Else null.
 - reason: one short sentence to the user on how it helps the plan. No technical words."""
 
 REVIEW_QUERIES = """These queries are about to be sent to a search service on the internet. Decide for

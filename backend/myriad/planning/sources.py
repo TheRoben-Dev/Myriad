@@ -22,7 +22,8 @@ from ..live.series import period_end
 from ..models import ModelError
 from ..region import currency_in
 from .currencies import RATE_LABEL
-from .evidence import in_language
+from .evidence import in_language, written_out
+from .numbers import numbers_in
 from .schemas import Evidence, Fact, Lookup, Online, Understanding, WeatherDay
 
 FILE = Path(__file__).parent.parent / "config" / "statistics.json"
@@ -40,6 +41,9 @@ _OUTDOORS = re.compile(
     r"plantera\w*|odla\w*|skörd\w*)\b",
     re.IGNORECASE,
 )
+
+
+_VAGUE = {"price", "prices", "cost", "costs", "today", "daily", "current", "value", "rate", "pris", "priset", "priser", "kostnad", "idag", "dagens", "aktuell", "aktuellt", "värde"}  # fmt: skip
 
 
 class Table(BaseModel):
@@ -104,6 +108,8 @@ class Option:
     lookup: dict
     # The goal names no country that code knows, so the user's own is only right if it names no place.
     home: bool = False
+    # The user's own source for just this. It is always proposed.
+    sure: bool = False
 
 
 def _names(statistic: Statistic, country: str, language: str) -> dict:
@@ -130,6 +136,12 @@ def _texts(understanding: Understanding) -> str:
             *understanding.matters,
         ]
     )
+
+
+def day_named(understanding: Understanding, day: date) -> bool:
+    """Whether the goal itself gives this day, besides the deadline."""
+    text = _texts(understanding)
+    return written_out(day, text, numbers_in(text))
 
 
 def countries_in(text: str) -> set[str]:
@@ -165,7 +177,7 @@ def options(
     until = understanding.deadline
     if until and until >= today and _OUTDOORS.search(text):
         what = (
-            "the forecast until the deadline"
+            "the forecast until that day"
             if (until - today).days < FORECAST_DAYS
             else "what the weather usually is at that time of the year"
         )
@@ -185,11 +197,19 @@ def options(
             found.append(Option(f"S{n}", f"{label}. {statistic.about['en']}", lookup, at_home))
     for n, source in enumerate(custom, 1):
         long = [w for w in re.findall(r"\w+", source.name.lower()) if len(w) > 3]
-        if any(
-            w.startswith(name) or name.startswith(w) for w in words if len(w) > 3 for name in long
-        ):
+        same = {
+            name
+            for name in long
+            for w in words
+            if len(w) > 3 and (w.startswith(name) or name.startswith(w))
+        }
+        if same:
+            # "Stockholm" or "price" alone does not say that it is about the same thing.
+            sure = any(w not in _VAGUE and not countries_in(w) for w in same)
             lookup = {"kind": "custom", "custom": source.id, "name": source.name}
-            found.append(Option(f"A{n}", f"the user's own source: {source.name}", lookup))
+            found.append(
+                Option(f"A{n}", f"the user's own source: {source.name}", lookup, sure=sure)
+            )
     known = set(known)
     return [
         o
