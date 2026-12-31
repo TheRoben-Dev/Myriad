@@ -42,6 +42,8 @@ class Settings(BaseModel):
     searxng_url: str | None = Field(default=None, max_length=300)
     # Local addresses are blocked for everything else.
     searxng_local: bool = False
+    # What Myriad may use from earlier goals. All of it stays on this computer.
+    learn: list[Literal["ranges", "rates", "lessons"]] = ["ranges", "rates", "lessons"]
     # Which services have a key in the keychain. The keys themselves are never stored here, and this
     # list cannot be changed through the settings.
     keys_saved: list[str] = []
@@ -64,6 +66,7 @@ class Project(BaseModel):
     stage: str = "new"
     verdict: str | None = None  # from the latest plan
     flagged: bool = False  # a watched value has reached its limit, and the user has not decided yet
+    track: dict | None = None  # how far the user has come with the plan, see planning/tracking.py
 
 
 class InstalledModel(BaseModel):

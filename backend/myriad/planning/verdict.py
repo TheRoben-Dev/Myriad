@@ -10,7 +10,8 @@ Rules are tried in order and the first that applies wins:
 3. undetermined: the model cannot tell, or too many important questions are unanswered,
    or the user has amounts in two currencies and there is no exchange rate.
 4. with_changes: a softer limit is broken, a middle estimate does not fit, the model says that
-   something must change, a published rate that fits well says that few succeed, or the risks that
+   something must change, a published rate that fits well says that few succeed, the user has reached
+   few of their own similar goals, or the risks that
    would stop the plan are likely even when read kindly.
 5. feasible.
 
@@ -31,6 +32,7 @@ from .schemas import (
     Chance,
     Check,
     Fact,
+    OwnRate,
     Range,
     Reason,
     Understanding,
@@ -132,9 +134,11 @@ def decide(
     chance: Chance | None = None,
     rates: list[BaseRate] | None = None,
     least: tuple[float, float] | None = None,
+    own: OwnRate | None = None,
 ) -> Verdict:
     """`no_rate` names the exchange rates that are missing between the user's own amounts. `rates` are
-    published ones for goals like this. `least` is the days and the cost if every step is at its lowest."""
+    published ones for goals like this. `least` is the days and the cost if every step is at its lowest.
+    `own` is how many similar goals the user has reached."""
     if found := blocker(understanding, checks, today):
         return found
 
@@ -168,7 +172,11 @@ def decide(
 
     def verdict(code: str, reasons: list[Reason], change: Reason | None = None, **more) -> Verdict:
         first = reasons[0].code if reasons else ""
-        source = {"check_broken": "calculated", "few_succeed": "base_rate"}.get(first, "estimate")
+        source = {
+            "check_broken": "calculated",
+            "few_succeed": "base_rate",
+            "few_reached": "data",
+        }.get(first, "estimate")
         return Verdict(code=code, source=source, reasons=reasons[:3], change=change, **more)
 
     # What was calculated from the user's own numbers always comes before opinions.
@@ -210,6 +218,10 @@ def decide(
         low, high = (1 - few.high, 1 - few.low) if few.opposite else (few.low, few.high)
         values = {"what": few.what, "low": low, "high": high}
         reasons = [Reason(code="few_succeed", values=values)]
+        return verdict("with_changes", reasons + opinions, suggested)
+    if own and own.enough and own.high < LEVELS[0]:
+        # The same, counted on the user's own goals.
+        reasons = [Reason(code="few_reached", values={"reached": own.reached, "total": own.total})]
         return verdict("with_changes", reasons + opinions, suggested)
     if chance and chance.level_high == "low":
         # Time and budget fit on their own, so it is the risks that would stop the plan.

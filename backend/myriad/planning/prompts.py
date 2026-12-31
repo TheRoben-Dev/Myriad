@@ -210,6 +210,37 @@ ONLY_AMOUNTS = (
     "enjoy the thing, its age and condition, or who else is affected"
 )
 
+# Only sent when there are finished goals of the user's.
+PICK_SIMILAR = """The user has finished some earlier goals. Choose those that are like the new one.
+
+- alike: the numbers of the earlier goals that ask the same kind of thing of a person as the new one, so
+  that how one of them went says something about the other. Two renovations are alike, and so are two
+  exams, two languages to learn or two races. A renovation and a race are not.
+- Judge what has to be done, not the words. The same place, person or amount does not make goals alike.
+- An empty list if none of them is. That is common."""
+
+# Only sent with something from an earlier goal.
+ASK_FROM_LESSONS = """
+- <earlier_goals> holds what surprised this user in earlier goals of theirs. If the same could happen here
+  and a fact about the user would show how to plan for it, ask for that fact, and say in why that it
+  happened before. Otherwise do not mention it. These things are about other goals, so they answer no
+  question about this one."""
+
+USE_LESSONS = """These things surprised the user in earlier goals of theirs. Decide what each one means for this
+plan.
+
+- lesson: its number. Every one once.
+- applies: true only if the same kind of thing could really happen in this plan. Many do not.
+- covered_by: the number of the risk that says the same already. Else null.
+- risk: only if it applies and no risk covers it, else null. A new risk, about this plan and not about the
+  earlier goal:
+  description, and cause as a sentence. affects: which people or things. step: the number of the step it
+  belongs to, or null for the whole plan. likelihood and impact: low, medium or high. That it happened once
+  does not make it likely. warning_sign: something the user could notice early. prevention: what to do
+  before. fallback: what to do if it happens anyway. reversible: whether the damage can be undone.
+- Do not write that something is impossible. Say what limits it.
+- Write no digits, except numbers that are in the facts."""
+
 SEARCH_WORDS = """The file is too long to read as a whole. Give up to 15 single words that are likely
 to stand near the information we need. Write them in the language of the file."""
 
@@ -764,6 +795,19 @@ def _reason(reason: Reason) -> str:
 
 def way_text(outline) -> str:
     return f"<this_way>\n{outline.title}. {outline.approach}\n</this_way>"
+
+
+def earlier_goals(understanding: Understanding, earlier: list[Understanding]) -> str:
+    def line(goal: Understanding) -> str:
+        return _data(goal.target + (f" ({' / '.join(goal.options)})" if goal.options else ""))
+
+    listed = "\n".join(f"{n}. {line(goal)}" for n, goal in enumerate(earlier, 1))
+    return f"<new_goal>\n{line(understanding)}\n</new_goal>\n<earlier>\n{listed}\n</earlier>"
+
+
+def lessons_text(lessons: list) -> str:
+    lines = [_data(f"{n}. {x.text} (in: {x.goal})") for n, x in enumerate(lessons, 1)]
+    return "<earlier_goals>\n" + "\n".join(lines) + "\n</earlier_goals>"
 
 
 def risks_text(risks: list) -> str:

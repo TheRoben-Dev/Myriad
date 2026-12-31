@@ -288,6 +288,23 @@ class Critique(Answer):
     hidden_assumptions: list[Text] = Field(max_length=4)
 
 
+class SimilarGoals(Answer):
+    alike: list[int] = Field(max_length=15)
+
+
+class LessonHere(Answer):
+    """What an earlier surprise means for this plan."""
+
+    lesson: int
+    applies: bool
+    covered_by: int | None  # a risk that says it already
+    risk: Risk | None
+
+
+class LessonsHere(Answer):
+    lessons: list[LessonHere] = Field(max_length=8)
+
+
 class RiskSize(Answer):
     risk: int
     only_too_little_money: bool
@@ -298,7 +315,7 @@ class RiskSize(Answer):
 
 
 class RiskSizes(Answer):
-    sizes: list[RiskSize] = Field(max_length=6)
+    sizes: list[RiskSize] = Field(max_length=8)
 
 
 class RateMatch(Answer):
@@ -526,6 +543,45 @@ class Likelihood(BaseModel):
     rate: BaseRate | None = None
 
 
+class PastGoal(BaseModel):
+    """What was planned for an earlier goal, and what it became. In days or money."""
+
+    id: str
+    goal: str
+    planned: float
+    actual: float
+
+
+class Correction(BaseModel):
+    """How the user's earlier goals move a new range. `factor` is what is used, and `usual` what the
+    goals themselves say."""
+
+    what: Literal["days", "cost"]
+    factor: float
+    usual: float
+    goals: list[PastGoal]
+    # Earlier plans that it was tried on, and for how many it came closer.
+    tested: int
+    closer: int
+    state: Literal["used", "too_few", "no_better", "as_planned"]
+
+
+class OwnRate(BaseModel):
+    """How many of the user's own similar goals were reached, and where the true share probably is."""
+
+    reached: int
+    total: int
+    low: float
+    high: float
+    goals: list[str]
+    enough: bool
+
+
+class Lesson(BaseModel):
+    goal: str
+    text: str
+
+
 class Effect(BaseModel):
     """What a risk does to the plan if it happens."""
 
@@ -553,6 +609,7 @@ class Check(BaseModel):
 
 class PlanRisk(Risk):
     effect: Effect | None = None  # missing in older plans
+    lesson: Lesson | None = None  # from an earlier goal of the user's
 
 
 class Dearer(BaseModel):
@@ -658,6 +715,10 @@ class Variant(BaseModel):
     risks: list[PlanRisk]
     side_effects: list[SideEffect]
     assumptions: list[str]
+    # What the user's own history has changed, and the ranges as they were without it.
+    corrections: list[Correction] = []
+    plain_days: Range | None = None
+    plain_cost: Range | None = None
 
 
 class Simulation(BaseModel):
@@ -682,6 +743,7 @@ class Plan(Variant):
     picked_for: list[Literal["likelier", "less_lasting", "cheaper", "faster", "close"]] = []
     do_nothing: str | None = None
     rates: list[BaseRate] = []  # about the goal itself
+    own_rate: OwnRate | None = None
     simulation: Simulation | None = None
     understanding: Understanding
     facts: list[Fact]

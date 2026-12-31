@@ -21,6 +21,7 @@ from ..planning.watching import Watcher
 from .live import live_routes
 from .models import model_routes
 from .plans import plan_routes
+from .tracks import track_routes
 from .watches import watch_routes
 
 APP_ORIGIN = "tauri://localhost"
@@ -76,6 +77,7 @@ def create_app(
     app.include_router(model_routes(library, runtime))
     app.include_router(plan_routes(planner.plans, planner, shelf, watcher))
     app.include_router(watch_routes(watcher))
+    app.include_router(track_routes(planner))
     app.include_router(live_routes(planner.live, store))
 
     @app.get("/health")
@@ -103,7 +105,8 @@ def create_app(
 
     @app.get("/projects")
     def list_projects() -> list[Project]:
-        return store.projects()
+        tracks = planner.tracks.summaries(planner.today())
+        return [p.model_copy(update={"track": tracks.get(p.id)}) for p in store.projects()]
 
     @app.post("/projects", status_code=201)
     def create_project(new: NewProject) -> Project:

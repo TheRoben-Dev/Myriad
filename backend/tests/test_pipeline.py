@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from myriad.api.plans import plan_routes
+from myriad.api.tracks import track_routes
 from myriad.api.watches import watch_routes
 from myriad.db.files import FileStore
 from myriad.db.plans import PlanStore
@@ -90,6 +91,7 @@ GOOD = {
 
 
 STEP_OF = {
+    "alike": "recall", "lessons": "use_lessons",
     "plans": "outline_plans", "sizes": "size_risks", "matches": "match_rates",
     "purpose": "harm", "hidden": "split", "choice": "weigh_options", "amounts": "amounts",
     "harm": "parse_goal", "questions": "find_gaps", "checks": "check_numbers",
@@ -149,7 +151,7 @@ class Case:
     def __init__(self, store):
         self.script, self.plans, self.store = Script(), PlanStore(store.db), store
         self.shelf = Shelf(FileStore(store.db), store.db.path.parent / "files")
-        self.web = FakeWeb()
+        self.web, self.today = FakeWeb(), TODAY
         self.live = Live(store.db, store.settings, FakeKeys(), self.web)
         self.planner = Planner(
             self.plans,
@@ -158,13 +160,15 @@ class Case:
             self.live,
             currency=lambda: "EUR",
             country=lambda: "SE",
-            today=lambda: TODAY,
+            today=lambda: self.today,
+            learn=lambda: store.settings().learn,
         )
         self.watcher = Watcher(store.db, self.planner, today=lambda: TODAY)
         self.id = str(store.create_project(NewProject(goal="Save 100 000 kr in 6 months")).id)
         app = FastAPI()
         app.include_router(plan_routes(self.plans, self.planner, self.shelf, self.watcher))
         app.include_router(watch_routes(self.watcher))
+        app.include_router(track_routes(self.planner))
         app.add_exception_handler(
             ModelError, lambda _, e: JSONResponse({"error": e.as_dict()}, status_code=409)
         )
