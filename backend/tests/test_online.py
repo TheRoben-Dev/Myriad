@@ -654,3 +654,21 @@ def test_what_only_the_user_knows_is_not_answered_by_a_page():
     assert not page_may_answer(question("What is the maximum price?"), "shop-one.example")
     assert not page_may_answer(question("Price", role="spending_limit"), "shop-one.example")
     assert not page_may_answer(question("Price at shop-two.example?"), "shop-one.example")
+
+
+def test_a_price_that_answers_no_question_is_still_a_fact(online):
+    use(online, network="automatic", search=None)
+    online.web.pages = {SHOPS[0]: "<html><body><p>The table costs 9800 SEK</p></body></html>"}
+    question = {"question": "Which table do you have now?", "name": "the table", "why": "It decides.",
+                "impact": "high", "input": "text", "options": [], "unit": None, "role": "other"}  # fmt: skip
+    online.script.answers |= {
+        "find_gaps": {"questions": [question]},
+        "find_facts": {"facts": [price(9800, "F2") | {"certain": False}]},
+    }
+    online.run("understand")
+    online.run("questions")
+    online.answer((2, None))
+    online.http.post(f"/projects/{online.id}/links", json={"url": SHOPS[0]})
+    asked_, found = online.run("plan")["facts"][1:]
+    assert (asked_["status"], asked_["value"]) == ("unknown", None)
+    assert (found["value"], found["status"], found["left_out"]) == (9800, "known", None)

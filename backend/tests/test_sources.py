@@ -363,6 +363,7 @@ def test_words_with_another_meaning_offer_nothing():
     later = date(2027, 6, 1)
     assert refs("Win the race for the student council in Uppsala", deadline=later) == []
     assert refs("Boka tak över huvudet i Paris", "sv", deadline=later) == []
+    assert refs("Ha en utomhusfest i Göteborg", "sv", deadline=later) == ["weather"]
     assert refs("Lägga nytt tak", "sv", deadline=later) == ["weather"]
     assert refs("Pay off my credit card in two years", deadline=later) == []
 

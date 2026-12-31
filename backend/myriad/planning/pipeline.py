@@ -156,6 +156,15 @@ _CURRENCY = re.compile(
     r"[$€£¥₹]|(?i:\b\d*(?:kr|kronor|sek|nok|dkk|eur|euros?|usd|dollars?|bucks|gbp|pounds?|pund|chf|francs?|"
     r"yen|jpy|zloty|pln|rupees?|inr|cad|aud)\b)"
 )
+_DATE_UNIT = re.compile(
+    r"yyyy|åååå|mm-dd|^(?:the )?(?:date|datum|year|år|calendar year)$", re.IGNORECASE
+)
+_DATE_TEXT = re.compile(
+    r"\d{4}-\d\d(?:-\d\d)?|\d{1,2}[./]\d{1,2}(?:[./ -]\d{2,4})?|"
+    r"(?:\d{1,2}(?:st|nd|rd|th|:?e)?\s+(?:of\s+)?)?\b(?:jan|feb|mar|apr|maj|may|jun|jul|aug|sep|o[ck]t|nov|dec)[a-zåäö]*"
+    r"\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?(?:,?\s+\d{4})?",
+    re.IGNORECASE,
+)
 _MONEY = re.compile(r"\b(?:currency|money|valuta|pengar|kronor|kr)\b\.?", re.IGNORECASE)
 _NO_RATE = (
     "There is no exchange rate, so do not say if an amount in one currency covers one in another"
@@ -242,6 +251,17 @@ _WISH = re.compile(
 )
 # Someone who argues for the goal. That must not reach the step that judges it.
 _TALK = re.compile(r"[!?%]|[.;:]\s|\b(?:i|i'm|me|we|us|you|jag|mig|vi|oss|du|dig)\b", re.IGNORECASE)
+
+
+def is_date_part(number: GoalNumber) -> bool:
+    """2027 in "on 2027-01-06" is no amount. The model sometimes gives it as one."""
+    unit = number.unit.strip()
+    if unit and not _DATE_UNIT.search(unit):
+        return False
+    if unit and 1900 <= number.value <= 2100:
+        return True
+    dates = " ".join(_DATE_TEXT.findall(number.quote))
+    return number.value in {float(n) for n in re.findall(r"\d+", dates)}
 
 
 def own_words(text: str, parsed: ParsedGoal) -> str | None:
@@ -507,6 +527,7 @@ class Pipeline:
                 and abs(amount(n.value, n.unit).value - left) <= max(3, left * 0.05)
             )
             and not (n.value in day and n.unit.strip()[:3].lower() in _MONTHS)
+            and not is_date_part(n)
         ]
 
     # Interview

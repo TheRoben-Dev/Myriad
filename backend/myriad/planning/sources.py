@@ -35,7 +35,7 @@ _OUTDOORS = re.compile(
     r"\b(?:outdoors?|outside|weather|hik(?:e|es|ing)|trek\w*|camp(?:ing)?|tent|picnic|barbecue|bbq|garden\w*|"
     r"marathon|race(?!\s+(?:for|to)\b)|cycl\w+|bike|sail\w*|kayak\w*|canoe\w*|ski(?:s|ing)?|climb\w*|beach|festival|fishing|"
     r"roof\w*|fence|fa[cç]ade|paint the (?:house|shed|barn)|plant(?:ing)?|harvest\w*|"
-    r"ute|utomhus|väder|vädret|vandr\w*|tält\w*|camp\w*|picknick\w*|grill\w*|trädgård\w*|maraton\w*|"
+    r"ute|utomhus\w*|väder|vädret|vandr\w*|tält\w*|camp\w*|picknick\w*|grill\w*|trädgård\w*|maraton\w*|"
     r"\w*lopp|\w*loppet|cykl\w+|cykel\w*|segl\w*|paddl\w*|kajak\w*|skid\w*|klättr\w*|strand\w*|"
     r"\w*festival\w*|fiske\w*|\w*tak(?!\s+över\s+huvud)|\w*taket|staket\w*|fasad\w*|måla (?:om )?(?:huset|stugan|ladan|förrådet)|"
     r"plantera\w*|odla\w*|skörd\w*)\b",

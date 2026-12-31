@@ -24,10 +24,10 @@ from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_season, periods_in, time_given, too_short
-from myriad.planning.pipeline import Pipeline
+from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
-from myriad.planning.schemas import Understanding
+from myriad.planning.schemas import GoalNumber, Understanding
 from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
@@ -1187,3 +1187,16 @@ def test_a_date_in_words_is_checked_like_one_in_digits():
     assert not unsupported("Den första mars, och i andra hand den tredje mars", allowed)
     assert not unsupported("Den andra butiken är den fjärde", allowed)
     assert 13 in numbers_in("before the thirteenth of March")
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "quote", "part"),
+    [(2027, "YYYY-MM-DD", "on 2027-01-06", True), (6, "", "on 2027-01-06", True),
+     (2027, "year", "den 9 januari 2027", True), (9, "", "den 9 januari 2027", True),
+     (15, "people", "15 people on 2027-01-06", False), (15, "", "15 people on 2027-01-06", False),
+     (2027, "year", "before 2027", True), (2027, "words", "2027 words", False), (2, "years", "in 2 years", False),
+     (1, "year", "within 1 year", False), (6, "SEK", "6 SEK on 6 January", False)],
+)  # fmt: skip
+def test_a_part_of_a_date_is_no_number_of_the_goal(value, unit, quote, part):
+    number = GoalNumber(label="x", value=value, unit=unit, quote=quote, role="other")
+    assert is_date_part(number) == part

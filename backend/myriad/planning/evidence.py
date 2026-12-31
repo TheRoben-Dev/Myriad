@@ -610,6 +610,9 @@ class Search:
             if wanted is None and item.input == "number" and not evidence.doubt:
                 # The user gave this page, and the number stands on it. The model has no doubt to name.
                 evidence.certain = True
+                target = next((f for f in facts if f.ref == item.answers), None)
+                if target and target.value is None and not page_may_answer(target, page.site):
+                    item.answers = None  # it is no answer to that question, but true in itself
             if item.answers:
                 target = next((f for f in facts if f.ref == item.answers), None)
                 if (
