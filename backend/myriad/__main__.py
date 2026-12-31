@@ -117,6 +117,7 @@ def main() -> int:
             currency=local_currency,
             country=local_country,
             learn=lambda: store.settings().learn,
+            forecaster=library.forecaster,
         )
         watcher = Watcher(db, planner)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

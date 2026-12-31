@@ -8,13 +8,17 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from ..config.estimates import COSTS, QUESTIONS_MAX, QUESTIONS_PER_ROUND, RISK_COST_MAX, RUNS, SEED
+from ..config.forecast import FORECASTS_MAX
 from ..config.learning import NEW_RISKS_MAX
 from ..config.live import PAGES_PER_SEARCH, RESULTS_SHOWN, SEARCHES_MAX
+from ..files.tables import BadQuery
+from ..forecast.methods import Method
+from ..inference.base import Cancelled
 from ..inference.runtime import Runtime
 from ..live.connectors.page import Page
 from ..live.search import Result
 from ..models import ModelError
-from . import prompts
+from . import prompts, series
 from .ask import ask
 from .calculate import (
     BadFormula,
@@ -54,6 +58,7 @@ from .schemas import (
     Deadline,
     Explanation,
     Fact,
+    Forecast,
     GeneratedPlan,
     GoalNumber,
     HarmReview,
@@ -62,7 +67,9 @@ from .schemas import (
     Outline,
     Outlines,
     ParsedGoal,
+    PickedForecasts,
     PickedPages,
+    PickedSeries,
     PickedSource,
     PickedSources,
     Plan,
@@ -260,6 +267,9 @@ class Draft:
         return f"{self.name}. {plan.approach}", " ".join(step.action for step in plan.steps)
 
 
+# The names of columns, groups and facts are checked against lists instead.
+NOT_TEXTS = {"series": "", "only": None, "aim": None, "so_far": None, "unit": ""}
+
 # Words that say nothing about what the goal is.
 _SMALL_WORDS = {
     "about", "actually", "after", "also", "before", "could", "every", "from", "have", "just",
@@ -336,10 +346,14 @@ class Pipeline:
         self.past = past or Past()
         # What could not be looked up, so that the plan does not take it for known.
         self.not_found: list[str] = []
+        # Where the user's own numbers are heading, for the plan.
+        self.forecasts: list[Forecast] = []
 
     def _situation(self, understanding: Understanding, facts: list[Fact]) -> str:
         missing = rates_missing(understanding, facts)
-        return prompts.situation(understanding, facts, self.today, self.not_found, missing)
+        text = prompts.situation(understanding, facts, self.today, self.not_found, missing)
+        shown = [f for f in self.forecasts if f.ahead]
+        return f"{text}\n{prompts.forecasts_text(shown)}" if shown else text
 
     def _ask(self, step: str, user: str, instructions: str, shape, stakes=(), facts=(), **options):
         """`facts` are written out where the model used their names, such as F2."""
@@ -990,12 +1004,80 @@ class Pipeline:
             return confirmed  # the model has compared it already
         return confirmed + always
 
+    # Forecast
+
+    def forecast(
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        found: list[series.Series],
+        models: Callable[[], dict[str, Method]],
+    ) -> list[Forecast]:
+        """The model points at what the goal depends on, and code calculates where it is heading. This is a
+        help, so without a usable answer the plan is made without it."""
+        self._progress("forecast")
+        by_ref = {s.ref: s for s in found}
+        allowed = supported_numbers(understanding, facts, self.today)
+
+        def wrong(picked: PickedSeries) -> list[str]:
+            problems = series.problems(picked, by_ref, facts)
+            return problems + invented(picked.model_copy(update=NOT_TEXTS), allowed)
+
+        def check(answer: PickedForecasts) -> list[str]:
+            helping = {j.series for j in answer.judged if j.helps}
+            return [p for picked in answer.forecasts for p in wrong(picked)] + [
+                f"{p.series} is in forecasts, but helps is not true for it"
+                for p in answer.forecasts
+                if p.series in by_ref and p.series not in helping
+            ]
+
+        def drop_wrong(answer: PickedForecasts) -> None:
+            helping = {j.series for j in answer.judged if j.helps}
+            for picked in answer.forecasts:
+                if wrong(picked):
+                    # Without something to compare with, the forecast itself can still be right.
+                    picked.aim = picked.direction = picked.so_far = None
+            answer.forecasts = [p for p in answer.forecasts if p.series in helping and not wrong(p)]
+
+        try:
+            answer = self._ask(
+                "forecast",
+                self._situation(understanding, facts) + "\n" + prompts.series_text(found),
+                prompts.PICK_FORECASTS,
+                PickedForecasts,
+                understanding.stakes,
+                facts,
+                check=check,
+                without=drop_wrong,
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return []
+        if not answer.forecasts:
+            return []
+        made, tested = [], models()
+        for picked in answer.forecasts[:FORECASTS_MAX]:
+            if self._cancelled.is_set():
+                raise Cancelled
+            one = by_ref[picked.series]
+            try:
+                result = series.forecast(picked, one, understanding, facts, self.today, tested)
+            except BadQuery as error:
+                log.info("a series could not be read: %s", type(error).__name__)
+                continue
+            if result and result not in made:
+                made.append(result)
+        return made
+
     def early_verdict(self, understanding: Understanding, checks: list[Check]) -> Verdict | None:
         return blocker(understanding, checks, self.today)
 
     def plan(self, understanding: Understanding, facts: list[Fact], checks: list[Check]) -> Plan:
         situation = self._situation(understanding, facts) + "\n" + prompts.checks_text(checks)
         allowed = supported_numbers(understanding, facts, self.today)
+        if shown := [f for f in self.forecasts if f.ahead]:
+            allowed |= numbers_in(prompts.forecasts_text(shown))
         for c in checks:
             for value in (c.needed, c.available):
                 allowed |= {value, round(value), float(prompts.number_text(value))}
@@ -1093,6 +1175,7 @@ class Pipeline:
             do_nothing=do_nothing,
             rates=rates,
             own_rate=None if understanding.options else self.past.rate(),
+            forecasts=self.forecasts,
             simulation=Simulation(runs=RUNS, seed=SEED),
             understanding=understanding,
             facts=facts,

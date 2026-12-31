@@ -98,7 +98,7 @@ STEP_OF = {
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
     "searches": "choose_searches", "queries.private": "review_queries", "pages": "pick_pages",
-    "facts": "find_facts", "sources": "choose_sources", "queries": "find_in_tables", "words": "search_words",
+    "judged": "forecast", "facts": "find_facts", "sources": "choose_sources", "queries": "find_in_tables", "words": "search_words",
 }  # fmt: skip
 
 

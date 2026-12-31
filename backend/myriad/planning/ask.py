@@ -69,6 +69,8 @@ def _fields(value, name=""):
                 "known_from",
                 "options",
                 "place",
+                "only",
+                "so_far",
             ):
                 yield from _fields(getattr(value, field), f"{name}.{field}".strip("."))
     elif isinstance(value, list):
@@ -109,6 +111,9 @@ def _write_out(value, names: dict[str, str]):
             "known_from",
             "rate",
             "about",
+            "series",
+            "only",
+            "so_far",
         ):
             setattr(value, field, written(old))
 

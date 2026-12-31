@@ -301,6 +301,34 @@ class SimilarGoals(Answer):
     earlier: list[ComparedGoal] = Field(max_length=15)
 
 
+class JudgedSeries(Answer):
+    """What the numbers are comes first, because the model then judges by it."""
+
+    series: str
+    about: str
+    helps: bool
+
+
+class PickedSeries(Answer):
+    """One series from the user's tables that the goal depends on, and how to count it."""
+
+    series: str
+    only: str | None  # one value of a column with groups
+    rows: Literal["all", "in", "out"]
+    each_period: Literal["sum", "average", "last", "count"]
+    counts: Literal["level", "total"]
+    label: Text
+    unit: str
+    aim: str | None
+    direction: Literal["at_least", "at_most"] | None
+    so_far: str | None
+
+
+class PickedForecasts(Answer):
+    judged: list[JudgedSeries] = Field(max_length=12)
+    forecasts: list[PickedSeries] = Field(max_length=2)
+
+
 class LessonHere(Answer):
     """What an earlier surprise means for this plan."""
 
@@ -710,6 +738,67 @@ class Driver(BaseModel):
     high: float
 
 
+class Seen(BaseModel):
+    """One period of the history. `start` is its first day."""
+
+    start: date
+    value: float
+
+
+class Ahead(BaseModel):
+    start: date
+    low: float
+    middle: float
+    high: float
+
+
+class ForecastChance(BaseModel):
+    """How likely the aim is to be reached. `middle` comes from the tests on the past, and the ends say how
+    much more or less it could be, because the tests are few."""
+
+    low: float
+    middle: float
+    high: float
+
+
+class Forecast(BaseModel):
+    """Where the user's own numbers are heading if nothing changes. It says nothing about what the plan
+    does to them."""
+
+    key: str  # the file, the table and its columns, to leave it out next time
+    label: str
+    unit: str
+    file: str
+    table: str
+    date_column: str
+    value_column: str
+    only: str | None = None
+    rows: Literal["all", "in", "out"]
+    each_period: Literal["sum", "average", "last", "count"]
+    counts: Literal["level", "total"]
+    period: Literal["day", "week", "month", "year"]
+    # chance: with a percentage. range: without one, because there is no aim or too few tests. unreliable: earlier forecasts would have been
+    # too sure, so none is shown. too_short, gaps: not enough numbers to try.
+    state: Literal["chance", "range", "unreliable", "too_short", "gaps"]
+    periods: int  # complete ones in the table
+    history: list[Seen]  # the last part of it
+    ahead: list[Ahead] = []
+    until: date | None = None  # the last day of the forecast
+    whole_way: bool = True  # False if the deadline is further away than can be tested
+    aim: float | None = None
+    direction: Literal["at_least", "at_most"] | None = None
+    so_far: float | None = None
+    chance: ForecastChance | None = None
+    method: str | None = None
+    error: float | None = None  # how far off it usually was at the last step
+    simple_method: str | None = None
+    simple_error: float | None = None
+    tried: list[str] = []  # the models that had to beat the simple method
+    tests: int = 0
+    inside: int = 0  # earlier ranges that held, of `ranged`
+    ranged: int = 0
+
+
 class Variant(BaseModel):
     """One way to reach the goal, with what code has calculated about it."""
 
@@ -753,6 +842,7 @@ class Plan(Variant):
     do_nothing: str | None = None
     rates: list[BaseRate] = []  # about the goal itself
     own_rate: OwnRate | None = None
+    forecasts: list[Forecast] = []
     simulation: Simulation | None = None
     understanding: Understanding
     facts: list[Fact]

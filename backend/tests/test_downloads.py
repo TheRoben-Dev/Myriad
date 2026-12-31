@@ -10,7 +10,7 @@ import pytest
 from conftest import wait_for, write_gguf
 
 from myriad.models import ModelError, downloads
-from myriad.models.catalog import Catalog, CatalogModel
+from myriad.models.catalog import Catalog, CatalogModel, Forecaster
 from myriad.models.downloads import CHUNK, Download
 from myriad.models.library import Library
 
@@ -297,3 +297,31 @@ def test_storage_folder(library, tmp_path):
     assert (other / "tiny.gguf").exists()
     library.set_folder(None)
     assert library.folder == library.default_folder
+
+
+def test_the_forecasting_model_is_kept_apart(store, tmp_path, monkeypatch, source):
+    helper = Forecaster(
+        id="chronos", name="Chronos", repo="a/b", filename="chronos.safetensors",
+        published_as="model.safetensors", revision="0" * 40, size=len(source.data),
+        sha256=hashlib.sha256(source.data).hexdigest(), license="MIT", license_url="https://e.org",
+    )  # fmt: skip
+    assert helper.url.endswith("/resolve/" + "0" * 40 + "/model.safetensors")
+    monkeypatch.setattr(Forecaster, "url", source.url)
+    catalog = Catalog(version=1, checked="", engine="", models=[], forecaster=helper)
+    library = Library(store, catalog, tmp_path / "models")
+    assert library.forecaster() is None
+    library.download("chronos")
+    path = wait_for(library.forecaster)
+    assert path == tmp_path / "models/chronos.safetensors" and path.read_bytes() == source.data
+    assert store.models() == []  # it is not one that can be loaded and talked to
+    wait_for(lambda: library.downloads["chronos"].state == "finished")
+    library.download("chronos")
+    assert len(source.requests) == 1
+    # Another version in a later Myriad is not mixed up with this one.
+    other = helper.model_copy(update={"filename": "chronos-4.safetensors"})
+    assert (
+        Library(store, catalog.model_copy(update={"forecaster": other}), tmp_path).forecaster()
+        is None
+    )
+    library.delete("chronos")
+    assert not path.exists() and library.forecaster() is None

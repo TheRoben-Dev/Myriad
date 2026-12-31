@@ -18,7 +18,7 @@ import httpx
 
 from ..config.memory import DISK_MARGIN_BYTES
 from . import ModelError
-from .catalog import CatalogModel
+from .catalog import CatalogFile
 
 log = logging.getLogger("myriad.downloads")
 
@@ -58,9 +58,9 @@ class Download:
 
     def __init__(
         self,
-        model: CatalogModel,
+        model: CatalogFile,
         folder: Path,
-        on_finished: Callable[[CatalogModel, Path], None],
+        on_finished: Callable[[CatalogFile, Path], None],
         *,
         url: str | None = None,
         retry_wait: float = 2,
@@ -195,5 +195,5 @@ class Download:
             raise ModelError("checksum", "the file was damaged or changed, and has been removed")
 
 
-def part_path(folder: Path, model: CatalogModel) -> Path:
+def part_path(folder: Path, model: CatalogFile) -> Path:
     return folder / f"{model.filename}.part"

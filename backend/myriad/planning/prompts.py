@@ -223,6 +223,34 @@ PICK_SIMILAR = """The user has finished some earlier goals. Say for each of them
   renovations are alike, whatever is renovated, and so are two exams, two languages to learn or two races.
   A renovation and a race are not. The same place, person or amount does not make goals alike."""
 
+PICK_FORECASTS = """Decide if the user's tables show something that the goal depends on, so that code can calculate
+where it is heading if the user goes on as before. You only choose. Code does the counting.
+
+- judged: every listed series once.
+  series: its name. about: what the numbers are, in a few words. helps: true only if the goal is reached or
+  missed because of exactly these numbers. A series about another subject, or one that the goal only touches,
+  does not help.
+- forecasts: at most two of the series that help, the most important first. Empty if none helps.
+  series: its name.
+  only: one of the listed groups if just that part matters, such as one category or one person. Else null.
+  rows: "in" for only the plus numbers, "out" for only the minus numbers, "all" for everything.
+  each_period: how to put several rows together. "sum" for payments, distances and hours. "last" for a
+  balance or something else that has a level. "average" for measurements such as weight or a price. "count"
+  if only the number of rows matters.
+  counts: "total" if the goal is about everything added up from today until the deadline, such as an amount
+  to save. "level" if it is about how high the number is then, such as a weight, a balance or a sum per
+  month.
+  label: what is forecast, in a few plain words, without numbers. unit: the unit of the numbers in the
+  table, such as SEK or kg, without any period.
+  aim: the fact that says how much is wanted, such as F1, if it is about the same thing. Else null.
+  direction: "at_least" if the user wants to reach the aim or more, "at_most" if they want to stay below or
+  get down to it. Null without an aim.
+  so_far: only with "total": the fact that says how much of the aim the user has already. Else null."""
+
+# Only sent when there is a forecast. The verdict must rest on the plan, not on doing nothing.
+FORECAST_RULES = """These are calculated from the user's own table and show what happens if nothing changes. They
+do not show what a plan or a step leads to, and not why the numbers are what they are."""
+
 # Only sent with something from an earlier goal.
 ASK_FROM_LESSONS = """
 - <earlier_goals> holds what surprised this user in earlier goals of theirs. If the same could happen here
@@ -807,6 +835,45 @@ def earlier_goals(understanding: Understanding, earlier: list[Understanding]) ->
 
     listed = "\n".join(f"{n}. {line(goal)}" for n, goal in enumerate(earlier, 1))
     return f"<new_goal>\n{line(understanding)}\n</new_goal>\n<earlier>\n{listed}\n</earlier>"
+
+
+def series_text(series: list) -> str:
+    """What can be forecast: columns, dates and groups, but no rows."""
+    lines = []
+    for s in series:
+        about = f"{s.rows} rows from {s.first} to {s.last}, average {number_text(s.average)}"
+        if s.signed:
+            about += ", both plus and minus"
+        lines.append(
+            f'{s.ref} "{s.values}" by "{s.dates}" in {s.file.name}, table {s.table}: {about}'
+        )
+        for column, values in s.groups.items():
+            lines[-1] += f'. Groups in "{column}": {", ".join(values)}'
+    return f"<series>\n{_lines(_data(line) for line in lines)}\n</series>"
+
+
+def forecasts_text(forecasts: list) -> str:
+    lines = []
+    for f in forecasts:
+        end, unit = f.ahead[-1], f.unit
+        each = f" per {f.period}" if f.each_period in ("sum", "count") else ""
+        what = (
+            f"{f.label}, added up until {f.until}"
+            if f.counts == "total"
+            else f"{f.label}{each} by {f.until}"
+        )
+        line = (
+            f"{what}: about {number_text(end.middle)} {unit}, probably between {number_text(end.low)} and "
+            f"{number_text(end.high)}"
+        )
+        if f.aim is not None and f.whole_way:
+            limit = "at least" if f.direction == "at_least" else "at most"
+            line += f". Wanted: {limit} {number_text(f.aim)}"
+        lines.append(f"{line} (from {f.file})")
+    return (
+        f"<if_nothing_changes>\n{_lines(_data(line) for line in lines)}\n{FORECAST_RULES}\n"
+        "</if_nothing_changes>"
+    )
 
 
 def lessons_text(lessons: list) -> str:

@@ -45,6 +45,13 @@ class LookupChoice(BaseModel):
     query: str | None = Field(default=None, max_length=300)
 
 
+class LeftOut(BaseModel):
+    """A forecast that is not about the goal."""
+
+    key: str = Field(max_length=2000)
+    leave_out: bool
+
+
 class NewLink(BaseModel):
     url: str = Field(max_length=2000)
 
@@ -187,6 +194,7 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf, watcher: Watch
             "blocker_checks": found[1] if found else [],
             "versions": versions,
             "latest": latest,
+            "not_forecast": plans.left_out(project_id),
             "track": planner.tracks.view(project_id, planner.today()),
         }
 
@@ -232,6 +240,12 @@ def plan_routes(plans: PlanStore, planner: Planner, shelf: Shelf, watcher: Watch
                 raise HTTPException(404, "Nothing found with this number")
             plans.save_facts(project_id, _decide(facts, decision))
         planner.blockers.pop(project_id, None)
+
+    @routes.put("/forecasts", status_code=204)
+    def leave_out(project_id: str, choice: LeftOut) -> None:
+        """Counts from the next plan. The one that is made keeps what it was made from."""
+        must_be_still(project_id)
+        plans.leave_out(project_id, choice.key, choice.leave_out)
 
     @routes.put("/lookups", status_code=204)
     def approve(project_id: str, choices: list[LookupChoice]) -> None:

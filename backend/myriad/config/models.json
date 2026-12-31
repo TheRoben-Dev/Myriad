@@ -98,5 +98,17 @@
       "recommend_from_gb": null,
       "tested": "header"
     }
-  ]
+  ],
+  "forecaster": {
+    "id": "chronos-3-mini",
+    "name": "Chronos-3 mini",
+    "repo": "amazon/chronos-3-mini",
+    "filename": "chronos-3-mini.safetensors",
+    "published_as": "model.safetensors",
+    "revision": "beab35ff4ac40b6a0c1c814cc2911c87af64cc2f",
+    "size": 92882932,
+    "sha256": "dc42c2b3f18cfac3838af76fc325a54a88ddf44b170268a80f719b133504ca4c",
+    "license": "Apache-2.0",
+    "license_url": "https://huggingface.co/amazon/chronos-3-mini"
+  }
 }
