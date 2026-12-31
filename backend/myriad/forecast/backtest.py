@@ -22,7 +22,7 @@ from ..config.forecast import (
     TESTS_FOR_RANGE,
     TESTS_MAX,
 )
-from .methods import Method, simple
+from .methods import Method, TooShort, simple
 
 log = logging.getLogger("myriad.forecast")
 
@@ -119,16 +119,24 @@ def backtest(
     best = min(off, key=lambda name: np.abs(off[name]).mean())
     chosen, tried = best, []
     for name, method in fitted.items():
+        found = off[best].copy()  # stands in for it where the history is too short for it
+        could = np.zeros(len(days), dtype=bool)
         try:
-            found = errors(method)
+            for n, day in enumerate(days):
+                try:
+                    found[n], could[n] = made(method, history[:day]) - happened[n], True
+                except TooShort:
+                    continue
             made(method, history)
         except Exception as error:  # noqa: BLE001 - a model that fails is left out, not the forecast
             log.info("%s could not forecast: %s", name, type(error).__name__)
             continue
+        if not could.any() or 1 + np.ptp(days[could]) / steps < TESTS_FOR_RANGE:
+            continue  # too few tests to compare it on
         tried.append(name)
-        mine, simply = np.abs(found).mean(axis=1), np.abs(off[best]).mean(axis=1)
+        mine, simply = (np.abs(x[could]).mean(axis=1) for x in (found, off[best]))
         beats = mine.mean() < (1 - BETTER_BY) * simply.mean() and (mine < simply).mean() > 0.5
-        if beats and (chosen == best or mine.mean() < np.abs(off[chosen]).mean()):
+        if beats and (chosen == best or np.abs(found).mean() < np.abs(off[chosen]).mean()):
             off[name], methods[name], chosen = found, method, name
 
     # Would the ranges have held? Each is made from tests that had ended by then.

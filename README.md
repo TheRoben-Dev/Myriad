@@ -57,7 +57,7 @@ method would have forecast the rest best. The size of those errors becomes the r
 | Fewer than about ten periods, many gaps, or ranges that would have been too narrow in the tests | Why there is no forecast |
 
 A forecast says nothing about what the plan leads to, or why the numbers are what they are, and it does not change the
-verdict. "This is not about my goal" leaves it out of the next plan.
+verdict. "This is not about my goal" leaves it out of the next plan, and only the rows that it was about.
 
 ## Follow a plan, and let Myriad learn from it
 
@@ -166,7 +166,7 @@ installed app, so close that first.
 cd backend && uv run python -m evals.run --data-dir "$HOME/Library/Application Support/dev.roben.myriad" --model gemma-4-26b
 ```
 
-`evals.forecast` takes the same options, and checks in about a minute that the model picks the right columns to forecast.
+`evals.forecast` takes the same options, reads a made-up table for each of 12 goals as the app does, and checks that the model picks the right numbers to forecast. `--only 1,8` runs some of them.
 
 Close the app first. The model also plays the user, from the descriptions in `evals/cases.json`. No
 goals are saved.

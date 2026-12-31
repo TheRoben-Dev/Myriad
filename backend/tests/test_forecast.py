@@ -12,10 +12,14 @@ from chronos_series import weights
 from test_pipeline import PARSED, case  # noqa: F401 - a shared fixture
 
 from myriad.config.forecast import BETTER_BY
+from myriad.db.files import StoredFile
 from myriad.forecast.backtest import backtest, steps_possible, wilson
 from myriad.forecast.chronos import Chronos
-from myriad.forecast.methods import lightgbm
-from myriad.planning.schemas import Understanding
+from myriad.forecast.methods import TooShort, lightgbm
+from myriad.planning import series
+from myriad.planning.pipeline import taken_as_effect
+from myriad.planning.prompts import number_text
+from myriad.planning.schemas import Evidence, Fact, PickedSeries, Understanding
 from myriad.planning.units import period_of, without_period
 
 DATA = Path(__file__).parent / "data"
@@ -154,14 +158,14 @@ def test_periods_in_units():
 
 
 SAVED = {
-    "series": "S1", "only": None, "rows": "all", "each_period": "sum", "counts": "total",
+    "series": "S1", "only": [], "rows": "all", "each_period": "sum", "counts": "total",
     "label": "Money saved", "unit": "SEK", "aim": "F1", "direction": "at_least", "so_far": None,
 }  # fmt: skip
 
 
-def pick(*forecasts, helps=True):
+def pick(*forecasts, link="measures"):
     names = dict.fromkeys(["S1", *(f["series"] for f in forecasts)])
-    judged = [{"series": s, "about": "money put aside", "helps": helps} for s in names]
+    judged = [{"series": s, "about": "money put aside", "link": link} for s in names]
     return {"judged": judged, "forecasts": list(forecasts)}
 
 
@@ -239,7 +243,7 @@ def test_a_table_without_dates_is_not_asked_about(case, tmp_path):  # noqa: F811
 
 
 def test_a_failed_answer_does_not_stop_the_plan(case, tmp_path):  # noqa: F811
-    answers = ("nonsense", pick(SAVED | {"series": "S9"}), pick(SAVED, helps=False))
+    answers = ("nonsense", pick(SAVED | {"series": "S9"}), pick(SAVED, link="pays"))
     for n, answer in enumerate(answers):
         seen = planned(case, tmp_path, monthly(36 - n), answer, name=f"b{n}.csv")
         assert forecasts(seen) == []
@@ -250,7 +254,9 @@ def test_an_aim_that_cannot_be_compared_is_left_out(case, tmp_path):  # noqa: F8
     seen = planned(case, tmp_path, monthly(), pick(SAVED | {"counts": "level"}))
     [found] = forecasts(seen)
     assert (found["aim"], found["chance"], found["state"]) == (None, None, "range")
-    assert "cannot be compared" in str([m for n, m in case.script.asked if n == "forecast"])
+    assert "not per month or any other period" in str(
+        [m for n, m in case.script.asked if n == "forecast"]
+    )
 
 
 def test_what_is_saved_already_counts(case, tmp_path):  # noqa: F811
@@ -276,7 +282,7 @@ def test_payments_are_added_up_and_filtered(case, tmp_path):  # noqa: F811
             lines.append(f"{day},30000,salary")
         day += timedelta(days=int(random.integers(1, 4)))
     food = SAVED | {
-        "only": "food", "rows": "out", "counts": "level", "label": "Food", "aim": None,
+        "only": ["food"], "rows": "out", "counts": "level", "label": "Food", "aim": None,
         "direction": None,
     }  # fmt: skip
     seen = planned(case, tmp_path, "\n".join(lines) + "\n", pick(food), name="bank.csv")
@@ -355,3 +361,208 @@ def test_a_choice_has_no_forecast(case, tmp_path):  # noqa: F811
     case.attach(tmp_path / "budget.csv", monthly())
     assert not case.planner._can_forecast(case.id, options)
     assert case.planner._can_forecast(case.id, options.model_copy(update={"options": []}))
+
+
+# What Gemma did wrong on the Mac
+
+
+def bank(until=date(2026, 12, 12)):
+    random, lines, day = np.random.default_rng(6), ["day,amount,category"], date(2024, 1, 20)
+    while day < until:
+        lines.append(f"{day},-{random.integers(150, 250)},food")
+        if day.day < 4:
+            lines += [f"{day},30000,salary", f"{day},-9000,rent"]
+        if random.random() < 0.3:
+            lines.append(f"{day},-{random.integers(200, 600)},restaurants")
+        day += timedelta(days=int(random.integers(1, 4)))
+    return "\n".join(lines) + "\n"
+
+
+def told(case):  # noqa: F811
+    """What the model was asked to correct."""
+    return str([m[3:] for n, m in case.script.asked if n == "forecast"])
+
+
+FOOD = SAVED | {
+    "only": ["food"], "rows": "out", "counts": "level", "label": "Food", "aim": None, "direction": None,
+}  # fmt: skip
+PER_MONTH = PARSED | {
+    "target": "Spend at most 1500 kr per month on restaurants", "success": ["1500 kr per month"],
+    "numbers": [{"label": "limit", "value": 1500, "unit": "SEK per month",
+                 "quote": "1 500 kr per month", "role": "other"}],
+}  # fmt: skip
+
+
+def set_goal(case, text):  # noqa: F811
+    with case.store.db.connect() as conn:
+        conn.execute("UPDATE projects SET goal = ?", (text,))
+
+
+def test_money_that_only_pays_for_the_goal_is_not_forecast(case, tmp_path):  # noqa: F811
+    seen = planned(case, tmp_path, bank(), pick(FOOD, link="pays"), name="bank.csv")
+    assert forecasts(seen) == [] and 'its link is not "measures"' in told(case)
+
+
+def test_a_goal_that_is_no_number_has_no_forecast(case, tmp_path):  # noqa: F811
+    """Asked without the table, because a bank export made a trip a question of the account."""
+    kind = {"decided_by": "if the trip is booked", "kind": "result"}
+    seen = planned(case, tmp_path, bank(), pick(FOOD), name="bank.csv", kind_of_goal=kind)
+    assert forecasts(seen) == [] and case.script.count("forecast") == 0
+    asked = next(m for n, m in case.script.asked if n == "kind_of_goal")[1]["content"]
+    assert "bank.csv" not in asked and "Save 100000 SEK" in asked
+
+
+def test_a_budget_is_nothing_to_reach(case, tmp_path):  # noqa: F811
+    set_goal(case, "Plan a trip for at most 20 000 kr in 6 months")
+    goal = PARSED | {"target": "A trip", "success": ["It is booked"], "numbers": [
+        {"label": "budget", "value": 20_000, "unit": "SEK", "quote": "20 000 kr", "role": "spending_limit"}
+    ]}  # fmt: skip
+    salary = FOOD | {"only": ["salary"], "rows": "in", "counts": "total", "aim": "F1",
+                     "direction": "at_least"}  # fmt: skip
+    seen = planned(case, tmp_path, bank(), pick(salary), name="bank.csv", parse_goal=goal)
+    assert "is the most the user will spend" in told(case)
+    assert [f["aim"] for f in forecasts(seen)] == [None]
+
+
+@pytest.mark.parametrize("each", ["last", "average"])
+def test_an_amount_for_each_month_is_no_balance(case, tmp_path, each):  # noqa: F811
+    wrong = SAVED | {"each_period": each, "counts": "level"}
+    seen = planned(case, tmp_path, monthly(), [pick(wrong), pick(SAVED)])
+    [found] = forecasts(seen)
+    assert (found["each_period"], found["counts"], found["aim"]) == ("sum", "total", 100_000)
+    assert "they are no balance" in told(case)
+    asked = next(m for n, m in case.script.asked if n == "forecast")[1]["content"]
+    assert "newest first" in asked and "does not build on the one before" in asked
+
+
+def test_a_balance_that_grows_is_one(case, tmp_path):  # noqa: F811
+    lines = [f"{m},{20_000 + 3000 * n}" for n, m in enumerate(months(30))]
+    balance = SAVED | {"each_period": "last", "counts": "level", "label": "Balance"}
+    seen = planned(case, tmp_path, "month,saved\n" + "\n".join(lines) + "\n", pick(balance))
+    [found] = forecasts(seen)
+    assert (found["each_period"], found["aim"]) == ("last", 100_000)
+    assert case.script.count("forecast") == 1
+
+
+def test_a_number_from_the_column_itself_is_no_start():
+    fact = Fact(
+        number=2, source="file", status="known", label="current savings", input="number", unit="SEK",
+        value=8320,
+        evidence=Evidence(
+            file_id="1", file="b.csv", place="table", where="b", sql="SELECT max(saved) FROM b",
+            scanned=False, certain=True, file_changed_at="", found_at="",
+        ),
+    )  # fmt: skip
+    one = series.Series(
+        ref="S1", file=StoredFile(id="1", name="b.csv", size=1, changed_at="", added_at="", status="ready"),
+        query=lambda _: [], table="b", dates="month", day="", values="saved", signed=False, rows=9,
+        first=date(2026, 1, 1), last=date(2026, 9, 1), average=8000,
+    )  # fmt: skip
+    aim = fact.model_copy(
+        update={"number": 1, "source": "goal", "evidence": None, "value": 100_000}
+    )
+    picked = PickedSeries(**SAVED | {"so_far": "F2"})
+    [problem] = series.problems(picked, {"S1": one}, [aim, fact])
+    assert "was read from these numbers themselves" in problem
+    assert series.problems(PickedSeries(**SAVED), {"S1": one}, [aim, fact]) == []
+
+
+@pytest.mark.parametrize("wrong", [{"each_period": "average"}, {"counts": "total"}, {"aim": None}])
+def test_an_aim_per_month_is_kept(case, tmp_path, wrong):  # noqa: F811
+    set_goal(case, "Spend at most 1 500 kr per month on restaurants in 6 months")
+    right = FOOD | {"only": ["restaurants"], "aim": "F1", "direction": "at_most"}
+    seen = planned(
+        case, tmp_path, bank(), [pick(right | wrong), pick(right)], name="bank.csv", parse_goal=PER_MONTH,
+    )  # fmt: skip
+    [found] = forecasts(seen)
+    assert (found["aim"], found["each_period"], found["unit"]) == (1500, "sum", "SEK")
+    assert case.script.count("forecast") == 2
+
+
+def test_names_and_groups_as_the_model_writes_them(case, tmp_path):  # noqa: F811
+    named = FOOD | {
+        "series": 'S1 "amount" by "day" in bank.csv, table bank',
+        "only": ["Food, restaurants"],
+    }
+    seen = planned(case, tmp_path, bank(), pick(named), name="bank.csv")
+    [found] = forecasts(seen)
+    assert found["only"] == ["food", "restaurants"] and "Write only its name" not in told(case)
+    [food] = forecasts(planned(case, tmp_path, bank(date(2026, 12, 9)), pick(FOOD), name="b2.csv"))
+    assert found["ahead"][0]["middle"] > food["ahead"][0]["middle"]
+
+
+def test_a_table_without_groups_has_none_to_choose(case, tmp_path):  # noqa: F811
+    seen = planned(case, tmp_path, monthly(), pick(SAVED | {"only": ["saved"]}))
+    assert forecasts(seen)[0]["only"] == [] and case.script.count("forecast") == 1
+    assert "Groups in" not in str(case.script.asked)
+
+
+def test_only_the_rows_that_are_left_out_are(case, tmp_path):  # noqa: F811
+    both = pick(FOOD, FOOD | {"only": ["restaurants"], "label": "Restaurants"})
+    seen = planned(case, tmp_path, bank(), both, name="bank.csv")
+    keys = [f["key"] for f in forecasts(seen)]
+    assert len(set(keys)) == 2
+    path = f"/projects/{case.id}/forecasts"
+    case.http.put(path, json={"key": keys[0], "leave_out": True})
+    assert [f["key"] for f in forecasts(case.run("plan"))] == keys[1:]
+
+
+def test_a_time_that_is_no_time_does_not_stop_the_goal(case):  # noqa: F811
+    for deadline in (
+        {"kind": "from_now", "date": None, "amount": None, "unit": None},
+        {"kind": "date", "date": None, "amount": None, "unit": None},
+        {"kind": "date", "date": "sommar", "amount": None, "unit": None},
+        {"kind": "from_now", "date": None, "amount": 7, "unit": "months"},
+    ):
+        case.script.answers["parse_goal"] = PARSED | {
+            "deadline": deadline, "success": ["Done"], "numbers": PARSED["numbers"][:1],
+        }  # fmt: skip
+        _, understanding, _ = case.understood("Save 100 000 kr from this summer")
+        assert understanding.deadline is None
+
+
+def test_a_forecast_is_not_written_as_an_effect(case, tmp_path):  # noqa: F811
+    seen = planned(case, tmp_path, monthly(), pick(SAVED))
+    middle = number_text(forecasts(seen)[0]["ahead"][-1]["middle"])
+    bare = f"You will have {middle} SEK by then."
+    case.script.answers["explain"] = {"summary": f"Start with the largest cost. {bare}"}
+    asked = case.script.count("explain")
+    assert case.run("plan")["latest"]["plan"]["summary"] == "Start with the largest cost."
+    assert case.script.count("explain") == asked + 3
+    said = f"If nothing changes, you will have {middle} SEK by then."
+    case.script.answers["explain"] = {"summary": said}
+    assert case.run("plan")["latest"]["plan"]["summary"] == said
+
+
+@pytest.mark.parametrize(
+    ("sentence", "wrong"),
+    [("Din vikt blir 80,75 kg till sommaren.", True), ("Om inget ändras blir den 80,75 kg.", False),
+     ("Your weight is 80.75 kg by then", True), ("If you carry on as before, it is 80.75 kg", False),
+     ("You weigh 84 kg now", False)],
+)  # fmt: skip
+def test_words_that_say_what_a_forecast_is_about(sentence, wrong):
+    assert taken_as_effect(sentence, {80.75}) == wrong
+
+
+def test_the_judge_does_not_see_the_forecast(case, tmp_path):  # noqa: F811
+    planned(case, tmp_path, monthly(), pick(SAVED))
+    asked = {n: m[1]["content"] for n, m in case.script.asked}
+    assert "<if_nothing_changes>" in asked["generate_plan"]
+    assert "<if_nothing_changes>" not in asked["judge_feasibility"]
+
+
+def test_a_model_that_needs_more_history_is_tested_on_the_later_days():
+    history = weekdays(30) * 1.0
+    seen = []
+
+    def late(known, steps, season):
+        seen.append(len(known))
+        if len(known) < 16:
+            raise TooShort
+        return weekdays(60)[len(known) : len(known) + steps]
+
+    result = backtest(history, 5, 7, {"late": late})
+    assert min(seen) < 16 and result.tried == ["late"] and result.method == "late"
+    # Two tests side by side are the least.
+    late_only = lambda known, s, n: late(known, s, n) if len(known) > 24 else late(known[:1], s, n)
+    assert backtest(history, 5, 7, {"late": late_only}).tried == []

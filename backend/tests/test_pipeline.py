@@ -87,6 +87,7 @@ GOOD = {
     "parse_goal": PARSED, "check_numbers": CHECK, "generate_plan": PLAN,
     "critique_plan": CRITIQUE, "judge_feasibility": ASSESSED,
     "explain": {"summary": "The monthly amount decides this."},
+    "kind_of_goal": {"decided_by": "the money put aside", "kind": "level"},
 }  # fmt: skip
 
 
@@ -98,7 +99,7 @@ STEP_OF = {
     "way_around": "review", "steps": "generate_plan", "risks": "critique_plan",
     "outlook": "judge_feasibility", "summary": "explain",
     "searches": "choose_searches", "queries.private": "review_queries", "pages": "pick_pages",
-    "judged": "forecast", "facts": "find_facts", "sources": "choose_sources", "queries": "find_in_tables", "words": "search_words",
+    "decided_by": "kind_of_goal", "judged": "forecast", "facts": "find_facts", "sources": "choose_sources", "queries": "find_in_tables", "words": "search_words",
 }  # fmt: skip
 
 

@@ -8,6 +8,11 @@ import numpy as np
 
 Method = Callable[[np.ndarray, int, int], np.ndarray]
 
+
+class TooShort(ValueError):
+    """The history is too short for this method, but a longer one need not be."""
+
+
 log = logging.getLogger("myriad.forecast")
 
 
@@ -67,7 +72,7 @@ def lightgbm(history: np.ndarray, steps: int, season: int) -> np.ndarray:
 
     pairs = [(start, ahead) for ahead in range(1, steps + 1) for start in range(LAGS, size - ahead)]
     if len(pairs) < ROWS_MIN:
-        raise ValueError("too little to learn from")
+        raise TooShort
     start, ahead = np.array(pairs).T
     model = trees.train(
         {

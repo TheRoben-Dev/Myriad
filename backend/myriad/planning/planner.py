@@ -258,7 +258,7 @@ class Planner:
             left_out = self.plans.left_out(project_id)
             if found := series.find(self._tables(project_id), self.today(), left_out):
                 pipeline.forecasts = pipeline.forecast(
-                    understanding, facts, found, self._forecasters
+                    understanding, facts, found, self._forecasters, left_out
                 )
         plan = pipeline.plan(understanding, facts, checks)
         self.plans.save_facts(project_id, facts)

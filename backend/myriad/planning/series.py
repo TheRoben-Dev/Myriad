@@ -5,13 +5,14 @@ to do about gaps are decided here, so a forecast never rests on a query that nob
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import numpy as np
 
 from ..config.forecast import (
+    APART_MAX,
     CHOICES_MAX,
     GAPS_MAX,
     HISTORY_MAX,
@@ -26,6 +27,7 @@ from ..db.files import StoredFile
 from ..files.tables import BadQuery, literal, quoted
 from ..forecast.backtest import Result, backtest, first_test, steps_possible
 from ..forecast.methods import Method
+from .currencies import CURRENCIES
 from .schemas import Ahead, Fact, Forecast, ForecastChance, PickedSeries, Seen, Understanding
 from .units import amount, period_of, without_period
 
@@ -43,6 +45,7 @@ _NUMBERS = (
     "DECIMAL",
 )
 _YEAR = re.compile(r"(?i)^(?:year|år|yr|season|säsong)$")
+_MONEY = {code.casefold() for code in CURRENCIES}
 Query = Callable[[str], list[tuple]]
 
 
@@ -65,6 +68,8 @@ class Series:
     groups: dict[str, list[str]] = field(
         default_factory=dict
     )  # columns with a few different values
+    newest: tuple[float, ...] = ()  # the last ones, if every date has one number
+    apart: bool = False  # each number is one of its own, and does not build on the one before
 
     @property
     def key(self) -> str:
@@ -97,7 +102,7 @@ def _about(table: str, column: str, query: Query) -> tuple:
 
 
 def find(
-    sources: list[tuple[StoredFile, Query]], today: date, left_out: list[str] = ()
+    sources: list[tuple[StoredFile, Query]], today: date, left_out: Collection[str] = ()
 ) -> list[Series]:
     """Everything that could be forecast, from files that are read."""
     found: list[Series] = []
@@ -108,16 +113,36 @@ def find(
             except BadQuery:
                 continue  # one odd table must not stop the plan
     found = [s for s in found if s.key not in left_out][:CHOICES_MAX]
-    return [Series(**vars(s) | {"ref": f"S{n}"}) for n, s in enumerate(found, 1)]
+    return [
+        Series(**vars(s) | _newest(s, today) | {"ref": f"S{n}"}) for n, s in enumerate(found, 1)
+    ]
+
+
+def _newest(series: Series, today: date) -> dict:
+    """What shows if 8 000 is an amount for its month or a balance that has grown to it."""
+    if not _calendar(series, today).even:
+        return {}
+    rows = series.query(
+        f"SELECT v FROM (SELECT {series.day} AS d, {quoted(series.values)} AS v FROM "
+        f"{quoted(series.table)}) WHERE d < {literal(today)} AND v IS NOT NULL "
+        f"ORDER BY d DESC LIMIT {HISTORY_MAX['month']}"
+    )
+    values = np.array([float(v) for (v,) in rows])
+    if len(values) < HISTORY_MIN:
+        return {"newest": tuple(values[:3])}
+    off = values - values.mean()
+    alike = float((off[1:] * off[:-1]).sum() / ((off**2).sum() or 1))
+    return {"newest": tuple(values[:3]), "apart": alike < APART_MAX}
 
 
 def _in_table(file: StoredFile, table: dict, query: Query, today: date) -> list[Series]:
     columns, name = table["columns"], table["name"]
     days = {c["name"]: day for c in columns if (day := _day_of(name, c, query))}
     groups = {
-        c["name"]: [v for v in c["common"] if isinstance(v, str) and not v.endswith("…")]
+        c["name"]: values
         for c in columns
-        if c.get("common") and c["name"] not in days and c["different"] > 1
+        if c["name"] not in days and c["different"] > 1 and not c["type"].startswith(_NUMBERS)
+        if (values := [v for v in c.get("common") or [] if isinstance(v, str) and v[-1:] != "…"])
     }
     found = []
     for column, day in days.items():
@@ -145,15 +170,68 @@ def _in_table(file: StoredFile, table: dict, query: Query, today: date) -> list[
 # Checking what the model picked
 
 
-def problems(picked: PickedSeries, series: dict[str, Series], facts: list[Fact]) -> list[str]:
+def ref_in(name: str) -> str:
+    """S1 in `S1 "amount" by "date" in bank.csv`."""
+    match = re.search(r"\bS\d+\b", name)
+    return match[0] if match else name
+
+
+def tidy(picked: PickedSeries, series: dict[str, Series]) -> None:
+    """The names as they are in the lists. The model writes "Food, restaurants" for two groups."""
+    picked.series = ref_in(picked.series)
+    if not (one := series.get(picked.series)):
+        return
+    if not one.groups:
+        picked.only = []  # it writes "all", or the name of the column
+    known = {v.casefold(): v for values in one.groups.values() for v in values}
+    found = []
+    for text in picked.only:
+        parts = [text] if text.strip().casefold() in known else re.split(r"\s*[,;]\s*", text)
+        parts = [p.strip() for p in parts]
+        found += [known.get(p.casefold(), p) for p in parts if p]
+    picked.only = [
+        v for v in dict.fromkeys(found)
+        if v in known.values() or v.casefold() not in ("null", "none", "all")
+    ]  # fmt: skip
+
+
+def key_of(picked: PickedSeries, series: Series) -> str:
+    """What the user leaves out: the whole column, or only these rows of it."""
+    if not picked.only and picked.rows == "all":
+        return series.key
+    return f"{series.key}/{'+'.join(sorted(picked.only))}/{picked.rows}"
+
+
+def problems(
+    picked: PickedSeries,
+    series: dict[str, Series],
+    facts: list[Fact],
+    left_out: Collection[str] = (),
+) -> list[str]:
     one = series.get(picked.series)
     if not one:
-        return [f"There is no series {picked.series}"]
+        return [f"There is no series {picked.series}. Write only its name, such as S1"]
     found, name = [], picked.series
-    if picked.only is not None and not _group(one, picked.only):
-        found.append(f'{name}: only must be one of the listed groups, or null, not "{picked.only}"')
+    if picked.only and not _group(one, picked.only):
+        found.append(
+            f"{name}: only must hold listed groups of one column, or be empty, not "
+            f'"{", ".join(picked.only)}"'
+        )
+    if key_of(picked, one) in left_out:
+        found.append(f"{name}: the user has said that this is not about the goal. Leave it out")
+    money = amount(1, without_period(picked.unit)).dimensions.keys() <= _MONEY
+    if one.apart and (picked.each_period == "last" or picked.each_period == "average" and money):
+        found.append(
+            f"{name}: these numbers do not build on each other, so they are no balance. If each is an "
+            'amount of its own, such as what one month gave, use "sum" as each_period'
+            + ("" if money else '. If they are measurements, use "average"')
+        )
     if picked.rows != "all" and not one.signed:
         found.append(f'{name}: rows must be "all", because the numbers are not both plus and minus')
+    if picked.each_period == "average" and one.signed and (picked.only or picked.rows != "all"):
+        found.append(
+            f'{name}: "average" would be the size of one payment. Use "sum" as each_period'
+        )
     if picked.counts == "total" and picked.each_period not in ("sum", "count"):
         found.append(f'{name}: only "sum" and "count" can be added up to a total')
     if not picked.unit.strip():
@@ -163,19 +241,82 @@ def problems(picked: PickedSeries, series: dict[str, Series], facts: list[Fact])
     known = {f.ref: f for f in facts if f.status == "known" and isinstance(f.value, int | float)}
     for which in ("aim", "so_far"):
         ref = getattr(picked, which)
-        if ref and ref not in known:
+        if not ref:
+            continue
+        if ref not in known:
             found.append(f"{name}: {which} must be a fact with a known number, or null")
-        elif ref and in_unit(known[ref], picked) is None:
+        elif _read_from(known[ref], one):
             found.append(
-                f"{name}: {which} is {ref}, which is in {known[ref].unit or 'no unit'}. That cannot be "
-                f'compared with a {picked.counts} in "{picked.unit}". Choose another fact or null'
+                f"{name}: {ref} was read from these numbers themselves, so it cannot be {which}. "
+                "Choose another fact or null"
             )
+        elif problem := _cannot_compare(known[ref], picked):
+            found.append(f"{name}: {which} is {ref}, which {problem}")
+    if found or not picked.aim:
+        return found
+    aim = known[picked.aim]
+    if aim.role == "spending_limit" and picked.direction == "at_least":
+        found.append(
+            f"{name}: {picked.aim} is the most the user will spend on the goal, not something to reach. "
+            "If these numbers are not what is spent on the goal, leave the series out"
+        )
     return found
 
 
-def _group(series: Series, value: str) -> str | None:
-    """The column that has this value."""
-    return next((c for c, values in series.groups.items() if value in values), None)
+def forgotten_aim(picked: PickedSeries, series: dict[str, Series], facts: list[Fact]) -> list[str]:
+    """A number from the goal in the same unit, when the model has compared with nothing."""
+    if picked.aim or picked.series not in series:
+        return []
+    for fact in facts:
+        if (
+            fact.source != "goal"
+            or fact.role == "spending_limit"
+            or fact.status != "known"
+            or not isinstance(fact.value, int | float)
+        ):
+            continue
+        whole = picked.model_copy(update={"each_period": "sum", "counts": "total"})
+        monthly = picked.model_copy(update={"each_period": "sum", "counts": "level"})
+        if any(_cannot_compare(fact, way) is None for way in (picked, whole, monthly)):
+            told = (
+                f"{picked.series}: aim is null, but {fact.ref} is in the same unit. If the goal wants "
+                f"these numbers to reach it or stay below it, write {fact.ref} as aim, with direction"
+            )
+            return [told]
+    return []
+
+
+def _read_from(fact: Fact, series: Series) -> bool:
+    """The fact is a number from this very column, such as its last one. It is no aim of the user's, and
+    adding it would count it twice."""
+    evidence = fact.evidence
+    return bool(
+        evidence and evidence.sql and evidence.file_id == series.file.id
+        and re.search(rf"(?<!\w){re.escape(series.values)}(?!\w)", evidence.sql, re.IGNORECASE)
+    )  # fmt: skip
+
+
+def _cannot_compare(fact: Fact, picked: PickedSeries) -> str | None:
+    """What is wrong, and what to choose instead if the fact is right and the way to count is not."""
+    period = period_of(fact.unit)
+    own, given = (amount(1, without_period(u or "")).dimensions for u in (picked.unit, fact.unit))
+    if own == given and period and picked.each_period in ("average", "last"):
+        return f'is per {period}. Use "sum" as each_period and "level" as counts'
+    if own == given and period and picked.counts == "total":
+        return f'is per {period}. Use "level" as counts'
+    if own == given and not period and picked.each_period == "sum" and picked.counts == "level":
+        return 'is not per month or any other period. Use "total" as counts, or null here'
+    if in_unit(fact, picked) is None:
+        return (
+            f"is in {fact.unit or 'no unit'}. That cannot be compared with a {picked.counts} in "
+            f'"{picked.unit}". Choose another fact or null'
+        )
+    return None
+
+
+def _group(series: Series, wanted: list[str]) -> str | None:
+    """The column that has all these values."""
+    return next((c for c, values in series.groups.items() if {*wanted} <= {*values}), None)
 
 
 def in_unit(fact: Fact, picked: PickedSeries) -> float | None:
@@ -188,7 +329,9 @@ def in_unit(fact: Fact, picked: PickedSeries) -> float | None:
         if not (period := period_of(fact.unit)):
             return None
         wanted = wanted.times(amount(1, period), -1)
-    return given.value / wanted.value if given.dimensions == wanted.dimensions else None
+    if given.dimensions != wanted.dimensions:
+        return None
+    return float(f"{given.value / wanted.value:.12g}")  # 1 500 and not 1 499.9999999999998
 
 
 # Reading
@@ -254,8 +397,9 @@ def _read(
 ) -> tuple[date, np.ndarray] | None:
     """Every complete period, oldest first, and when the first one starts. None if too many are missing."""
     value, where = quoted(series.values), [f"d < {literal(today)}", "v IS NOT NULL"]
-    if picked.only is not None:
-        where.append(f"{quoted(_group(series, picked.only))} = {literal(picked.only)}")
+    if picked.only:
+        wanted = ", ".join(map(literal, picked.only))
+        where.append(f"{quoted(_group(series, picked.only))} IN ({wanted})")
     if picked.rows != "all":
         where.append("v > 0" if picked.rows == "in" else "v < 0")
     sign = "-" if picked.rows == "out" else ""
@@ -363,7 +507,7 @@ def forecast(
 
     def made(state: str, period: str, **more) -> Forecast:
         return Forecast(
-            key=series.key, label=picked.label, unit=unit, file=series.file.name, table=series.table,
+            key=key_of(picked, series), label=picked.label, unit=unit, file=series.file.name, table=series.table,
             date_column=series.dates, value_column=series.values, only=picked.only, rows=picked.rows,
             each_period=picked.each_period, counts=picked.counts, state=state, period=period,
             **{"periods": 0, "history": []} | more,

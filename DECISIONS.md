@@ -362,8 +362,9 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 136. **The chance is a range too** (Wilson's, as for the share of reached goals), because it rests on few tests.
 137. **The model picks the columns and code writes the query.** A wrong query looks as good as a right one. The model says what each series is
     before it picks, and an aim in another unit, or per month against a total, is refused.
-138. **A forecast does not decide the verdict.** It is about doing nothing, and the verdict is about the plan. The model gets the numbers
-    without the chance, and is told that they show neither effects nor causes.
+138. **A forecast does not decide the verdict.** It is about doing nothing, and the verdict is about the plan. The step that judges the goal does not
+    see it. The steps that write the plan get the numbers without the chance, and must say "if nothing changes" where they use one. A sentence in
+    the summary that still does not is left out.
 139. **A period without rows is zero in a list of payments, and unknown in a table with a row for each period.** Unknown ones are filled in
     from their neighbours if at most one in five is missing. Periods that have not ended are left out.
 140. **Months are tried before weeks and days,** because they even out what changes from day to day. An aim per week or month decides the period.
@@ -371,3 +372,15 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     Forecasts are stored as predictions, so the last can be added.
 142. **Known limit:** with little more than two years of months that both grow and follow the seasons, ranges are too narrow. In simulations they held
     about 5 times of 10 instead of 8, because the tests never saw a whole year.
+143. **The model first says what kind of goal it is, without seeing the tables.** Only a number of the user's own, or a habit, gets a
+    forecast. With a bank export in view, Gemma made a trip a question of the money in the account, and compared its budget with the
+    salary. Asked about the goal alone, it sorted 12 of 12 right. A budget is never something to reach.
+144. **Code says when numbers are no balance.** If each is unlike the one before (a correlation under 0.4), "the latest value" is refused, and so is
+    the average if it is money. Gemma took the amount saved in the last month for the savings so far. A number read from the column itself is neither an aim nor a start.
+145. **A refused aim comes with the way to count that fits it.** "Choose another fact" made Gemma drop a correct aim per month. If it compares
+    with nothing although the goal has a number in the same unit, it is asked once.
+146. **A goal without a usable time has no deadline.** After three tries the goal failed, for "from this summer". Now the user sees that there is no deadline and can add one.
+147. **A model may be too young for the first tests.** The best simple method stands in for it there, and the two are compared where both could
+    try, on at least two tests side by side.
+148. **Ranges that held in 6 of 10 tests are still shown.** In simulations with random walks and noise, asking for 7 of 10 hid more forecasts, and those
+    that were left held no more often (75 to 87% either way).

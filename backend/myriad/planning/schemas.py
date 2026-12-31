@@ -306,14 +306,14 @@ class JudgedSeries(Answer):
 
     series: str
     about: str
-    helps: bool
+    link: Literal["measures", "pays", "unrelated"]
 
 
 class PickedSeries(Answer):
     """One series from the user's tables that the goal depends on, and how to count it."""
 
     series: str
-    only: str | None  # one value of a column with groups
+    only: list[str] = Field(max_length=6)  # values of a column with groups
     rows: Literal["all", "in", "out"]
     each_period: Literal["sum", "average", "last", "count"]
     counts: Literal["level", "total"]
@@ -322,6 +322,13 @@ class PickedSeries(Answer):
     aim: str | None
     direction: Literal["at_least", "at_most"] | None
     so_far: str | None
+
+
+class GoalKind(Answer):
+    """What decides it comes first, because the model then judges by it."""
+
+    decided_by: Text
+    kind: Literal["level", "habit", "result"]
 
 
 class PickedForecasts(Answer):
@@ -772,7 +779,7 @@ class Forecast(BaseModel):
     table: str
     date_column: str
     value_column: str
-    only: str | None = None
+    only: list[str] = []
     rows: Literal["all", "in", "out"]
     each_period: Literal["sum", "average", "last", "count"]
     counts: Literal["level", "total"]

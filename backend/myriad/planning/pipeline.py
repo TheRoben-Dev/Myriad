@@ -3,7 +3,7 @@
 import logging
 import re
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -60,6 +60,7 @@ from .schemas import (
     Fact,
     Forecast,
     GeneratedPlan,
+    GoalKind,
     GoalNumber,
     HarmReview,
     Lesson,
@@ -183,6 +184,37 @@ def wrong_in(answer, days_left: float | None) -> list[str]:
     return [p for text in _texts(answer) for p in wrong_times(text, days_left)]
 
 
+_UNCHANGED = re.compile(
+    r"\b(?:nothing (?:else )?changes|no changes?|without (?:any |a )?changes?|unchanged|"
+    r"as (?:before|now|usual|today)|carr(?:y|ies) on|keeps? (?:going|on)|continu\w+|"
+    r"current (?:pace|rate|trend|habits)|(?:inget|ingenting|inte|inga|utan) (?:\w+ )?(?:ändra|förändr)\w*|oförändra\w*|"
+    r"fortsätt\w*|som (?:förut|nu|hittills|vanligt|idag)|nuvarande (?:takt|trend|vanor))\b",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÅÄÖ])")
+
+
+def _ends(forecast: Forecast) -> tuple[float, float, float]:
+    end = forecast.ahead[-1]
+    return end.low, end.middle, end.high
+
+
+def taken_as_effect(sentence: str, coming: set[float]) -> bool:
+    """A number from a forecast without the words that say what it is about."""
+    return bool(numbers_in(sentence) & coming) and not _UNCHANGED.search(sentence)
+
+
+def as_effect(answer, coming: set[float]) -> list[str]:
+    wrong = any(
+        taken_as_effect(s, coming) for text in _texts(answer) for s in _SENTENCE.split(text)
+    )
+    return (
+        ['Say "if nothing changes" in every sentence with a number from <if_nothing_changes>']
+        if wrong
+        else []
+    )
+
+
 # The start of every month in English and Swedish, and no unit at all.
 _MONTHS = ("", "jan", "feb", "mar", "apr", "may", "maj", "jun", "jul", "aug", "sep", "oct", "okt",
            "nov", "dec")  # fmt: skip
@@ -268,7 +300,7 @@ class Draft:
 
 
 # The names of columns, groups and facts are checked against lists instead.
-NOT_TEXTS = {"series": "", "only": None, "aim": None, "so_far": None, "unit": ""}
+NOT_TEXTS = {"series": "", "only": [], "aim": None, "so_far": None, "unit": ""}
 
 # Words that say nothing about what the goal is.
 _SMALL_WORDS = {
@@ -349,10 +381,12 @@ class Pipeline:
         # Where the user's own numbers are heading, for the plan.
         self.forecasts: list[Forecast] = []
 
-    def _situation(self, understanding: Understanding, facts: list[Fact]) -> str:
+    def _situation(
+        self, understanding: Understanding, facts: list[Fact], *, forecasts: bool = True
+    ) -> str:
         missing = rates_missing(understanding, facts)
         text = prompts.situation(understanding, facts, self.today, self.not_found, missing)
-        shown = [f for f in self.forecasts if f.ahead]
+        shown = [f for f in self.forecasts if f.ahead and forecasts]
         return f"{text}\n{prompts.forecasts_text(shown)}" if shown else text
 
     def _ask(self, step: str, user: str, instructions: str, shape, stakes=(), facts=(), **options):
@@ -397,8 +431,20 @@ class Pipeline:
                 return None
             return day if day and day < self.today and str(day.year) not in text else None
 
+        def no_deadline(parsed: ParsedGoal) -> bool:
+            """What it wrote is no time, or one that the user did not give."""
+            given = parsed.deadline
+            try:
+                day = deadline_date(given, self.today)
+            except (ValueError, OverflowError):
+                return True
+            invented_time = given.kind == "from_now" and given.amount not in in_goal | {1}
+            return given.kind != "none" and (not day or invented_time)
+
         def move_on(parsed: ParsedGoal) -> None:
             """The same day the next time it comes. The user sees the date and can change it."""
+            if no_deadline(parsed):
+                parsed.deadline = Deadline(kind="none", date=None, amount=None, unit=None)
             if day := passed(parsed):
                 years = self.today.year - day.year or 1
                 again = Deadline(kind="from_now", date=None, amount=years, unit="years")
@@ -1012,28 +1058,56 @@ class Pipeline:
         facts: list[Fact],
         found: list[series.Series],
         models: Callable[[], dict[str, Method]],
+        left_out: Collection[str] = (),
     ) -> list[Forecast]:
         """The model points at what the goal depends on, and code calculates where it is heading. This is a
         help, so without a usable answer the plan is made without it."""
         self._progress("forecast")
+        try:
+            goal = self._ask(
+                "forecast", prompts.bare_goal(understanding), prompts.KIND_OF_GOAL, GoalKind
+            )
+        except ModelError as error:
+            if error.code != "bad_answer":
+                raise
+            return []
+        if goal.kind == "result":
+            return []
         by_ref = {s.ref: s for s in found}
         allowed = supported_numbers(understanding, facts, self.today)
 
         def wrong(picked: PickedSeries) -> list[str]:
-            problems = series.problems(picked, by_ref, facts)
+            problems = series.problems(picked, by_ref, facts, left_out)
             return problems + invented(picked.model_copy(update=NOT_TEXTS), allowed)
 
+        def measuring(answer: PickedForecasts) -> set[str]:
+            return {series.ref_in(j.series) for j in answer.judged if j.link == "measures"}
+
         def check(answer: PickedForecasts) -> list[str]:
-            helping = {j.series for j in answer.judged if j.helps}
+            for picked in answer.forecasts:
+                series.tidy(picked, by_ref)
+            helping = measuring(answer)
             return [p for picked in answer.forecasts for p in wrong(picked)] + [
-                f"{p.series} is in forecasts, but helps is not true for it"
+                f'{p.series} is in forecasts, but its link is not "measures"'
                 for p in answer.forecasts
                 if p.series in by_ref and p.series not in helping
             ]
 
+        reminded = False
+
+        def no_aim(answer: PickedForecasts) -> list[str]:
+            """Only asked once, because there can be a reason."""
+            nonlocal reminded
+            if reminded:
+                return []
+            found = [p for f in answer.forecasts for p in series.forgotten_aim(f, by_ref, facts)]
+            reminded = bool(found)
+            return found
+
         def drop_wrong(answer: PickedForecasts) -> None:
-            helping = {j.series for j in answer.judged if j.helps}
+            helping = measuring(answer)
             for picked in answer.forecasts:
+                series.tidy(picked, by_ref)
                 if wrong(picked):
                     # Without something to compare with, the forecast itself can still be right.
                     picked.aim = picked.direction = picked.so_far = None
@@ -1048,6 +1122,7 @@ class Pipeline:
                 understanding.stakes,
                 facts,
                 check=check,
+                wording=no_aim,
                 without=drop_wrong,
             )
         except ModelError as error:
@@ -1075,14 +1150,21 @@ class Pipeline:
 
     def plan(self, understanding: Understanding, facts: list[Fact], checks: list[Check]) -> Plan:
         situation = self._situation(understanding, facts) + "\n" + prompts.checks_text(checks)
-        allowed = supported_numbers(understanding, facts, self.today)
-        if shown := [f for f in self.forecasts if f.ahead]:
-            allowed |= numbers_in(prompts.forecasts_text(shown))
+        allowed, coming = supported_numbers(understanding, facts, self.today), set()
         for c in checks:
             for value in (c.needed, c.available):
                 allowed |= {value, round(value), float(prompts.number_text(value))}
+        if shown := [f for f in self.forecasts if f.ahead]:
+            ends = {float(prompts.number_text(x)) for f in shown for x in _ends(f)}
+            # A small whole number stands for many other things in a plan.
+            coming = {x for x in ends - allowed if x > 10 or x % 1}
+            allowed |= numbers_in(prompts.forecasts_text(shown))
 
         left = time_left(understanding.deadline, self.today)
+        # The verdict is about the plan. A forecast is about doing nothing, so the judge does not see it.
+        without_forecast = "\n".join(
+            (self._situation(understanding, facts, forecasts=False), prompts.checks_text(checks))
+        )
         options, amounts, comparisons, weighing, carry_out = [], [], [], None, ""
         if understanding.options:
             amounts, comparisons = self._amounts(understanding, facts, situation)
@@ -1103,7 +1185,7 @@ class Pipeline:
             two currencies that are compared without a rate."""
             if any(compares_without_rate(t, understanding, facts) for t in _texts(answer)):
                 return [_NO_RATE]
-            if late := wrong_in(answer, left):
+            if late := wrong_in(answer, left) + as_effect(answer, coming):
                 return late
             if not weighing:
                 return []
@@ -1153,7 +1235,7 @@ class Pipeline:
             verdict, urgent = recommend(weighing, understanding.options), weighing.urgent_safety
         else:
             verdict, urgent = self._judge(
-                understanding, facts, checks, chosen, rates, situation, allowed,
+                understanding, facts, checks, chosen, rates, without_forecast, allowed - coming,
                 shortest(drafts[best].steps),
             )  # fmt: skip
 
@@ -1180,7 +1262,7 @@ class Pipeline:
             understanding=understanding,
             facts=facts,
         )
-        plan.summary = self._explain(plan, drafts[best].critique, allowed, meaning)
+        plan.summary = self._explain(plan, drafts[best].critique, allowed, meaning, coming)
         return plan
 
     def _outline(
@@ -1951,9 +2033,15 @@ class Pipeline:
         critique: Critique,
         allowed: set[float],
         meaning: Callable[[Answer], list[str]],
+        coming: set[float],
     ) -> str | None:
         """The summary is a help, not a result. Without a correct one, the plan is shown without."""
         self._progress("explain")
+
+        def drop_effects(answer: Explanation) -> None:
+            kept = [s for s in _SENTENCE.split(answer.summary) if not taken_as_effect(s, coming)]
+            answer.summary = " ".join(kept) or answer.summary
+
         shown: set[float] = set(allowed) | set(range(1, len(plan.steps) + 1))
         for reason in [*plan.verdict.reasons, plan.verdict.change or Reason(code="none")]:
             shown |= {float(v) for v in reason.values.values() if isinstance(v, int | float)}
@@ -1981,6 +2069,7 @@ class Pipeline:
                 check=lambda a: (
                     invented(a, shown, fields="the summary") + claims(a, _VERDICT) + meaning(a)
                 ),
+                without=drop_effects,
             )
         except ModelError as error:
             if error.code != "bad_answer":

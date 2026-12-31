@@ -404,7 +404,7 @@ export type Forecast = {
   table: string;
   date_column: string;
   value_column: string;
-  only: string | null;
+  only: string[];
   rows: "all" | "in" | "out";
   each_period: "sum" | "average" | "last" | "count";
   /** The number at the deadline, or everything added up until then. */

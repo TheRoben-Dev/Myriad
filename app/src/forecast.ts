@@ -43,6 +43,12 @@ export function writeForecast(t: TFunction, language: string, f: Forecast) {
   const method = (name: string) => t(`forecast.method.${name}`);
 
   const result: string[] = [];
+  // Said first, because the name of the forecast can promise more than it counts.
+  if (f.only.length) {
+    const groups = f.only.map((name) => t("forecast.quoted", { name }));
+    result.push(t("forecast.only", { only: new Intl.ListFormat(language).format(groups) }));
+  }
+  if (f.rows !== "all") result.push(t(`forecast.rows_${f.rows}`));
   if (end) {
     result.push(
       t(f.counts === "total" ? "forecast.total" : "forecast.level", {
@@ -63,8 +69,6 @@ export function writeForecast(t: TFunction, language: string, f: Forecast) {
       each: t(`forecast.each.${f.each_period}`), value: f.value_column, date: f.date_column, file: f.file, count,
     }),
   ];
-  if (f.only !== null) how.push(t("forecast.only", { only: f.only }));
-  if (f.rows !== "all") how.push(t(`forecast.rows_${f.rows}`));
   if (f.so_far !== null) how.push(t("forecast.soFar", { amount: exact(f.so_far) }));
   if (f.method && f.simple_method && f.error !== null && f.simple_error !== null) {
     how.push(t("forecast.tests", { count: f.tests }));

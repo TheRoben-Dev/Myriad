@@ -978,7 +978,8 @@
       "unreliable": "The ranges of earlier forecasts would have been too narrow for these numbers, so none is shown."
     },
     "from": "{{each}} of “{{value}}” by “{{date}}” in {{file}}: {{count}} in full.",
-    "only": "Only the rows with “{{only}}”.",
+    "only": "Counts only the rows with {{only}}.",
+    "quoted": "“{{name}}”",
     "rows_in": "Only the plus numbers.",
     "rows_out": "Only the minus numbers, counted as plus.",
     "soFar": "What you have already, {{amount}}, is included.",

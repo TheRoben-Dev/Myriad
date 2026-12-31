@@ -32,6 +32,10 @@ HISTORY_MAX = {"day": 1100, "week": 520, "month": 240, "year": 100}
 # A single value in more of the periods than this is missing: it cannot be forecast.
 GAPS_MAX = 0.2
 
+# Numbers that are less like the one before than this (their correlation) are amounts or measurements of
+# their own, and no balance.
+APART_MAX = 0.4
+
 # How many columns the model may choose from, how many forecasts a plan has, and points kept for the chart.
 CHOICES_MAX = 12
 FORECASTS_MAX = 2

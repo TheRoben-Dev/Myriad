@@ -88,7 +88,7 @@ test("steps start when the ones before them usually end", () => {
 
 const forecast: Forecast = {
   key: "a/b/c/d", label: "Money saved", unit: "SEK", file: "budget.csv", table: "budget", date_column: "month",
-  value_column: "saved", only: null, rows: "all", each_period: "sum", counts: "total", period: "month",
+  value_column: "saved", only: [], rows: "all", each_period: "sum", counts: "total", period: "month",
   state: "chance", periods: 36, history: [{ start: "2026-11-01", value: 9000 }],
   ahead: [{ start: "2027-01-01", low: 8000, middle: 9871, high: 11000 }], until: "2027-01-31", whole_way: true,
   aim: 100000, direction: "at_least", so_far: 5000, chance: { low: 0, middle: 0.01, high: 0.143 },
@@ -103,6 +103,7 @@ for (const [language, texts] of Object.entries({ en, sv })) {
     const write = (f: Partial<Forecast>) => {
       const { result, how, chance, chanceOf } = writeForecast(i18n.t, language, { ...forecast, ...f });
       const all = [...result, ...how, chance, chanceOf].join(" ").replace(/\s/g, " ");
+      for (const group of f.only ?? []) expect(result[0]).toContain(group);
       expect(all).not.toMatch(/\{\{|undefined|NaN|forecast\.\w/);
       return all;
     };
@@ -113,7 +114,7 @@ for (const [language, texts] of Object.entries({ en, sv })) {
     expect(all).toContain("LightGBM");
     expect(all).toMatch(/0\s?% (to|till) 14\s?%/);
     for (const f of [
-      { method: "average", so_far: null, only: "food", rows: "out" as const, whole_way: false, chance: null },
+      { method: "average", so_far: null, only: ["food", "restaurants"], rows: "out" as const, whole_way: false, chance: null },
       { counts: "level" as const, direction: "at_most" as const, period: "week" as const, chance: null, tests: 1 },
       ...(["too_short", "gaps", "unreliable"] as const).map((state) => ({ state, ahead: [], chance: null, aim: null })),
       ...(["last", "trend", "season", "chronos"] as const).map((method) => ({ method, period: "year" as const })),

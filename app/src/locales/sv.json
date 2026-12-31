@@ -978,7 +978,8 @@
       "unreliable": "Intervallen i tidigare prognoser skulle ha varit för smala för de här siffrorna, så ingen visas."
     },
     "from": "{{each}} av ”{{value}}” efter ”{{date}}” i {{file}}: {{count}} i sin helhet.",
-    "only": "Bara raderna med ”{{only}}”.",
+    "only": "Räknar bara raderna med {{only}}.",
+    "quoted": "”{{name}}”",
     "rows_in": "Bara plussiffrorna.",
     "rows_out": "Bara minussiffrorna, räknade som plus.",
     "soFar": "Det du redan har, {{amount}}, är medräknat.",

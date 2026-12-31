@@ -95,7 +95,7 @@ def _write_out(value, names: dict[str, str]):
         old = getattr(value, field)
         if isinstance(old, Answer):
             _write_out(old, names)
-        elif isinstance(old, list):
+        elif isinstance(old, list) and field != "only":
             for item in old:
                 if isinstance(item, Answer):
                     _write_out(item, names)
