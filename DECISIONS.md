@@ -266,6 +266,11 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     songs" became "play five songs", and Myriad asked which instrument. Asking the model again takes time
     and can go wrong again. A goal that also argues for itself, such as "trust me", keeps the model's words,
     because the judgement must not be swayed.
-98. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
+98. **A town decides the country of a statistic.** A flat in Copenhagen was given Swedish rents. Code knows
+    larger cities, and for others the model copies the place from the goal and says which country it is in.
+    If that is missing or does not fit, the statistic is left out. The user's own country is only used when
+    no place is named. Nothing is sent to find this out, and the country is shown before the user says yes.
+99. **"Before winter", written in winter, means the next one,** also when the model answers with today.
+100. **Plans are still written one after the other.** Side by side in the engine needs more memory for each
     plan and new locks around the model, and must be measured on a Mac. Measuring the risks of all plans in
     one question changes what the model sees, and so its answers. Neither was simple enough.

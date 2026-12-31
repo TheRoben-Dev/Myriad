@@ -115,6 +115,14 @@ _TWO_WAYS = {
 }
 
 
+# Nothing but a price, such as "Ordinarie pris 36 500 kr". Not "free delivery over 500 kr".
+_PRICE = re.compile(
+    r"(?:(?:ordinarie|nuvarande|regular|current|full)\s+)?(?:pris(?:et)?|price)?\s*(?:är|is)?\s*:?\s*"
+    r"(\d{1,3}(?:\s\d{3})+|\d+)\s*(kr|kronor|sek|eur|euro|usd|gbp|nok|dkk)\.?$",
+    re.IGNORECASE,
+)
+
+
 def _written_out(day: date, quote: str, written: set[float]) -> bool:
     """Whether the quote gives the day and the month. A year alone is not the first of January."""
     if day.strftime("%Y%m%d") in quote or day.strftime("%y%m%d") in quote:
@@ -140,6 +148,12 @@ def _checked(
     where = next((p for p in passages if quote and quote in _plain(p.text)), None)
     if not where:
         return f'The quote "{found.quote[:80]}" is not in the file word for word'
+    if found.kind == "text" and (price := _PRICE.match((found.text or "").strip())):
+        # As a number it can be compared with the price on another page.
+        digits = re.sub(r"\s", "", price[1])
+        found = found.model_copy(
+            update={"kind": "number", "number": float(digits), "unit": price[2]}
+        )
     written = numbers_in(found.quote)
     certain, value = found.certain and not where.scanned, None
     doubt = _doubt(found.doubt, written)

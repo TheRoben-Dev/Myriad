@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Literal
 
 from ..config.estimates import DURATIONS
@@ -92,3 +93,38 @@ def time_given(text: str, limits: Iterable[str]) -> Period | None:
         if not short and (period.limit or period.text.lower() in limits):
             return period
     return None
+
+
+# The first month of each season in the north.
+_SEASONS = {"winter": 12, "vinter": 12, "spring": 3, "vår": 3, "summer": 6, "sommar": 6, "autumn": 9,
+            "fall": 9, "höst": 9}  # fmt: skip
+_BEFORE_SEASON = re.compile(
+    r"\b(before|innan|före|inför|by|until|till)\s+(?:the\s+)?(winter|spring|summer|autumn|fall|"
+    r"vinter|vår(?=en)|sommar|höst)(?:n|en)?\b",  # "vår" alone also means our
+    re.IGNORECASE,
+)
+
+
+def _first(day: date, months: int) -> date:
+    """The first of the month that many months later."""
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(year, month + 1, 1)
+
+
+def next_season(text: str, deadline: date | None, today: date) -> date | None:
+    """The deadline for something "before winter" that is written during the winter: the next one. None
+    if the deadline is right. One outside the season is left alone, also because the south differs."""
+    match = _BEFORE_SEASON.search(text)
+    if not match or not deadline:
+        return None
+    month = _SEASONS[match[2].lower()]
+    start = date(today.year if today.month >= month else today.year - 1, month, 1)
+    if (today.year - start.year) * 12 + today.month - month >= 3:
+        return None  # it is not that season now
+    end = _first(start, 3)
+    if deadline >= end:
+        return None
+    following = start.replace(year=start.year + 1)
+    if match[1].lower() in ("before", "innan", "före", "inför"):
+        return following - timedelta(days=1)
+    return _first(following, 3) - timedelta(days=1)

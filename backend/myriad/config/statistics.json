@@ -60,7 +60,7 @@
     },
     {
       "id": "salary",
-      "words": [["salary", "salaries", "wage*", "pay", "job", "jobs", "career*", "lön", "lönen", "löne*", "jobb*", "karriär*", "yrke*"]],
+      "words": [["salary", "salaries", "wage*", "job", "jobs", "career*", "lön", "lönen", "löne*", "jobb*", "karriär*", "yrke*"]],
       "label": {"en": "average full-time salary before tax in {country}", "sv": "genomsnittlig heltidslön före skatt i {country}"},
       "about": {"en": "What employees earned on average in a year, counted as full time. High salaries pull it up, so most people earn less.", "sv": "Vad anställda i snitt tjänade på ett år, räknat som heltid. Höga löner drar upp det, så de flesta tjänar mindre."},
       "unit": "{currency} per year",

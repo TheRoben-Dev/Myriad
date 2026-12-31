@@ -22,7 +22,8 @@ from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
-from myriad.planning.periods import periods_in, time_given, too_short
+from myriad.planning.numbers import numbers_in, unsupported
+from myriad.planning.periods import next_season, periods_in, time_given, too_short
 from myriad.planning.pipeline import Pipeline
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
@@ -1163,3 +1164,26 @@ def test_the_target_keeps_what_the_goal_is_about(case, text, written, target):
     }  # fmt: skip
     _, understanding, _ = case.understood(text)
     assert understanding.target == (target or written)
+
+
+@pytest.mark.parametrize(
+    ("text", "deadline", "expected"),
+    [("Change to a heat pump before winter", date(2026, 12, 31), date(2027, 11, 30)),
+     ("Byta till värmepump innan vintern", date(2027, 2, 28), date(2027, 11, 30)),
+     ("Learn to ski by winter", date(2027, 2, 28), date(2028, 2, 29)),
+     ("Change to a heat pump before winter", date(2027, 5, 31), None),  # in the south
+     ("Learn to ski this winter", date(2027, 2, 28), None),
+     ("Öppna kafé till sommaren", date(2027, 8, 31), None)],
+)  # fmt: skip
+def test_before_a_season_that_has_begun_means_the_next_one(text, deadline, expected):
+    assert next_season(text, deadline, date(2026, 12, 31)) == expected
+
+
+def test_a_date_in_words_is_checked_like_one_in_digits():
+    allowed = {1, 3, 2027}
+    assert unsupported("Den trettonde mars är för sent.", allowed) == ["trettonde mars"]
+    assert unsupported("It closes on the thirteenth of March", allowed) == ["thirteenth of March"]
+    assert unsupported("Ready by March twenty-first", allowed) == ["March twenty-first"]
+    assert not unsupported("Den första mars, och i andra hand den tredje mars", allowed)
+    assert not unsupported("Den andra butiken är den fjärde", allowed)
+    assert 13 in numbers_in("before the thirteenth of March")

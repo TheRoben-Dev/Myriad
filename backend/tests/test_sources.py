@@ -23,7 +23,16 @@ PICNIC = PARSED | {
     "target": "Hold an outdoor party in Paris", "success": ["The party is held"], "numbers": [],
     "deadline": {"kind": "date", "date": "2027-01-08", "amount": None, "unit": None},
 }  # fmt: skip
-PICKED = {"sources": [{"source": "W1", "place": "Paris", "reason": "Rain would move it indoors."}]}
+PICKED = {
+    "sources": [
+        {
+            "source": "W1",
+            "place": "Paris",
+            "country": "France",
+            "reason": "Rain would move it indoors.",
+        }
+    ]
+}
 
 
 def goal(target, **more):
@@ -77,6 +86,8 @@ def test_the_country_is_the_one_in_the_goal_or_the_users_own():
     assert country_in("Buy a flat in the UK", "SE") == "GB"
     assert country_in("Köpa lägenhet i Spanien", "SE") == "ES"
     assert country_in("Buy a flat", "SE") == "SE"
+    assert country_in("Hyra en lägenhet i Köpenhamn", "SE") == "DK"
+    assert country_in("Move from Malmö to Copenhagen", "SE") is None
     assert country_in("Move from Sweden to Norway", "SE") is None
     assert country_in("Buy a flat", "ZZ") is None
 
@@ -132,7 +143,7 @@ def test_far_ahead_it_is_the_usual_weather(sources):
 
 @pytest.mark.parametrize("place", ["London", None, "12 Main Street"])
 def test_a_place_that_the_user_has_not_named_is_left_out(sources, place):
-    wrong = {"sources": [{"source": "W1", "place": place, "reason": "It helps."}]}
+    wrong = {"sources": [{"source": "W1", "place": place, "country": None, "reason": "It helps."}]}
     sources.script.answers |= {"parse_goal": PICNIC, "choose_sources": wrong}
     sources.run("understand")
     seen = sources.run("plan")
@@ -140,7 +151,9 @@ def test_a_place_that_the_user_has_not_named_is_left_out(sources, place):
 
 
 def test_code_and_not_the_model_says_what_a_statistic_means(sources):
-    picked = {"sources": [{"source": "S1", "place": "Paris", "reason": "Prices rise."}]}
+    picked = {
+        "sources": [{"source": "S1", "place": None, "country": None, "reason": "Prices rise."}]
+    }
     later = {"kind": "none", "date": None, "amount": None, "unit": None}
     sources.script.answers |= {
         "parse_goal": PARSED | {"deadline": later, "numbers": PARSED["numbers"][:1]},
@@ -307,3 +320,35 @@ def test_an_even_chance_of_rain_is_said_in_words(rainy, words):
     )
     text = _usual_text(usual, date(2027, 6, 19), "en")
     assert ("about every other day" in text) == words
+
+
+@pytest.mark.parametrize(
+    ("goal", "place", "country", "expected"),
+    [("Rent a flat in Skagen", "Skagen", "Denmark", "Denmark"),
+     ("Rent a flat in Skagen", "Skagen", None, None),
+     ("Rent a flat in Skagen", None, "Denmark", None),
+     ("Rent a flat in Skagen", "Skagen", "Atlantis", None),
+     ("Rent a flat in Skagen", "Copenhagen", "Denmark", None),
+     ("Rent a flat in Berlin", "Berlin", "Germany", "Germany"),
+     ("Rent a flat in Berlin", None, None, "Germany"),
+     ("Rent a flat in Berlin", "Berlin", "Poland", None),
+     ("Rent a flat", None, None, "Sweden"), ("Rent a flat", None, "Sweden", "Sweden")],
+)  # fmt: skip
+def test_a_statistic_is_for_the_country_where_it_happens(sources, goal, place, country, expected):
+    none = {"kind": "none", "date": None, "amount": None, "unit": None}
+    picked = {"source": "S1", "place": place, "country": country, "reason": "It decides the cost."}
+    sources.script.answers |= {
+        "parse_goal": PARSED | {"target": goal, "success": ["Done"], "deadline": none, "numbers": []},
+        "choose_sources": {"sources": [picked]},
+    }  # fmt: skip
+    sources.run("understand")
+    found = [i["name"] for i in sources.run("plan")["lookups"]]
+    assert [bool(expected) and expected in n for n in found] == ([True] if expected else []), found
+
+
+def test_words_with_another_meaning_offer_nothing():
+    later = date(2027, 6, 1)
+    assert refs("Win the race for the student council in Uppsala", deadline=later) == []
+    assert refs("Boka tak över huvudet i Paris", "sv", deadline=later) == []
+    assert refs("Lägga nytt tak", "sv", deadline=later) == ["weather"]
+    assert refs("Pay off my credit card in two years", deadline=later) == []

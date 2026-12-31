@@ -159,6 +159,7 @@ class PickedPages(Answer):
 class PickedSource(Answer):
     source: str  # such as W1 or S2
     place: str | None
+    country: str | None  # where the place is
     reason: Text
 
 

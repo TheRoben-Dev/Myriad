@@ -565,3 +565,14 @@ def test_one_good_page_is_enough_and_the_same_fact_is_kept_once(online):
     online.run("plan")
     assert [url for url, *_ in online.web.sent if "searx" not in url] == []  # kept from before
     assert online.script.count("find_facts") == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [("Ordinarie pris 36 500 kr", 36500), ("Price: 499 SEK", 499),
+     ("Fri frakt över 500 kr", "Fri frakt över 500 kr"), ("500 kr rabatt", "500 kr rabatt")],
+)  # fmt: skip
+def test_a_price_read_as_text_becomes_a_number(text, value):
+    found = check(text, kind="text", text=text)
+    assert found.value == value
+    assert (found.input, found.unit) == (("number", "SEK") if value != text else ("text", None))

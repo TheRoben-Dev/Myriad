@@ -4,7 +4,7 @@ could matter and what their figures mean. The model only says which of those wou
 import json
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from fnmatch import fnmatchcase
 from functools import lru_cache
@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..config.countries import COUNTRIES, EUROPE, MORE_NAMES
+from ..config.countries import CITIES, COUNTRIES, EUROPE, MORE_NAMES
 from ..config.live import RATE_OLD_DAYS
 from ..db.store import CustomSource
 from ..live.connectors.open_meteo import AROUND, FORECAST_DAYS, Usual
@@ -32,11 +32,11 @@ Fetch = Callable[[str, dict], Fetched]
 
 _OUTDOORS = re.compile(
     r"\b(?:outdoors?|outside|weather|hik(?:e|es|ing)|trek\w*|camp(?:ing)?|tent|picnic|barbecue|bbq|garden\w*|"
-    r"marathon|race|cycl\w+|bike|sail\w*|kayak\w*|canoe\w*|ski(?:s|ing)?|climb\w*|beach|festival|fishing|"
+    r"marathon|race(?!\s+(?:for|to)\b)|cycl\w+|bike|sail\w*|kayak\w*|canoe\w*|ski(?:s|ing)?|climb\w*|beach|festival|fishing|"
     r"roof\w*|fence|fa[cç]ade|paint the (?:house|shed|barn)|plant(?:ing)?|harvest\w*|"
     r"ute|utomhus|väder|vädret|vandr\w*|tält\w*|camp\w*|picknick\w*|grill\w*|trädgård\w*|maraton\w*|"
     r"\w*lopp|\w*loppet|cykl\w+|cykel\w*|segl\w*|paddl\w*|kajak\w*|skid\w*|klättr\w*|strand\w*|"
-    r"\w*festival\w*|fiske\w*|\w*tak|\w*taket|staket\w*|fasad\w*|måla (?:om )?(?:huset|stugan|ladan|förrådet)|"
+    r"\w*festival\w*|fiske\w*|\w*tak(?!\s+över\s+huvud)|\w*taket|staket\w*|fasad\w*|måla (?:om )?(?:huset|stugan|ladan|förrådet)|"
     r"plantera\w*|odla\w*|skörd\w*)\b",
     re.IGNORECASE,
 )
@@ -102,6 +102,22 @@ class Option:
     ref: str
     text: str
     lookup: dict
+    # The goal names no country that code knows, so the user's own is only right if it names no place.
+    home: bool = False
+
+
+def _names(statistic: Statistic, country: str, language: str) -> dict:
+    """The parts of a request that depend on the country."""
+    said = COUNTRIES[country][0 if language == "en" else 1]
+    return {"country": country, "name": statistic.label[language].format(country=said)}
+
+
+def in_country(option: Option, country: str, language: str) -> Option | None:
+    """The same statistic for another country, if there is one."""
+    statistic = statistics()[option.lookup["statistic"]]
+    if not statistic.table_for(country):
+        return None
+    return replace(option, lookup=option.lookup | _names(statistic, country, language))
 
 
 def _texts(understanding: Understanding) -> str:
@@ -116,15 +132,20 @@ def _texts(understanding: Understanding) -> str:
     )
 
 
-def country_in(text: str, home: str | None) -> str | None:
-    """The one country that the goal names, or else the user's own. Two are too many to choose from."""
+def countries_in(text: str) -> set[str]:
+    """The countries that a text names, also through a larger city."""
     said = text.casefold()
-    found = {
+    return {
         code
         for code, names in COUNTRIES.items()
-        for name in (*names, *MORE_NAMES.get(code, ()))
+        for name in (*names, *MORE_NAMES.get(code, ()), *CITIES.get(code, ()))
         if re.search(rf"\b{re.escape(name.casefold().removeprefix('the '))}s?\b", said)
     }
+
+
+def country_in(text: str, home: str | None) -> str | None:
+    """The one country that the goal names, or else the user's own. Two are too many to choose from."""
+    found = countries_in(text)
     if len(found) > 1:
         return None
     return found.pop() if found else home if home in COUNTRIES else None
@@ -149,6 +170,7 @@ def options(
             else "what the weather usually is at that time of the year"
         )
         found.append(Option("W1", f"weather for a place, {what}", {"kind": "weather"}))
+    at_home = not countries_in(text)
     if country := country_in(text, home):
         fitting = (
             s
@@ -156,14 +178,11 @@ def options(
             if s.fits(words, (until - today).days if until else None)
         )
         for n, statistic in enumerate((s for s in fitting if s.table_for(country)), 1):
-            label = statistic.label["en"].format(country=COUNTRIES[country][0])
-            named = statistic.label[language].format(
-                country=COUNTRIES[country][0 if language == "en" else 1]
-            )
-            lookup = {
-                "kind": "statistic", "statistic": statistic.id, "country": country, "name": named,
-            }  # fmt: skip
-            found.append(Option(f"S{n}", f"{label}. {statistic.about['en']}", lookup))
+            where = "the country it is about" if at_home else COUNTRIES[country][0]
+            label = statistic.label["en"].format(country=where)
+            lookup = {"kind": "statistic", "statistic": statistic.id}
+            lookup |= _names(statistic, country, language)
+            found.append(Option(f"S{n}", f"{label}. {statistic.about['en']}", lookup, at_home))
     for n, source in enumerate(custom, 1):
         long = [w for w in re.findall(r"\w+", source.name.lower()) if len(w) > 3]
         if any(

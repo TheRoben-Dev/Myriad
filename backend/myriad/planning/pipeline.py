@@ -31,7 +31,7 @@ from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, 
 from .evidence import Search
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
-from .periods import periods_in, time_given, too_short
+from .periods import next_season, periods_in, time_given, too_short
 from .pick import pick
 from .privacy import private_details
 from .rates import base_rate, between, candidates, for_plan
@@ -81,7 +81,7 @@ from .schemas import (
 )
 from .schemas import Search as WebSearch
 from .simulate import shortest, simulate
-from .sources import Option
+from .sources import Option, countries_in, in_country
 from .units import amount, is_calendar, with_period
 from .verdict import blocker, budget_of, decide, recommend
 
@@ -396,6 +396,10 @@ class Pipeline:
         if parsed.harm == "none" and not parsed.options:
             self._keep_time(text, parsed)
             parsed.target = own_words(text, parsed) or parsed.target
+            if day := next_season(text, deadline_date(parsed.deadline, self.today), self.today):
+                parsed.deadline = Deadline(
+                    kind="date", date=day.isoformat(), amount=None, unit=None
+                )
         understanding = Understanding(
             target=parsed.target,
             # That a choice has been made says nothing about how to make it.
@@ -717,11 +721,31 @@ class Pipeline:
         def problem(picked: PickedSource) -> str | None:
             if picked.source not in known:
                 return f"{picked.source} is not in the list"
-            if known[picked.source].lookup["kind"] != "weather":
-                picked.place = None
+            option, place = known[picked.source], " ".join((picked.place or "").split())
+            kind = option.lookup["kind"]
+            if kind not in ("weather", "statistic"):
                 return None
-            place = " ".join((picked.place or "").split())
-            if place.casefold() in ("", "null", "none"):
+            unnamed = place.casefold() in ("", "null", "none")
+            if kind == "statistic":
+                where = countries_in(picked.country or "")
+                if unnamed:
+                    # Without a place it is about the user's own country, or the one that code found.
+                    if where - {option.lookup["country"]}:
+                        return (
+                            "Copy the place that is in that country from the goal, or leave it out"
+                        )
+                    return None
+                if place.casefold() not in said:
+                    return f'"{place}" is not in the goal or the facts. Copy it or write null'
+                if len(where) != 1:
+                    return f'Write the country that "{place}" is in, or leave the source out'
+                (country,) = where
+                if not option.home and country != option.lookup["country"]:
+                    return "The figure is for another country. Leave it out"
+                if not in_country(option, country, self.language):
+                    return "There is no figure for that country. Leave it out"
+                return None
+            if unnamed:
                 return "The weather needs a place. Leave it out if none is named"
             if place.casefold() not in said:
                 return f'"{place}" is not in the goal or the facts. Copy it exactly or leave it out'
@@ -754,11 +778,15 @@ class Pipeline:
             return []
         chosen = {}
         for picked in answer.sources:
-            more = {"reason": picked.reason}
-            if picked.place:
+            option, more = known[picked.source], {"reason": picked.reason}
+            if option.lookup["kind"] == "statistic" and (
+                where := countries_in(picked.country or "")
+            ):
+                option = in_country(option, where.pop(), self.language) or option
+            if option.lookup["kind"] == "weather":
                 place = " ".join(picked.place.split())
                 more |= {"place": place, "until": understanding.deadline, "language": self.language}
-            chosen.setdefault(picked.source, known[picked.source].lookup | more)
+            chosen.setdefault(picked.source, option.lookup | more)
         return [*chosen.values()]
 
     def pick_pages(self, query: str, reason: str | None, results: list[Result]) -> list[Result]:
