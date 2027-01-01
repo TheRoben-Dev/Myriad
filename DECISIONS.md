@@ -411,4 +411,5 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 161. **A forecast is never written as what a plan leads to, also with "if nothing changes" beside it.** A way that saves more had the same result
     as doing nothing.
 162. **When using a thing makes it worth less, the most the user would accept to lose is asked.** Gemma asked how much they would enjoy it, and
-    "somewhat" was enough for a loss of 4 300. Code compares the loss with the answer.
+    "somewhat" was enough for a loss of 4 300. Code compares the loss with the answer. It is asked only when the value before
+    and after is known. Asked first, it took the place of what was paid. A reason may not say that an unknown loss is within a limit.

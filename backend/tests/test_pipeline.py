@@ -22,6 +22,7 @@ from myriad.inference.base import Cancelled
 from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.ask import _write_out
+from myriad.planning.compare import loss_is_known, misnamed
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
@@ -30,7 +31,7 @@ from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import REPAIR
 from myriad.planning.prompts import goal as goal_text
-from myriad.planning.schemas import Explanation, GoalNumber, Understanding
+from myriad.planning.schemas import Comparison, Explanation, Fact, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
@@ -1357,12 +1358,38 @@ def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
         "question": "How much would you enjoy it?", "input": "choice", "options": ["Very", "Little"], "unit": None,
     }  # fmt: skip
     limit = QUESTION | {"question": "How much money would you accept to lose at most?"}
+    now = QUESTION | {"question": "What is it worth unopened?", "role": "other"}
+    after = QUESTION | {"question": "What is it worth once it is opened?", "role": "other"}
     case.script.answers |= {
         "parse_goal": CHOICE | {"options": options},
-        "find_gaps": [{"questions": [fun]}, {"questions": [fun, limit]}],
+        "find_gaps": [
+            {"questions": [now, after]},
+            {"questions": [fun]},
+            {"questions": [fun, limit]},
+        ],
     }
     case.run("understand")
-    assert [f["label"] for f in case.run("questions")["facts"]] == [
-        fun["question"], limit["question"],
-    ]  # fmt: skip
-    assert "accept to lose at most on that option" in str(case.script.asked)
+    case.run("questions")
+    asked = "accept to lose at most on that option"
+    assert asked not in str(case.script.asked)  # there is no loss to compare with yet
+    case.answer((1, 11500), (2, 7200))
+    labels = [f["label"] for f in case.run("questions")["facts"]][2:]
+    assert labels == [fun["question"], limit["question"]] and asked in str(case.script.asked)
+
+
+def test_an_unknown_loss_is_not_within_a_limit(case):
+    """From a real run: "within your 1000 SEK limit", and nobody knew what it was worth once opened."""
+    fact = {"source": "answer", "input": "number", "unit": "SEK", "status": "known"}
+    limit = Fact(number=1, label="What is the most you would accept to lose?", value=1000, **fact)
+    worth = Fact(number=2, label="What is it worth unopened?", value=12700, **fact)
+    opened = Fact(number=3, label="What is it worth once it is opened?", value=12000, **fact)
+    facts = [limit, worth]
+    assert not loss_is_known(facts) and loss_is_known([*facts, opened])
+    wrong = "The loss is within your 1000 SEK limit if the price stays up."
+    assert "not known how much would be lost" in misnamed(wrong, [], [], facts)[0]
+    assert misnamed("You get 12700 SEK, which is more than nothing.", [], [], facts) == []
+    known = Comparison(
+        option="Use it", name="loss if you use it", value=700, formula="F2 - F3", aim="F1", wanted=1000,
+        kind="at_most", unit="SEK", met=True,
+    )  # fmt: skip
+    assert misnamed(wrong, [], [known], [*facts, opened]) == []

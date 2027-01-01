@@ -33,7 +33,17 @@ from .calculate import (
     steps_with_ranges,
     time_left,
 )
-from .compare import GAIN, LOSS, belongs_to, calculated, compared, is_aim, misnamed
+from .compare import (
+    GAIN,
+    LOSS,
+    belongs_to,
+    calculated,
+    compared,
+    is_aim,
+    is_loss_limit,
+    loss_is_known,
+    misnamed,
+)
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
 from .evidence import (
     Search,
@@ -780,6 +790,8 @@ class Pipeline:
                     *texts,
                 )
             )
+            # Earlier it took the place of what was paid, and a limit says nothing about an unknown loss.
+            and loss_is_known(facts)
             and not any(LOSS.search(t) for t in texts)
         ):
             forgotten.append((LOSS, prompts.ASK_LOSS))
@@ -1947,7 +1959,9 @@ class Pipeline:
             problems += [
                 f"{f.ref} is a target or a limit. Add a comparison for it"
                 for f in aims
-                if f.ref not in seen and not GAIN.search(f.label)
+                if f.ref not in seen
+                and not GAIN.search(f.label)
+                and (loss_is_known(facts) or not is_loss_limit(f))
             ]
             return problems
 
