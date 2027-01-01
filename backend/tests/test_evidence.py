@@ -369,7 +369,8 @@ def test_an_average_of_years_that_have_changed_is_refused(case, tmp_path, step, 
 USUAL = {
     "label": "average savings per month", "sql": 'SELECT avg("saved") FROM budget', "unit": "SEK per month",
 }  # fmt: skip
-ROWS = "month,saved\n" + "".join(f"2026-{n:02d}-01,{7900 + n * 10}\n" for n in range(1, 12))
+MONTHS = [8000, 9100, 7600, 8800, 7900, 9000, 7700, 8600, 7800, 8900, 8320]
+ROWS = "month,saved\n" + "".join(f"2026-{n:02d}-01,{v}\n" for n, v in enumerate(MONTHS, 1))
 ABLE = QUESTION | {"unit": "SEK per month", "role": "other"}
 
 
@@ -446,7 +447,7 @@ def test_questions_about_what_is_possible(question, possible):
 @pytest.mark.parametrize(
     ("label", "language", "unit"),
     [("average monthly savings", "en", "SEK per month"), ("genomsnittligt månadssparande", "sv", "SEK per månad"),
-     ("highest amount saved", "en", "SEK")],
+     ("highest amount put aside", "en", "SEK")],
 )  # fmt: skip
 def test_an_average_keeps_its_period(case, tmp_path, label, language, unit):
     """From a real run: "average monthly savings" in kr, which was then compared with the target."""
@@ -466,3 +467,26 @@ def test_what_does_not_fit_the_question_adds_nothing(case, tmp_path):
     recent = USUAL | {"sql": "SELECT max(saved) * 1.2 FROM budget", "answers": "F3"}
     seen = saving(case, tmp_path, [[USUAL], [recent]], [[now]])
     assert [f["status"] for f in seen["facts"][1:]] == ["unsure", "asked"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Hur mycket pengar har du på ditt sparande idag?", "Hur mycket har du på sparkontot?"],
+)
+@pytest.mark.parametrize("label", ["nuvarande sparande", "senaste beloppet"])
+def test_the_latest_month_is_no_balance_in_swedish(case, tmp_path, question, label):
+    """From a real run: 8 320 from the latest month became what the user has on the savings account."""
+    now = QUESTION | {"question": question, "unit": "SEK", "role": "other"}
+    latest = {"label": label, "sql": "SELECT arg_max(saved, month) FROM budget", "unit": "SEK"}
+    seen = saving(case, tmp_path, [[], [latest | {"answers": "F2"}], []], [[now]])
+    assert [(f["status"], f["value"]) for f in seen["facts"][1:]] == [("asked", None)]
+
+
+def test_an_average_in_swedish_can_be_a_sum_by_months(case, tmp_path):
+    usual = {
+        "label": "genomsnittligt sparande per månad", "unit": "SEK per månad",
+        "sql": "SELECT sum(saved) / count(DISTINCT month) FROM budget",
+    }  # fmt: skip
+    assert saving(case, tmp_path, [[usual]], [[]])["facts"][1]["value"] == round(
+        sum(MONTHS) / 11, 2
+    )

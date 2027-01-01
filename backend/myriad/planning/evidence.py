@@ -219,7 +219,7 @@ def _checked(
 
 # What someone has now, and what is said about now.
 _HAS = re.compile(
-    r"(?i)\b(?:saldo\w*|balance|saved|savings?|sparat|sparade|sparkapital|besparing\w*|so far|hittills)\b"
+    r"(?i)\b(?:saldo\w*|balance|saved|savings?|sparat|sparade|sparkapital|sparande\w*|sparkonto\w*|besparing\w*|so far|hittills)\b"
 )
 _EACH = re.compile(
     r"(?i)\b(?:per|each|every|monthly|weekly|average|varje|genomsnitt\w*|snitt\w*|månads\w+|månatlig\w*)\b"
@@ -236,7 +236,7 @@ _ABLE = re.compile(
 _SAME_AVERAGE = 0.05  # two ways to count the same average differ less than this
 MOVED = 0.15  # an average that has changed by more than this share
 _BALANCE = re.compile(
-    r"(?i)\b(?:saldo\w*|balance|på (?:ditt |mitt )?konto\w*|in (?:your|my) account|savings?|sparat)\b"
+    r"(?i)\b(?:saldo\w*|balance|på (?:ditt |mitt )?konto\w*|in (?:your|my) account|savings?|sparat|sparande\w*|sparkonto\w*)\b"
 )
 _PERIODS = {
     "en": {"dag": "day", "vecka": "week", "månad": "month", "år": "year"},
@@ -344,10 +344,13 @@ def _misread(
         re.search(r"(?i)\bsum\s*\(", sql)
         and _BALANCE.search(about)
         and not _BALANCE.search(columns)
+        and not _EACH.search(f"{found.label} {found.unit or ''}")
     ):
         return "payments added up are not a balance. Leave this out, the user is asked instead"
     used = [s for s in listed() if _names(sql, s.values)]
-    has = _HAS.search(found.label) and not _EACH.search(f"{found.label} {found.unit or ''}")
+    # The label can be "the latest month" and the question about what there is today.
+    what = f"{found.label} {question or ''}"
+    has = _HAS.search(what) and not _EACH.search(f"{what} {found.unit or ''}")
     if has and any(s.apart for s in used) and not re.search(r"(?i)\bavg\s*\(", sql):
         return (
             "each row is an amount of its own, such as what one month gave, so this does not show how much "
