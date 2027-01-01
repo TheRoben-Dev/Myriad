@@ -262,6 +262,42 @@ where it is heading if the user goes on as before. You only choose. Code does th
   so_far: only with "total": the fact that says how much of the aim the user has already. Else null."""
 
 # Only sent when there is a forecast. The verdict must rest on the plan, not on doing nothing.
+# Only when a repair is one of the options. Gemma asked about prices alone, and took the cheaper one.
+REPAIR = re.compile(
+    r"\b(?:repair\w*|mend\w*|fix(?:ing)?(?! (?:\w+ ){0,2}(?:rate|interest|price))|"
+    r"laga(?! (?:mat|middag|lunch|frukost))|reparera\w*|reparation\w*)\b",
+    re.IGNORECASE,
+)
+AGE = re.compile(
+    r"\b(?:how old|age|years old|(?:when|what year) .*(?:buy|bought|made|new)|hur gam\w+|ålder\w*|"
+    r"årsmodell|(?:när|vilket år) .*(?:köpt\w*|tillverka\w*|ny))\b",
+    re.IGNORECASE,
+)
+ASK_AGE = (
+    "One option is a repair, and how old the thing is says how long a repair will last. Ask that too, as "
+    "a question of its own"
+)
+# Only when an option takes a thing into use that is then worth less. Gemma asked what the user thinks of
+# using it, and a loss of 4 300 was fine for something that was "somewhat important".
+USING = re.compile(
+    r"\b(?:us(?:e|ing)|open(?:ing)?|drink(?:ing)?|wear(?:ing)?|play(?:ing)?|try(?:ing)?|unbox\w*|"
+    r"använd\w*|öppna\w*|drick\w*|bära|prova\w*|testa\w*)\b",
+    re.IGNORECASE,
+)
+WORTH_LESS = re.compile(
+    r"\b(?:worth less|(?:los\w+|drops?|falls?) (?:\w+ ){0,2}value|less valuable|unopened|sealed|värd\w* mindre|"
+    r"(?:tappar|förlorar|minskar) (?:\w+ ){0,2}värde|oöppna\w*|oanvän\w*)\b",
+    re.IGNORECASE,
+)
+ASK_LOSS = (
+    "One option makes the thing worth less. Ask, as a question of its own, how much money the user would "
+    "accept to lose at most on that option"
+)
+WEIGH_REPAIR = """
+- A repair mends this fault and not the next one. The older a thing is and the more often it has failed,
+  the sooner it costs money again, on top of the repair. Weigh that against the price of a new one, and
+  do not choose the repair only because it costs less today."""
+
 FORECAST_RULES = """These are calculated from the user's own table and show what happens if nothing changes. They
 do not show what a plan or a step leads to, and not why the numbers are what they are. Where you write one
 of these numbers, say in the same sentence that it is so if nothing changes."""

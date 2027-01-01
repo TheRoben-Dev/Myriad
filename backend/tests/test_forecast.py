@@ -551,7 +551,9 @@ def test_a_forecast_is_not_written_as_an_effect(case, tmp_path):  # noqa: F811
     ("sentence", "wrong"),
     [("Din vikt blir 80,75 kg till sommaren.", True), ("Om inget ändras blir den 80,75 kg.", False),
      ("Your weight is 80.75 kg by then", True), ("If you carry on as before, it is 80.75 kg", False),
-     ("You weigh 84 kg now", False)],
+     ("You weigh 84 kg now", False),
+     ("This will result in about 80.75 kg if nothing changes.", True),
+     ("Du sparar mer, vilket ger 80,75 kg om inget ändras.", True)],
 )  # fmt: skip
 def test_words_that_say_what_a_forecast_is_about(sentence, wrong):
     assert taken_as_effect(sentence, {80.75}) == wrong

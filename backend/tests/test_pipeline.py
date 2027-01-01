@@ -28,6 +28,7 @@ from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
 from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
+from myriad.planning.prompts import REPAIR
 from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Explanation, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
@@ -1308,9 +1309,60 @@ def test_a_step_is_not_repeated(case):
 @pytest.mark.parametrize(
     ("text", "written"),
     [("Öva F3 minuter", "Öva 3 minuter per vecka"), ("Öva F3", "Öva 3 minuter per vecka"),
-     ("Öva F3 minuter per vecka.", "Öva 3 minuter per vecka.")],
+     ("Öva F3 minuter per vecka.", "Öva 3 minuter per vecka."),
+     ("Öva F3 per vecka", "Öva 3 minuter per vecka"), ("Öva F3 varje vecka.", "Öva 3 minuter per vecka."),
+     ("Öva F3 i månaden", "Öva 3 minuter per vecka i månaden")],
 )  # fmt: skip
 def test_a_unit_is_written_once(text, written):
     answer = Explanation(summary=text)
     _write_out(answer, {"F3": "3 minuter per vecka"})
     assert answer.summary == written
+
+
+def test_a_repair_is_not_judged_by_its_price_alone(case):
+    """From a real run: the age was never asked, and a machine of 14 years was repaired as it cost less."""
+    options = ["Repair the old washing machine", "Buy a new one"]
+    price = QUESTION | {"question": "What is the cost to repair it?", "unit": "SEK"}
+    age = QUESTION | {"question": "How old is it?", "unit": "years", "role": "other"}
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options, "target": "Repair or buy a new one"},
+        "find_gaps": [{"questions": [price]}, {"questions": [price, age]}, {"questions": []}],
+        "weigh_options": WEIGHED
+        | {"choice": options[1], "options": [o | {"option": n} for o, n in zip(WEIGHED["options"], options, strict=True)]},
+        "amounts": {"amounts": []},
+    }  # fmt: skip
+    case.run("understand")
+    facts = case.run("questions")["facts"]
+    assert [f["label"] for f in facts][-2:] == [price["question"], age["question"]]
+    assert facts[-2]["role"] == "other"  # what a repair costs is no spending limit
+    case.answer((facts[-2]["number"], 3500), (facts[-1]["number"], 14))
+    assert case.run("plan")["latest"]["plan"]["verdict"]["choice"] == options[1]
+    asked = next(m for n, m in case.script.asked if n == "weigh_options")[1]["content"]
+    assert "A repair mends this fault" in asked
+
+
+@pytest.mark.parametrize(
+    ("option", "repair"),
+    [("Repair the car", True), ("Laga cykeln", True), ("Reparera taket", True),
+     ("Laga middag hemma", False), ("Fix the interest rate", False), ("Buy a new car", False)],
+)  # fmt: skip
+def test_what_a_repair_is(option, repair):
+    assert bool(REPAIR.search(option)) == repair
+
+
+def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
+    """From a real run: a loss of 4 300 was fine, as nobody had asked that 1 500 was the most."""
+    options = ["Store it unopened", "Start using it", "Sell it"]
+    fun = QUESTION | {
+        "question": "How much would you enjoy it?", "input": "choice", "options": ["Very", "Little"], "unit": None,
+    }  # fmt: skip
+    limit = QUESTION | {"question": "How much money would you accept to lose at most?"}
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options},
+        "find_gaps": [{"questions": [fun]}, {"questions": [fun, limit]}],
+    }
+    case.run("understand")
+    assert [f["label"] for f in case.run("questions")["facts"]] == [
+        fun["question"], limit["question"],
+    ]  # fmt: skip
+    assert "accept to lose at most on that option" in str(case.script.asked)

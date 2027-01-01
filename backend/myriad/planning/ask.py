@@ -86,10 +86,13 @@ def _write_out(value, names: dict[str, str]):
         text = re.sub(r"(?<=\d)_(?=\d{3})", " ", re.sub(r"\b_(?=\d)", "", text))
         for name, known in names.items():
             # The model may have written the unit after the name already.
-            unit = known.partition(" ")[2]
-            # Or only the start of it, as in "F3 minutes" for 3 minutes per week.
-            units = dict.fromkeys((unit, unit.split(" per ")[0]))
-            again = rf"(?: (?:{'|'.join(map(re.escape, units))})(?!\w))?" if unit else ""
+            unit, _, period = known.partition(" ")[2].partition(" per ")
+            # Or a part of it, as in "F3 minutes" or "F3 each week" for 3 minutes per week.
+            again = rf"(?: {re.escape(unit)}(?!\w))?" if unit else ""
+            if period:
+                again += (
+                    rf"(?: (?:per|each|every|an?|varje|i) {re.escape(period)}(?:en|n|et)?(?!\w))?"
+                )
             text = re.sub(rf"\b{name}\b{again}", lambda _, v=known: v, text)
         return text
 
