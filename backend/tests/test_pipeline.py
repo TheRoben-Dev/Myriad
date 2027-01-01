@@ -22,14 +22,14 @@ from myriad.inference.base import Cancelled
 from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.ask import _write_out
-from myriad.planning.compare import loss_is_known, misnamed
+from myriad.planning.compare import asks_loss_again, loss_is_known, misnamed
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
 from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
-from myriad.planning.prompts import REPAIR
+from myriad.planning.prompts import PAID, REPAIR
 from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Comparison, Explanation, Fact, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
@@ -353,7 +353,8 @@ def test_the_first_question_is_what_matters(case):
     case.run("understand")
     facts = case.run("questions")["facts"]
     assert [f["label"] for f in facts if f["status"] == "asked"] == [
-        "What matters most to you in this choice?"
+        "What matters most to you in this choice?",
+        "What did you pay for it?",
     ]
 
 
@@ -1372,8 +1373,8 @@ def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
     case.run("questions")
     asked = "accept to lose at most on that option"
     assert asked not in str(case.script.asked)  # there is no loss to compare with yet
-    case.answer((1, 11500), (2, 7200))
-    labels = [f["label"] for f in case.run("questions")["facts"]][2:]
+    case.answer((1, 4100), (2, 11500), (3, 7200))
+    labels = [f["label"] for f in case.run("questions")["facts"]][3:]
     assert labels == [fun["question"], limit["question"]] and asked in str(case.script.asked)
 
 
@@ -1393,3 +1394,62 @@ def test_an_unknown_loss_is_not_within_a_limit(case):
         kind="at_most", unit="SEK", met=True,
     )  # fmt: skip
     assert misnamed(wrong, [], [known], [*facts, opened]) == []
+
+
+@pytest.mark.parametrize(
+    ("options", "asked", "added"),
+    [(["Keep it", "Sell it"], "What does it sell for now?", True),
+     (["Keep it", "Sell it"], "How much did you pay for the camera?", False),
+     (["Keep it", "Give it away"], "What is it worth?", False)],
+)  # fmt: skip
+def test_what_was_paid_is_always_asked_when_selling(case, options, asked, added):
+    """From real runs: right in all 8 that asked for it, and wrong in all 8 that did not."""
+    price = QUESTION | {"question": asked, "role": "other"}
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options},
+        "find_gaps": [{"questions": [price]}, {"questions": []}],
+    }
+    case.run("understand")
+    labels = [f["label"] for f in case.run("questions")["facts"]]
+    assert labels == (["What did you pay for it?"] if added else []) + [asked]
+    # An unknown answer is an answer too.
+    case.answer(*((n, None) for n in range(1, len(labels) + 1)))
+    assert [f["label"] for f in case.run("questions")["facts"]] == labels
+
+
+@pytest.mark.parametrize(
+    ("text", "paid"),
+    [("How much did you pay for the camera?", True), ("What was the original purchase price?", True),
+     ("Hur mycket betalade du för kameran?", True), ("Vad köpte du den för?", True),
+     ("What is the most you would pay for film?", False), ("Vad är den värd idag?", False)],
+)  # fmt: skip
+def test_what_asks_for_the_price_paid(text, paid):
+    assert bool(PAID.search(text)) == paid
+
+
+@pytest.mark.parametrize(
+    ("label", "known"),
+    [("Vad är kameran värd i öppnat skick?", True), ("Vad får du för den om du öppnar den?", True),
+     ("What could you sell it for if you open it?", True), ("What is it worth if the seal is broken?", True),
+     ("Vad är den värd om förseglingen är bruten?", True), ("What is it worth on the open market?", False),
+     ("Vad är den värd oöppnad på begäran?", False), ("What is it worth unused?", False)],
+)  # fmt: skip
+def test_ways_to_ask_for_the_value_after_use(label, known):
+    fact = {"source": "answer", "input": "number", "unit": "SEK", "status": "known"}
+    worth = Fact(number=1, label="What does it sell for sealed?", value=11500, **fact)
+    assert loss_is_known([worth, Fact(number=2, label=label, value=7200, **fact)]) == known
+
+
+@pytest.mark.parametrize(
+    ("question", "again"),
+    [("What is the maximum you would pay for the experience of using the camera?", True),
+     ("Hur mycket är du villig att förlora som mest?", True), ("How much can you spend at most?", False),
+     ("How often would you use it?", False)],
+)  # fmt: skip
+def test_the_most_to_lose_is_asked_once(question, again):
+    limit = Fact(
+        number=1, label="What is the most you would accept to lose?", value=1500, unit="SEK",
+        source="answer", input="number", status="known",
+    )  # fmt: skip
+    assert asks_loss_again(question, [limit]) == again
+    assert not asks_loss_again(question, [])

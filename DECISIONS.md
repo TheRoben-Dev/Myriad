@@ -413,3 +413,6 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 162. **When using a thing makes it worth less, the most the user would accept to lose is asked.** Gemma asked how much they would enjoy it, and
     "somewhat" was enough for a loss of 4 300. Code compares the loss with the answer. It is asked only when the value before
     and after is known. Asked first, it took the place of what was paid. A reason may not say that an unknown loss is within a limit.
+163. **When an option is to sell, code asks what was paid.** Gemma asked on some dates and not on others, and the advice changed with it: right in
+    all 8 runs that asked, wrong in all 8 that did not. The question is the same every time, and "I don't know" is an answer.
+164. **The most the user would pay to try a thing is the same question as the most they would lose on it.** Only one of them is asked.
