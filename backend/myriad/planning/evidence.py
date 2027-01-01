@@ -506,6 +506,11 @@ def _is_limit(fact: Fact) -> bool:
     return fact.role == "spending_limit" or bool(_LIMIT.search(f"{fact.label} {fact.name or ''}"))
 
 
+def asks_for_limit(question: str) -> bool:
+    """Not only what something costs."""
+    return bool(_LIMIT.search(question)) or not _PRICE_WORD.search(question)
+
+
 def shop_price(label: str, evidence: Evidence | None) -> str | None:
     """The website, if this is a price on one. Two shops can have different prices, and both are true."""
     online = evidence and evidence.online

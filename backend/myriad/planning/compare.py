@@ -61,6 +61,36 @@ def is_aim(fact: Fact) -> bool:
     return bool(_AT_MOST.search(fact.label) or _AT_LEAST.search(fact.label))
 
 
+_AFTER = re.compile(
+    r"\b(?:opened|used|second-?hand|after|begagna\w*|öppnad\w*|använ[dt]\w*|efter)\b",
+    re.IGNORECASE,
+)
+_KEPT = re.compile(
+    r"\b(?:within|inside|below|under|less than|exceed\w*|above|over|more than|inom|mindre än|överskrid\w*|"
+    r"överstig\w*|över|mer än)\b",
+    re.IGNORECASE,
+)
+
+
+def is_loss_limit(fact: Fact) -> bool:
+    return bool(LOSS.search(fact.label) and _AT_MOST.search(fact.label))
+
+
+def loss_is_known(facts: list[Fact]) -> bool:
+    """What a thing is worth both before and after it is used, so that the loss can be calculated."""
+    values = [
+        f
+        for f in facts
+        if f.status == "known"
+        and isinstance(f.value, int | float)
+        and f.unit
+        and not is_aim(f)
+        and not _PAID.search(f.label)
+    ]
+    after = [f for f in values if _AFTER.search(f.label)]
+    return bool(after) and any(f not in after and f.unit == after[0].unit for f in values)
+
+
 def _subtracts_paid(formula: str, facts: list[Fact]) -> bool:
     minus = set(re.findall(r"-\s*\(*\s*(F\d+)", formula))
     return any(_PAID.search(f"{f.label} {f.name or ''}") for f in facts if f.ref in minus)
@@ -186,6 +216,18 @@ def misnamed(
             for n in sorted((numbers & prices) - aims)
             if round(n) not in gains | losses
         ]
+    for limit in facts:
+        if (
+            is_loss_limit(limit)
+            and limit.status == "known"
+            and not any(c.aim == limit.ref for c in comparisons)
+            and _KEPT.search(text)
+            and (limit.value in numbers or (LOSS.search(text) and _AT_MOST.search(text)))
+        ):
+            problems.append(
+                f"It is not known how much would be lost, so do not say if it is within {limit.ref}. Say "
+                "that it is unknown, or leave it out."
+            )
     targets = [
         f for f in facts
         if f.status == "known" and isinstance(f.value, int | float) and _AT_LEAST.search(f.label)

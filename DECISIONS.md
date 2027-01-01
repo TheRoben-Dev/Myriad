@@ -404,3 +404,12 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     as within reach. This is the only way a forecast touches a verdict. Other reasons, such as a locked account, still count.
 157. **An average that is counted in two slightly different ways is one fact.** The same rows of the same file, and at most 5% apart.
 158. **Steps have no numbers from a forecast.** "Exceed 217 orders if nothing changes" mixed up where it is heading with the target.
+159. **When a repair is an option, its age is asked and the next repair counts.** Gemma asked about prices alone and repaired a washing machine of
+    14 years that had failed three times. The rule is only sent when an option is a repair, so that other choices are not changed by it.
+160. **What something costs is not read as the most the user can pay.** Gemma marked both prices as a spending limit, and the lower one became
+    the budget.
+161. **A forecast is never written as what a plan leads to, also with "if nothing changes" beside it.** A way that saves more had the same result
+    as doing nothing.
+162. **When using a thing makes it worth less, the most the user would accept to lose is asked.** Gemma asked how much they would enjoy it, and
+    "somewhat" was enough for a loss of 4 300. Code compares the loss with the answer. It is asked only when the value before
+    and after is known. Asked first, it took the place of what was paid. A reason may not say that an unknown loss is within a limit.

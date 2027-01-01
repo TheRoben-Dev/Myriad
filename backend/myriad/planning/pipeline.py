@@ -33,9 +33,26 @@ from .calculate import (
     steps_with_ranges,
     time_left,
 )
-from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
+from .compare import (
+    GAIN,
+    LOSS,
+    belongs_to,
+    calculated,
+    compared,
+    is_aim,
+    is_loss_limit,
+    loss_is_known,
+    misnamed,
+)
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
-from .evidence import Search, asks_what_is_possible, is_history, shop_price, written_out
+from .evidence import (
+    Search,
+    asks_for_limit,
+    asks_what_is_possible,
+    is_history,
+    shop_price,
+    written_out,
+)
 from .learning import Past, scaled
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
@@ -198,6 +215,14 @@ _UNCHANGED = re.compile(
     r"fortsätt\w*|som (?:förut|nu|hittills|vanligt|idag)|nuvarande (?:takt|trend|vanor))\b",
     re.IGNORECASE,
 )
+# "This will result in 114 000 if nothing changes" gives the plan what comes without it.
+_RESULT = re.compile(
+    r"\b(?:(?:this|that|which|it|the plan|(?:this|the) (?:way|approach)) (?:will |would |should )?"
+    r"(?:results?|leads?|gives?|brings?|gets?|means|takes?)|(?:results?|resulting|leads?|leading) (?:in|to)|"
+    r"(?:det|detta|vilket|som|planen) (?:kommer (?:att )?|skulle |ska )?(?:ger?|leder?|resulterar?|innebär)|"
+    r"(?:resulterar?|leder?) (?:i|till))\b",
+    re.IGNORECASE,
+)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÅÄÖ])")
 
 
@@ -207,8 +232,10 @@ def _ends(forecast: Forecast) -> tuple[float, float, float]:
 
 
 def taken_as_effect(sentence: str, coming: set[float]) -> bool:
-    """A number from a forecast without the words that say what it is about."""
-    return bool(numbers_in(sentence) & coming) and not _UNCHANGED.search(sentence)
+    """A number from a forecast without the words that say what it is about, or as the result of a plan."""
+    return bool(numbers_in(sentence) & coming) and bool(
+        _RESULT.search(sentence) or not _UNCHANGED.search(sentence)
+    )
 
 
 def as_effect(answer, coming: set[float]) -> list[str]:
@@ -217,7 +244,10 @@ def as_effect(answer, coming: set[float]) -> list[str]:
     )
     return (
         [
-            'Say "if nothing changes", once, in every sentence with a number from <if_nothing_changes>'
+            (
+                'Say "if nothing changes", once, in every sentence with a number from <if_nothing_changes>, and never '
+                "give it as the result of a plan or a step. What a plan leads to is not calculated"
+            )
         ]
         if wrong
         else []
@@ -743,6 +773,39 @@ class Pipeline:
             for f in asked
         )
 
+        # What decides a choice and is easily forgotten: what says that it has been asked, and the reminder.
+        texts = [*understanding.constraints, *(f.label for f in facts)]
+        forgotten: list[tuple[re.Pattern, str]] = []
+        repair = any(prompts.REPAIR.search(o) for o in understanding.options)
+        if repair and not any(prompts.AGE.search(t) for t in (understanding.target, *texts)):
+            forgotten.append((prompts.AGE, prompts.ASK_AGE))
+        if (
+            any(prompts.USING.search(o) for o in understanding.options)
+            and any(
+                prompts.WORTH_LESS.search(t)
+                for t in (
+                    understanding.target,
+                    *understanding.options,
+                    *understanding.matters,
+                    *texts,
+                )
+            )
+            # Earlier it took the place of what was paid, and a limit says nothing about an unknown loss.
+            and loss_is_known(facts)
+            and not any(LOSS.search(t) for t in texts)
+        ):
+            forgotten.append((LOSS, prompts.ASK_LOSS))
+
+        def left_out(answer: Questions) -> list[str]:
+            """Only asked once, because the model can know better."""
+            missing = [
+                reminder
+                for about, reminder in forgotten
+                if not any(about.search(q.question) for q in answer.questions)
+            ]
+            forgotten.clear()
+            return missing
+
         def check(answer: Questions) -> list[str]:
             return [text for q in answer.questions if (text := problem(q))]
 
@@ -786,7 +849,7 @@ class Pipeline:
             understanding.stakes,
             facts,
             check=check,
-            wording=ends_too_early,
+            wording=lambda answer: ends_too_early(answer) + left_out(answer),
             without=drop_wrong,
         )
         rank = {"high": 0, "medium": 1, "low": 2}
@@ -818,6 +881,8 @@ class Pipeline:
         """A limit on spending must be a total amount of money, not a rate."""
         if question.input != "number" or question.role != "spending_limit":
             return "other"
+        if not asks_for_limit(question.question):
+            return "other"  # what a repair costs is no limit for what the user can pay
         unit = amount(1, with_period(question.unit, question.question))
         return "spending_limit" if "days" not in unit.dimensions else "other"
 
@@ -1894,7 +1959,9 @@ class Pipeline:
             problems += [
                 f"{f.ref} is a target or a limit. Add a comparison for it"
                 for f in aims
-                if f.ref not in seen and not GAIN.search(f.label)
+                if f.ref not in seen
+                and not GAIN.search(f.label)
+                and (loss_is_known(facts) or not is_loss_limit(f))
             ]
             return problems
 
@@ -1953,7 +2020,12 @@ class Pipeline:
         return self._ask(
             "weigh_options",
             situation,
-            prompts.WEIGH_OPTIONS,
+            prompts.WEIGH_OPTIONS
+            + (
+                prompts.WEIGH_REPAIR
+                if any(prompts.REPAIR.search(o) for o in understanding.options)
+                else ""
+            ),
             Weighing,
             understanding.stakes,
             facts,
