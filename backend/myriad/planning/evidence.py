@@ -5,11 +5,13 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import cache
 
 from ..config.files import SEARCH_CALLS, SEARCH_SIZE
+from ..config.forecast import DATES_MAX
 from ..config.live import PAGE_OLD_DAYS
 from ..db.files import Passage, StoredFile
-from ..files.tables import BadQuery
+from ..files.tables import BadQuery, literal, quoted
 from ..live.connectors.page import Page
 from ..models import ModelError
 from . import prompts
@@ -25,7 +27,8 @@ from .schemas import (
     SearchWords,
     Understanding,
 )
-from .units import amount
+from .series import Series, find
+from .units import amount, with_period
 
 _KRONA = {"no": "NOK", "dk": "DKK", "is": "ISK"}
 Query = Callable[[str], tuple[list[str], list[tuple]]]
@@ -214,8 +217,26 @@ def _checked(
     )
 
 
+# What someone has now, and what is said about now.
+_HAS = re.compile(
+    r"(?i)\b(?:saldo\w*|balance|saved|savings?|sparat|sparade|sparkapital|sparande\w*|sparkonto\w*|besparing\w*|so far|hittills)\b"
+)
+_EACH = re.compile(
+    r"(?i)\b(?:per|each|every|monthly|weekly|average|varje|genomsnitt\w*|snitt\w*|månads\w+|månatlig\w*)\b"
+)
+_NOW = re.compile(
+    r"(?i)\b(?:current(?:ly)?|now(?:adays)?|at the moment|nu|just nu|nuvarande|för närvarande|idag|i dag)\b"
+)
+_RECENT_DAYS = 183
+# "How much can you save each month?" asks about what comes, which a table does not show.
+_ABLE = re.compile(
+    r"(?i)\b(?:how (?:much|many)|what|hur (?:mycket|många)|vad)\b.*"
+    r"\b(?:can|could|able|willing|plan to|want to|kan|kunna|skulle|vill|tänker|planerar)\b"
+)
+_SAME_AVERAGE = 0.05  # two ways to count the same average differ less than this
+MOVED = 0.15  # an average that has changed by more than this share
 _BALANCE = re.compile(
-    r"(?i)\b(?:saldo\w*|balance|på (?:ditt |mitt )?konto\w*|in (?:your|my) account|savings?|sparat)\b"
+    r"(?i)\b(?:saldo\w*|balance|på (?:ditt |mitt )?konto\w*|in (?:your|my) account|savings?|sparat|sparande\w*|sparkonto\w*)\b"
 )
 _PERIODS = {
     "en": {"dag": "day", "vecka": "week", "månad": "month", "år": "year"},
@@ -231,10 +252,76 @@ def in_language(unit: str | None, language: str) -> str | None:
     )
 
 
+def is_history(fact: Fact) -> bool:
+    """What a table shows per month or week. It says how it has been, and is no limit for what the user can
+    do from now on."""
+    found = fact.source == "file" and fact.evidence and fact.evidence.sql
+    return bool(found) and _per_time(fact.unit)
+
+
+def asks_what_is_possible(question: str) -> bool:
+    return bool(_ABLE.search(question))
+
+
+def _per_time(unit: str | None) -> bool:
+    return amount(1, unit).dimensions.get("days", 0) < 0
+
+
+def _reads(sql: str) -> set[str]:
+    """The columns and the texts that a query names, without dates and formats."""
+    names = re.findall(r"""(?:"([^"]+)"|'([^']+)')""", sql)
+    return {n.casefold() for pair in names for n in pair if n and not re.search(r"%|^\d{4}-", n)}
+
+
+def same_average(fact: Fact, value, unit: str | None, evidence: Evidence) -> bool:
+    """Two averages of the same rows, only counted in slightly different ways."""
+    if not is_history(fact) or fact.status not in ("known", "unsure") or not evidence.sql:
+        return False
+    if not isinstance(value, int | float) or fact.evidence.file_id != evidence.file_id:
+        return False
+    a, b = amount(fact.value, fact.unit), amount(value, unit)
+    return (
+        a.dimensions == b.dimensions
+        and abs(a.value - b.value) <= _SAME_AVERAGE * max(abs(a.value), abs(b.value))
+        and _reads(fact.evidence.sql) == _reads(evidence.sql)
+    )
+
+
+def _names(sql: str, column: str) -> bool:
+    return bool(re.search(rf"(?<!\w){re.escape(column)}(?!\w)", sql, re.IGNORECASE))
+
+
+def _has_moved(series: Series, start: date) -> bool:
+    """The newest numbers are clearly others than the usual ones, so an average of all misleads. Payments
+    of several kinds say nothing about that."""
+    if series.signed or series.groups:
+        return False
+    [(recent,)] = series.query(
+        f"SELECT avg(v) FROM (SELECT {series.day} AS d, {quoted(series.values)} AS v FROM "
+        f"{quoted(series.table)}) WHERE d >= {literal(start)}"
+    )
+    return recent is not None and abs(recent - series.average) > MOVED * abs(series.average)
+
+
+def _limited(sql: str) -> bool:
+    """The query leaves out older rows."""
+    return bool(
+        re.search(
+            r"(?i)\blimit\s+\d|\b(?:where|having|qualify)\b.*(?:\d{4}|interval)", sql, re.DOTALL
+        )
+    )
+
+
 def _misread(
-    sql: str, found: FoundQuery, question: str | None, query: Query, file: StoredFile
+    sql: str,
+    found: FoundQuery,
+    question: str | None,
+    query: Query,
+    file: StoredFile,
+    listed: Callable[[], list[Series]] = list,
 ) -> str | None:
-    """What is wrong with a query that runs but does not say what it seems to."""
+    """What is wrong with a query that runs but does not say what it seems to. `listed` are the numbers
+    over time in the file."""
     if not any(re.search(rf"(?i)\b{re.escape(t['name'])}\b", sql) for t in file.tables):
         return "the query must read one of the tables, not numbers you wrote yourself"
 
@@ -257,8 +344,28 @@ def _misread(
         re.search(r"(?i)\bsum\s*\(", sql)
         and _BALANCE.search(about)
         and not _BALANCE.search(columns)
+        and not _EACH.search(f"{found.label} {found.unit or ''}")
     ):
         return "payments added up are not a balance. Leave this out, the user is asked instead"
+    used = [s for s in listed() if _names(sql, s.values)]
+    # The label can be "the latest month" and the question about what there is today.
+    what = f"{found.label} {question or ''}"
+    has = _HAS.search(what) and not _EACH.search(f"{what} {found.unit or ''}")
+    if has and any(s.apart for s in used) and not re.search(r"(?i)\bavg\s*\(", sql):
+        return (
+            "each row is an amount of its own, such as what one month gave, so this does not show how much "
+            "there is now. Give the average per period instead, or leave it out"
+        )
+    usual = re.search(r"(?i)\b(?:avg|sum|median)\s*\(", sql) and _EACH.search(about)
+    if used and usual and not _limited(sql):
+        one = used[0]
+        start = one.last - timedelta(days=_RECENT_DAYS)
+        long = one.first < start - timedelta(days=_RECENT_DAYS)
+        if long and (_NOW.search(question or "") or _has_moved(one, start)):
+            return (
+                f"the rows go back to {one.first}, and what counts is how it is now. Use only the rows "
+                f'from {start.strftime("%Y-%m")} on, by "{one.dates}", and say so in how'
+            )
     monthly = re.search(r"(?i)\b(?:month|månad)", found.unit or "")
     if monthly and re.search(r"(?i)\bavg\s*\(", sql) and "group by" not in sql.lower():
         for table in file.tables:
@@ -284,6 +391,7 @@ def _calculated(
     file: StoredFile,
     currency: str | None,
     question: str | None = None,
+    listed: Callable[[], list[Series]] = list,
 ) -> Found | str:
     sql = found.sql.strip().rstrip(";")
     try:
@@ -292,7 +400,7 @@ def _calculated(
         return f'"{found.label}": {error}'
     if len(rows) != 1 or len(rows[0]) != 1:
         return f'"{found.label}": the query must return exactly one row with one column'
-    if wrong := _misread(sql, found, question, query, file):
+    if wrong := _misread(sql, found, question, query, file, listed):
         return f'"{found.label}": {wrong}'
     if made_up := unsupported(found.how, numbers_in(sql)):
         return f'"{found.label}": how may not name the number {made_up[0]}'
@@ -504,6 +612,10 @@ def merge(
                     item = Found(
                         target.label, target.input, target.value, target.unit, None, target.evidence
                     )
+        if conflict is None and any(
+            same_average(f, item.value, item.unit, item.evidence) for f in all_facts.values()
+        ):
+            continue
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
             f.value is not None
@@ -581,7 +693,11 @@ class Search:
         if questions:
             wanted = {q.ref for q in questions}
             found = [f for f in found if f.answers in wanted]
-        return merge(facts, found, today=self._today), read
+        changed = merge(facts, found, today=self._today)
+        if questions:
+            # What does not fit the question is no answer. The file has been read for other facts already.
+            changed = [f for f in changed if f.ref in wanted]
+        return changed, read
 
     def on_page(
         self, page: Page, address: str, wanted: str | None, facts: list[Fact], now
@@ -702,10 +818,34 @@ class Search:
         results: list[Found] = []
         currency = self._understanding.currency
 
-        asked = {q.ref: q.label for q in questions or []}
+        # Also the open questions that a new fact may answer.
+        asked = {f.ref: f.label for f in [*facts, *(questions or [])]}
+
+        @cache
+        def listed() -> list[Series]:
+            def every(sql: str) -> list[tuple]:
+                return source.query(sql, rows_max=DATES_MAX)[1]
+
+            return find([(source.file, every)], self._today)
 
         def calculated(q: FoundQuery) -> Found | str:
-            return _calculated(q, source.query, source.file, currency, asked.get(q.answers))
+            if (
+                q.unit
+                and re.search(r"(?i)\b(?:avg|sum|median)\s*\(", q.sql)
+                and _EACH.search(q.label)
+            ):
+                # "Average monthly savings" in kr is kr per month.
+                label = re.sub(r"(?i)\bmånad(?:s|lig)\w*", "per månad", q.label)
+                q.unit = in_language(with_period(q.unit, label), self._language)
+            question = asked.get(q.answers)
+            if question and asks_what_is_possible(question) and _per_time(q.unit):
+                if questions:
+                    return (
+                        f'"{q.label}": this shows how it has been, and the question is what the user can do '
+                        "from now on. Leave it out, the user is asked"
+                    )
+                q.answers = question = None  # true in itself, but no answer to that
+            return _calculated(q, source.query, source.file, currency, question, listed)
 
         def check(answer: FoundQueries) -> list[str]:
             results.clear()

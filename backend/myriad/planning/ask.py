@@ -87,7 +87,9 @@ def _write_out(value, names: dict[str, str]):
         for name, known in names.items():
             # The model may have written the unit after the name already.
             unit = known.partition(" ")[2]
-            again = rf"(?: {re.escape(unit)})?" if unit else ""
+            # Or only the start of it, as in "F3 minutes" for 3 minutes per week.
+            units = dict.fromkeys((unit, unit.split(" per ")[0]))
+            again = rf"(?: (?:{'|'.join(map(re.escape, units))})(?!\w))?" if unit else ""
             text = re.sub(rf"\b{name}\b{again}", lambda _, v=known: v, text)
         return text
 

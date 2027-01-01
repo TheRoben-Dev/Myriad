@@ -35,12 +35,19 @@ from .calculate import (
 )
 from .compare import GAIN, belongs_to, calculated, compared, is_aim, misnamed
 from .currencies import RATE_LABEL, compares_without_rate, foreign, is_cost_in, rates_missing
-from .evidence import Search, shop_price, written_out
+from .evidence import Search, asks_what_is_possible, is_history, shop_price, written_out
 from .learning import Past, scaled
 from .nothing import adds_something
 from .numbers import numbers_in, percentages, unsupported
 from .offers import dearer
-from .periods import next_season, periods_in, time_given, too_short
+from .periods import (
+    next_month_like,
+    next_season,
+    periods_in,
+    time_given,
+    too_short,
+    unknown_birthday,
+)
 from .pick import pick
 from .privacy import private_details
 from .rates import base_rate, between, candidates, for_plan
@@ -100,7 +107,7 @@ from .simulate import shortest, simulate
 from .sources import Option, countries_in, in_country
 from .times import waiting_check, wrong_times
 from .units import amount, is_calendar, with_period
-from .verdict import blocker, budget_of, decide, recommend
+from .verdict import blocker, budget_of, decide, denied, reached, recommend
 
 log = logging.getLogger(__name__)
 
@@ -209,7 +216,9 @@ def as_effect(answer, coming: set[float]) -> list[str]:
         taken_as_effect(s, coming) for text in _texts(answer) for s in _SENTENCE.split(text)
     )
     return (
-        ['Say "if nothing changes" in every sentence with a number from <if_nothing_changes>']
+        [
+            'Say "if nothing changes", once, in every sentence with a number from <if_nothing_changes>'
+        ]
         if wrong
         else []
     )
@@ -421,7 +430,10 @@ class Pipeline:
     def understand(self, text: str) -> tuple[ParsedGoal, Understanding, list[Fact]]:
         self._progress("parse_goal")
         # Half a year is also 6 months.
-        in_goal = numbers_in(text) | {p.amount for p in periods_in(text)}
+        times = periods_in(text)
+        in_goal = numbers_in(text) | {p.amount for p in times}
+        # And a year and a half is 1.5 years.
+        in_goal |= {p.amount / 12 for p in times if p.unit == "months" and p.amount % 6 == 0}
 
         def passed(parsed: ParsedGoal) -> date | None:
             """A deadline before today, unless the user wrote that year."""
@@ -473,7 +485,9 @@ class Pipeline:
                 quote = " ".join(number.quote.split()).lower()
                 if not quote or quote not in " ".join(text.split()).lower():
                     problems.append(f'The quote "{number.quote}" is not in the goal word for word')
-                elif number.value not in numbers_in(number.quote):
+                elif number.value not in numbers_in(number.quote) and not (
+                    is_calendar(number.unit) and number.value in in_goal
+                ):
                     problems.append(f'{number.value:g} is not the number in "{number.quote}"')
             allowed = in_goal | {self.today.year}
             if day := parsed.deadline.date:
@@ -510,6 +524,15 @@ class Pipeline:
         if parsed.harm == "none" and not parsed.options:
             self._keep_time(text, parsed)
             parsed.target = own_words(text, parsed) or parsed.target
+            if day := next_month_like(text, deadline_date(parsed.deadline, self.today), self.today):
+                parsed.deadline = Deadline(
+                    kind="date", date=day.isoformat(), amount=None, unit=None
+                )
+            if parsed.deadline.kind == "date" and (age := unknown_birthday(text)):
+                # The model has guessed how old the user is.
+                parsed.deadline = Deadline(kind="none", date=None, amount=None, unit=None)
+                if age.lower() not in " ".join([parsed.target, *parsed.constraints]).lower():
+                    parsed.constraints = [*parsed.constraints, age[0].upper() + age[1:]]
             if day := next_season(text, deadline_date(parsed.deadline, self.today), self.today):
                 parsed.deadline = Deadline(
                     kind="date", date=day.isoformat(), amount=None, unit=None
@@ -673,12 +696,16 @@ class Pipeline:
             return []
 
         answered = {f.ref for f in facts if f.status in ("known", "unknown")}
+        history = {f.ref for f in facts if is_history(f)}
 
         def asked_before(question: Question) -> bool:
             return any(same_question(question.question, f.label) for f in facts)
 
         def repeated(question: Question) -> bool:
-            return question.known_from in answered or asked_before(question)
+            known = question.known_from in answered
+            if question.known_from in history and asks_what_is_possible(question.question):
+                known = False  # how it has been does not say what the user can do
+            return known or asked_before(question)
 
         first = []
         if understanding.options and not understanding.matters and not asked:
@@ -1009,7 +1036,11 @@ class Pipeline:
         from_pages = {
             f.ref for f in facts if f.source == "web" and f.evidence and f.evidence.place != "rate"
         }
+        history = {f.ref for f in facts if is_history(f)}
         results: list[Check] = []
+
+        def uses(formula: str) -> set[str]:
+            return {*re.findall(r"F\d+", formula)}
 
         def check(answer: ProposedChecks) -> list[str]:
             results.clear()
@@ -1030,6 +1061,18 @@ class Pipeline:
             # Without a usable formula there is simply no check. The plan can still be made.
             return always
 
+        # With the user's own number for what they can do, the average of earlier months decides nothing.
+        own = [r for r in results if not uses(r.available_formula) & history]
+        results = [
+            r
+            for r in results
+            if r.met
+            or not uses(r.available_formula) & history
+            or not any(
+                o.met and o.unit == r.unit and uses(o.needed_formula) & uses(r.needed_formula)
+                for o in own
+            )
+        ]
         confirmed = []
         for result in results:
             if not result.met:
@@ -1042,8 +1085,8 @@ class Pipeline:
                 if not review.calculation_right:
                     continue
                 around = (review.way_around or "").strip().lower()
-                used = set(re.findall(r"F\d+", result.needed_formula + result.available_formula))
-                hard = around in ("", "null", "none") and not used & from_pages
+                used = uses(result.needed_formula) | uses(result.available_formula)
+                hard = around in ("", "null", "none") and not used & (from_pages | history)
                 result = result.model_copy(update={"hard": hard})
             confirmed.append(result)
         if waiting and any(waiting.needed_formula in c.needed_formula for c in confirmed):
@@ -1197,7 +1240,7 @@ class Pipeline:
             "generate_plan",
             outlines,
             lambda outline: self._generate(
-                understanding, facts, situation, allowed, outline, carry_out, meaning
+                understanding, facts, situation, allowed, outline, carry_out, meaning, coming
             ),
         )
 
@@ -1343,6 +1386,7 @@ class Pipeline:
         outline: Outline | None,
         carry_out: str,
         meaning: Callable[[Answer], list[str]],
+        coming: set[float],
     ) -> Draft:
         currency = understanding.currency or "EUR"  # as in the questions
 
@@ -1355,6 +1399,28 @@ class Pipeline:
                     answer.model_copy(update={"steps": alone}), facts, allowed, currency
                 ):
                     step.cost_fact = None
+
+        def repeated(answer: GeneratedPlan) -> list[str]:
+            """Twice can be meant, such as an appointment that comes back."""
+            for n, step in enumerate(answer.steps, 1):
+                same = [
+                    m for m, s in enumerate(answer.steps, 1) if same_question(s.action, step.action)
+                ]
+                if len(same) > 2 and same[0] == n:
+                    numbers = ", ".join(map(str, same))
+                    return [
+                        f"Steps {numbers} are the same. Write it once, with how long it goes on"
+                    ]
+            return []
+
+        def forecast_as_target(answer: GeneratedPlan) -> list[str]:
+            """Where it is heading by itself is nothing to do or to check off."""
+            return [
+                f"Step {n} has a number from <if_nothing_changes> in action or done_when. Use the user's own "
+                "target there, or no number"
+                for n, step in enumerate(answer.steps, 1)
+                if numbers_in(f"{step.action}. {step.done_when}") & coming
+            ]
 
         told: set[str] = set()
 
@@ -1425,7 +1491,9 @@ class Pipeline:
             check=lambda answer: self._plan_problems(answer, facts, allowed, currency),
             wording=lambda answer: (
                 meaning(answer)
+                + forecast_as_target(answer)
                 + shorter_than_said(answer)
+                + repeated(answer)
                 + price_not_used(answer)
                 + dearer_offer(answer)
             ),
@@ -1914,6 +1982,22 @@ class Pipeline:
             rule = prompts.JUDGE_WITH_RATES
 
         last_try, left = False, time_left(understanding.deadline, self.today)
+        enough = reached(checks, self.forecasts, self.language)
+        asked_why = False
+
+        def against_the_sums(answer: Assessment) -> list[str]:
+            if enough and any(denied(r, enough) for r in answer.reasons):
+                return [f"{enough.text}. So never say that it is too little or not reached"]
+            return []
+
+        def worse_than_the_sums(answer: Assessment) -> list[str]:
+            """Only asked once, because something else can stop the goal."""
+            nonlocal asked_why
+            if asked_why or not enough or answer.outlook != "almost_none":
+                return []
+            asked_why = True
+            return [f'{enough.text}. Choose "almost_none" only if something else stops the goal']
+
         urgent: str | None = None  # kept even if the rest of the answer cannot be used
 
         def assessment_problems(answer: Assessment) -> list[str]:
@@ -1921,6 +2005,7 @@ class Pipeline:
             if answer.urgent_safety and not unsupported(answer.urgent_safety, allowed):
                 urgent = answer.urgent_safety
             problems = invented(answer, allowed) + wrong_in(answer, left)
+            problems += against_the_sums(answer)
             if not answer.reasons:
                 problems.append("reasons is empty")
             if answer.outlook == "cannot_tell" and not answer.missing and not last_try:
@@ -1932,6 +2017,11 @@ class Pipeline:
         def drop_reasons(answer: Assessment) -> None:
             nonlocal last_try
             last_try = True
+            if against_the_sums(answer):
+                answer.reasons = [r for r in answer.reasons if not denied(r, enough)]
+                if not answer.reasons and answer.outlook in ("if_changed", "almost_none"):
+                    # It rested on a wrong sum only, and code has the right one.
+                    answer.outlook, answer.reasons = "most", [enough.reason]
             answer.reasons = [
                 r for r in answer.reasons if not invented(r, allowed) and not wrong_times(r, left)
             ]
@@ -1955,6 +2045,7 @@ class Pipeline:
                 check=assessment_problems,
                 wording=lambda a: (
                     claims(a, _IMPOSSIBLE)
+                    + worse_than_the_sums(a)
                     + [
                         _NO_RATE
                         for t in _texts(a)

@@ -21,14 +21,15 @@ from myriad.files.shelf import Shelf
 from myriad.inference.base import Cancelled
 from myriad.live.gateway import Live
 from myriad.models import ModelError
+from myriad.planning.ask import _write_out
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
-from myriad.planning.periods import next_season, periods_in, time_given, too_short
+from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
 from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
-from myriad.planning.schemas import GoalNumber, Understanding
+from myriad.planning.schemas import Explanation, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
@@ -743,13 +744,14 @@ def test_deleting_a_project_deletes_its_plans(case):
 
 
 def two_ways(case, **more):
-    slow = STEP | {"duration": "months"}
+    slow = [STEP | {"duration": "months", "action": a}
+            for a in ("Cancel subscriptions", "Work extra shifts", "Move the savings")]  # fmt: skip
     case.script.answers |= {
         "outline_plans": OUTLINES | {
             "plans": [WAY, OTHER_WAY], "nothing_changes": False,
             "do_nothing": "The boat loses value every year.",
         },
-        "generate_plan": [PLAN | {"steps": [slow, slow, slow]}, PLAN],
+        "generate_plan": [PLAN | {"steps": slow}, PLAN],
     } | more  # fmt: skip
     case.run("understand")
     case.run("questions")
@@ -1232,3 +1234,83 @@ def test_a_date_in_words_is_checked_like_one_in_digits():
 def test_a_part_of_a_date_is_no_number_of_the_goal(value, unit, quote, part):
     number = GoalNumber(label="x", value=value, unit=unit, quote=quote, role="other")
     assert is_date_part(number) == part
+
+
+@pytest.mark.parametrize(
+    ("text", "years", "expected"),
+    [("Write a novel in a year and a half", 1.5, date(2028, 6, 30)),
+     ("Skriva en roman på ett och ett halvt år", 1.5, date(2028, 6, 30)),
+     ("Learn to sail within the next couple of years", 2, date(2028, 12, 30)),
+     ("Lära mig segla inom ett par år", 2, date(2028, 12, 30))],
+)  # fmt: skip
+def test_times_in_words_do_not_stop_the_goal(case, text, years, expected):
+    """From real runs with Gemma: the novel gave no plan, and the couple of years no deadline."""
+    quote = text.partition(" in ")[2] or text.partition(" på ")[2] or text
+    case.script.answers["parse_goal"] = PARSED | {
+        "target": text, "success": ["Done"],
+        "deadline": {"kind": "from_now", "date": None, "amount": years, "unit": "years"},
+        "numbers": [{"label": "time", "value": years, "unit": "years", "quote": quote, "role": "other"}]
+        if years % 1 else [],
+    }  # fmt: skip
+    _, understanding, facts = case.understood(text)
+    assert (understanding.deadline, facts) == (expected, [])
+    assert case.script.count("parse_goal") == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "known"),
+    [("Bli skuldfri innan jag fyller 40", False), ("Be free of debt before I turn 40", False),
+     ("We may be free of debt when I turn 40", False),
+     ("I'm 38 and want to be free of debt before I turn 40", True),
+     # The date stands beside the age.
+     ("Be free of debt before I turn 40 in June 2046", True),
+     ("Vara skuldfri innan min dotter fyller 18 den 3 maj 2046", True),
+     ("Be free of debt when mum turns 60 on 12 March", True),
+     ("Vara skuldfri innan jag fyller 40 i sommar", True),
+     ("Be free of debt before I turn 40 next year", True)],
+)  # fmt: skip
+def test_an_age_is_no_date_when_the_user_has_not_said_theirs(case, text, known):
+    case.script.answers["parse_goal"] = dated("2046-12-31") | {
+        "target": "Bli skuldfri", "success": ["Inga skulder"], "numbers": [],
+    }  # fmt: skip
+    _, understanding, _ = case.understood(text)
+    assert (understanding.deadline is not None) == known
+    if not known:
+        [limit] = understanding.constraints
+        assert limit.lower() in text.lower() and "40" in limit
+
+
+@pytest.mark.parametrize(
+    ("text", "today", "expected"),
+    [("Paint the shed by December", date(2026, 12, 31), date(2027, 12, 31)),
+     ("Måla boden i april", date(2026, 4, 30), date(2027, 4, 30)),
+     ("Paint the shed by the end of December", date(2026, 12, 31), None),
+     ("Paint the shed before December ends", date(2026, 12, 31), None),
+     ("Paint the shed before December is over", date(2026, 12, 31), None),
+     ("Måla boden innan december är slut", date(2026, 12, 31), None),
+     ("Paint the shed by December 31", date(2026, 12, 31), None),
+     ("Paint the shed today", date(2026, 12, 31), None),
+     ("Paint the shed by December", date(2026, 12, 20), None)],
+)  # fmt: skip
+def test_a_month_that_ends_today_means_the_next_one(text, today, expected):
+    assert next_month_like(text, today, today) == expected
+
+
+def test_a_step_is_not_repeated(case):
+    often = PLAN | {"steps": [STEP] * 4}
+    case.script.answers["generate_plan"] = [often, PLAN, PLAN]
+    case.run("understand")
+    case.run("questions")
+    case.run("plan")
+    assert "Steps 1, 2, 3, 4 are the same" in str(case.script.asked)
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [("Öva F3 minuter", "Öva 3 minuter per vecka"), ("Öva F3", "Öva 3 minuter per vecka"),
+     ("Öva F3 minuter per vecka.", "Öva 3 minuter per vecka.")],
+)  # fmt: skip
+def test_a_unit_is_written_once(text, written):
+    answer = Explanation(summary=text)
+    _write_out(answer, {"F3": "3 minuter per vecka"})
+    assert answer.summary == written

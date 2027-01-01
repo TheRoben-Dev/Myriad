@@ -18,7 +18,9 @@ from ..config.files import (
 )
 
 _OFFLINE = {"autoinstall_known_extensions": "false", "autoload_known_extensions": "false"}
-_NUMBERS = ("INT", "DOUBLE", "FLOAT", "DECIMAL")
+_NUMBERS = (
+    "INT", "BIGINT", "SMALLINT", "TINYINT", "HUGEINT", "UINTEGER", "UBIGINT", "DOUBLE", "FLOAT", "DECIMAL",
+)  # fmt: skip
 _SPACES = "[ \u00a0\u202f]"
 
 

@@ -41,7 +41,10 @@ class Period:
     limit: bool  # "within" and "inom" always set a limit. "in" and "om" can mean other things.
 
 
-_COUNT = rf"(?:\d+(?:[.,]\d+)?|{'|'.join(w for w, n in _WORDS.items() if 1 <= n <= 90)}|an?)"
+_COUPLE = r"(?:(?:an?\s+)?couple(?:\s+of)?|(?:ett\s+)?par)"
+_COUNT = (
+    rf"(?:\d+(?:[.,]\d+)?|{_COUPLE}|{'|'.join(w for w, n in _WORDS.items() if 1 <= n <= 90)}|an?)"
+)
 _HALF = r"(?:half|halvt?)"
 _LIMIT = re.compile(
     rf"\b(within|inom|in|om|på|under)\s+"
@@ -71,6 +74,8 @@ def periods_in(text: str) -> list[Period]:
             continue  # "inom året" is this year, not a year from today
         if not count or count.lower() in ("a", "an"):
             amount = 1.0
+        elif re.fullmatch(_COUPLE, count, re.IGNORECASE):
+            amount = 2.0
         else:
             amount = max(numbers_in(count) - {0.5}) if count[0].isalpha() else float(
                 count.replace(",", ".")
@@ -82,6 +87,58 @@ def periods_in(text: str) -> list[Period]:
             amount, unit = amount * 12, "months"
         found.append(Period(match[0], amount, unit, lead.lower() in ("within", "inom")))
     return found
+
+
+_MONTH_NAMES = (
+    "january|januari", "february|februari", "march|mars", "april", "may|maj", "june|juni",
+    "july|juli", "august|augusti", "september", "october|oktober", "november", "december",
+)  # fmt: skip
+# A time of its own beside the age. "May" alone is also a verb, and "vår" also means our.
+_WHEN = re.compile(
+    rf"\b(?:19|20)\d\d\b|\b\d{{1,2}}[./]\d{{1,2}}\b|"
+    rf"\b(?:{'|'.join(n for n in _MONTH_NAMES if n != 'may|maj')}|maj)\b|"
+    r"\b(?:in|by|next|this|of|\d{1,2}(?:st|nd|rd|th)?)\s+may\b|\bmay\s+\d|"
+    r"\b(?:summer|autumn|fall|winter|sommar(?:en)?|höst(?:en)?|vinter(?:n)?|våren)\b|"
+    r"\b(?:in|by|next|this)\s+(?:the\s+)?spring\b|\bi vår\b|"
+    r"\b(?:next|this|nästa)\s+(?:year|month|week|år|månad|vecka)\b|\bi år\b|"
+    r"\b(?:today|tomorrow|idag|i dag|imorgon|i morgon)\b",
+    re.IGNORECASE,
+)
+_AGE = re.compile(
+    r"\b(?:(?:innan|before|by the time|när|when)\s+(?:\w+\s+){0,2})?(?:fyller|turn(?:s|ing)?)\s+\d{2}\b",
+    re.IGNORECASE,
+)
+_AGE_NOW = re.compile(
+    r"\b(?:i'?m|i am|jag är|aged?|born|född)\s+(?:\w+\s+)?\d{2}|\d{2}\s*(?:years old|år gammal)",
+    re.IGNORECASE,
+)
+
+
+def unknown_birthday(text: str) -> str | None:
+    """A time that depends on how old someone is, such as "before I turn 40", when neither the age now nor
+    the date is in the text."""
+    match = _AGE.search(text)
+    if not match or _AGE_NOW.search(text) or _WHEN.search(text):
+        return None
+    return match[0]
+
+
+_END = re.compile(
+    r"\b(?:end(?:s|ing)?|over|last|today|tonight|this|slut(?:et|ar)?|sista|idag|i dag|ikväll|denna)\b",
+    re.IGNORECASE,
+)
+
+
+def next_month_like(text: str, deadline: date | None, today: date) -> date | None:
+    """The deadline for "by December" that is written on the last day of December: a year later. None if
+    the deadline is right."""
+    if deadline != today or _first(today, 1) - timedelta(days=1) != today or _END.search(text):
+        return None
+    name = _MONTH_NAMES[today.month - 1]
+    # With a day or a year beside it, the user means a date.
+    if not re.search(rf"(?<!\d\s)\b(?:{name})\b(?!\s+\d)", text, re.IGNORECASE):
+        return None
+    return _first(today, 13) - timedelta(days=1)
 
 
 def time_given(text: str, limits: Iterable[str]) -> Period | None:
