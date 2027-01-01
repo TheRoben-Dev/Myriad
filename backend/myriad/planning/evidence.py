@@ -28,7 +28,7 @@ from .schemas import (
     Understanding,
 )
 from .series import Series, find
-from .units import amount
+from .units import amount, with_period
 
 _KRONA = {"no": "NOK", "dk": "DKK", "is": "ISK"}
 Query = Callable[[str], tuple[list[str], list[tuple]]]
@@ -222,12 +222,18 @@ _HAS = re.compile(
     r"(?i)\b(?:saldo\w*|balance|saved|savings?|sparat|sparade|sparkapital|besparing\w*|so far|hittills)\b"
 )
 _EACH = re.compile(
-    r"(?i)\b(?:per|each|every|monthly|weekly|average|varje|genomsnitt\w*|snitt\w*)\b"
+    r"(?i)\b(?:per|each|every|monthly|weekly|average|varje|genomsnitt\w*|snitt\w*|månads\w+|månatlig\w*)\b"
 )
 _NOW = re.compile(
     r"(?i)\b(?:current(?:ly)?|now(?:adays)?|at the moment|nu|just nu|nuvarande|för närvarande|idag|i dag)\b"
 )
 _RECENT_DAYS = 183
+# "How much can you save each month?" asks about what comes, which a table does not show.
+_ABLE = re.compile(
+    r"(?i)\b(?:how (?:much|many)|what|hur (?:mycket|många)|vad)\b.*"
+    r"\b(?:can|could|able|willing|plan to|want to|kan|kunna|skulle|vill|tänker|planerar)\b"
+)
+_SAME_AVERAGE = 0.05  # two ways to count the same average differ less than this
 MOVED = 0.15  # an average that has changed by more than this share
 _BALANCE = re.compile(
     r"(?i)\b(?:saldo\w*|balance|på (?:ditt |mitt )?konto\w*|in (?:your|my) account|savings?|sparat)\b"
@@ -243,6 +249,41 @@ def in_language(unit: str | None, language: str) -> str | None:
     words = _PERIODS[language]
     return unit and re.sub(
         rf"(?i)(?<=per )(?:{'|'.join(words)})\b", lambda m: words[m[0].lower()], unit
+    )
+
+
+def is_history(fact: Fact) -> bool:
+    """What a table shows per month or week. It says how it has been, and is no limit for what the user can
+    do from now on."""
+    found = fact.source == "file" and fact.evidence and fact.evidence.sql
+    return bool(found) and _per_time(fact.unit)
+
+
+def asks_what_is_possible(question: str) -> bool:
+    return bool(_ABLE.search(question))
+
+
+def _per_time(unit: str | None) -> bool:
+    return amount(1, unit).dimensions.get("days", 0) < 0
+
+
+def _reads(sql: str) -> set[str]:
+    """The columns and the texts that a query names, without dates and formats."""
+    names = re.findall(r"""(?:"([^"]+)"|'([^']+)')""", sql)
+    return {n.casefold() for pair in names for n in pair if n and not re.search(r"%|^\d{4}-", n)}
+
+
+def same_average(fact: Fact, value, unit: str | None, evidence: Evidence) -> bool:
+    """Two averages of the same rows, only counted in slightly different ways."""
+    if not is_history(fact) or fact.status not in ("known", "unsure") or not evidence.sql:
+        return False
+    if not isinstance(value, int | float) or fact.evidence.file_id != evidence.file_id:
+        return False
+    a, b = amount(fact.value, fact.unit), amount(value, unit)
+    return (
+        a.dimensions == b.dimensions
+        and abs(a.value - b.value) <= _SAME_AVERAGE * max(abs(a.value), abs(b.value))
+        and _reads(fact.evidence.sql) == _reads(evidence.sql)
     )
 
 
@@ -568,6 +609,10 @@ def merge(
                     item = Found(
                         target.label, target.input, target.value, target.unit, None, target.evidence
                     )
+        if conflict is None and any(
+            same_average(f, item.value, item.unit, item.evidence) for f in all_facts.values()
+        ):
+            continue
         # The model does not always say that it is a fact that is known.
         if conflict is None and any(
             f.value is not None
@@ -645,7 +690,11 @@ class Search:
         if questions:
             wanted = {q.ref for q in questions}
             found = [f for f in found if f.answers in wanted]
-        return merge(facts, found, today=self._today), read
+        changed = merge(facts, found, today=self._today)
+        if questions:
+            # What does not fit the question is no answer. The file has been read for other facts already.
+            changed = [f for f in changed if f.ref in wanted]
+        return changed, read
 
     def on_page(
         self, page: Page, address: str, wanted: str | None, facts: list[Fact], now
@@ -777,7 +826,23 @@ class Search:
             return find([(source.file, every)], self._today)
 
         def calculated(q: FoundQuery) -> Found | str:
-            return _calculated(q, source.query, source.file, currency, asked.get(q.answers), listed)
+            if (
+                q.unit
+                and re.search(r"(?i)\b(?:avg|sum|median)\s*\(", q.sql)
+                and _EACH.search(q.label)
+            ):
+                # "Average monthly savings" in kr is kr per month.
+                label = re.sub(r"(?i)\bmånad(?:s|lig)\w*", "per månad", q.label)
+                q.unit = in_language(with_period(q.unit, label), self._language)
+            question = asked.get(q.answers)
+            if question and asks_what_is_possible(question) and _per_time(q.unit):
+                if questions:
+                    return (
+                        f'"{q.label}": this shows how it has been, and the question is what the user can do '
+                        "from now on. Leave it out, the user is asked"
+                    )
+                q.answers = question = None  # true in itself, but no answer to that
+            return _calculated(q, source.query, source.file, currency, question, listed)
 
         def check(answer: FoundQueries) -> list[str]:
             results.clear()

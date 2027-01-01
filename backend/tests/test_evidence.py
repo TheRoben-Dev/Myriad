@@ -8,7 +8,7 @@ from test_pipeline import QUESTION, case  # noqa: F401
 
 from myriad.db.files import FileStore, Passage
 from myriad.files.shelf import Shelf
-from myriad.planning.evidence import batches
+from myriad.planning.evidence import asks_what_is_possible, batches
 
 FOUND = {
     "quote": "Monthly saving: 20 000 kr", "label": "monthly saving", "kind": "number",
@@ -364,3 +364,105 @@ def test_an_average_of_years_that_have_changed_is_refused(case, tmp_path, step, 
     case.attach(tmp_path / "shop.csv", "month,orders\n" + rows)
     case.run("questions")
     assert case.script.count("find_in_tables") == tries
+
+
+USUAL = {
+    "label": "average savings per month", "sql": 'SELECT avg("saved") FROM budget', "unit": "SEK per month",
+}  # fmt: skip
+ROWS = "month,saved\n" + "".join(f"2026-{n:02d}-01,{7900 + n * 10}\n" for n in range(1, 12))
+ABLE = QUESTION | {"unit": "SEK per month", "role": "other"}
+
+
+def saving(case, tmp_path, queries, questions, checks=None):
+    case.script.answers |= {
+        "find_in_tables": [{"queries": [SUM | q for q in part]} for part in queries],
+        "find_gaps": [{"questions": part} for part in questions],
+        "forecast": {"judged": [], "forecasts": []},
+        "review": {"reason": "Right", "calculation_right": True, "way_around": None},
+    } | ({"check_numbers": {"checks": checks}} if checks else {})  # fmt: skip
+    case.run("understand")
+    case.attach(tmp_path / "budget.csv", ROWS)
+    return case.run("questions")
+
+
+def test_an_average_from_a_table_never_makes_a_goal_impossible(case, tmp_path):
+    """From a real run: 7 902 a month until now was taken for the most that the user can save."""
+    saving(case, tmp_path, [[USUAL]], [[]])
+    case.decide(2, "use")
+    seen = case.run("plan")
+    assert seen["stage"] == "planned"
+    verdict = seen["latest"]["plan"]["verdict"]
+    assert (verdict["code"], verdict["reasons"][0]["code"]) == ("with_changes", "check_broken")
+
+
+@pytest.mark.parametrize(
+    ("amount", "stage", "checks"), [(20_000, "planned", [True]), (5_000, "blocked", None)]
+)
+def test_the_users_own_number_goes_before_the_average(case, tmp_path, amount, stage, checks):
+    both = [
+        {"name": n, "needed": "F1", "available": f"{f} * TIME_LEFT"}
+        for n, f in (("Until now", "F2"), ("From now on", "F3"))
+    ]
+    saving(case, tmp_path, [[USUAL], []], [[ABLE]], both)
+    case.decide(2, "use")
+    case.answer((3, amount))
+    seen = case.run("plan")
+    assert seen["stage"] == stage
+    if checks:
+        plan = seen["latest"]["plan"]
+        assert ([c["met"] for c in plan["checks"]], plan["verdict"]["code"]) == (checks, "feasible")
+
+
+def test_what_the_user_can_do_is_asked_and_not_read_from_a_table(case, tmp_path):
+    answer = [USUAL | {"answers": "F3"}]
+    # Gemma also says that the average has answered the question already.
+    seen = saving(case, tmp_path, [[USUAL], answer, []], [[ABLE | {"known_from": "F2"}]])
+    assert [(f["status"], f["source"]) for f in seen["facts"][1:]] == [
+        ("unsure", "file"), ("asked", "answer"),
+    ]  # fmt: skip
+    assert "the user is asked" in str(case.script.asked)
+
+
+def test_the_same_average_is_confirmed_once(case, tmp_path):
+    other = USUAL | {
+        "label": "usual amount put aside",
+        "sql": """SELECT sum("saved") / 11.1 FROM budget""",
+    }
+    usual = ABLE | {"question": "What do you usually put aside each month?"}
+    seen = saving(case, tmp_path, [[USUAL, other], [other | {"answers": "F3"}]], [[usual]])
+    assert [f["label"] for f in seen["facts"][1:]] == ["average savings per month"]
+
+
+@pytest.mark.parametrize(
+    ("question", "possible"),
+    [("How much can you save each month?", True), ("Hur mycket kan du spara varje månad?", True),
+     ("How many hours are you willing to train per week?", True),
+     ("How much do you save each month?", False), ("Hur mycket betalar du i hyra per månad?", False)],
+)  # fmt: skip
+def test_questions_about_what_is_possible(question, possible):
+    assert asks_what_is_possible(question) == possible
+
+
+@pytest.mark.parametrize(
+    ("label", "language", "unit"),
+    [("average monthly savings", "en", "SEK per month"), ("genomsnittligt månadssparande", "sv", "SEK per månad"),
+     ("highest amount saved", "en", "SEK")],
+)  # fmt: skip
+def test_an_average_keeps_its_period(case, tmp_path, label, language, unit):
+    """From a real run: "average monthly savings" in kr, which was then compared with the target."""
+    sql = f"SELECT {'max' if 'highest' in label else 'avg'}(saved) FROM budget"
+    case.script.answers |= {
+        "find_in_tables": {"queries": [USUAL | SUM | {"label": label, "sql": sql}]},
+        "find_gaps": {"questions": []},
+    }
+    case.run("understand", language=language)
+    case.attach(tmp_path / "budget.csv", ROWS)
+    assert case.run("questions", language=language)["facts"][1]["unit"] == unit
+
+
+def test_what_does_not_fit_the_question_adds_nothing(case, tmp_path):
+    """From a real run: a second average, slightly different, as the answer to what there is today."""
+    now = QUESTION | {"question": "How much have you put aside?", "unit": "SEK", "role": "other"}
+    recent = USUAL | {"sql": "SELECT max(saved) * 1.2 FROM budget", "answers": "F3"}
+    seen = saving(case, tmp_path, [[USUAL], [recent]], [[now]])
+    assert [f["status"] for f in seen["facts"][1:]] == ["unsure", "asked"]

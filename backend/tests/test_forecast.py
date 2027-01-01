@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from chronos_series import series as made_up
 from chronos_series import weights
-from test_pipeline import PARSED, case  # noqa: F401 - a shared fixture
+from test_pipeline import ASSESSED, PARSED, PLAN, STEP, case  # noqa: F401
 
 from myriad.config.forecast import BETTER_BY
 from myriad.db.files import StoredFile
@@ -21,6 +21,7 @@ from myriad.planning.pipeline import taken_as_effect
 from myriad.planning.prompts import number_text
 from myriad.planning.schemas import Evidence, Fact, PickedSeries, Understanding
 from myriad.planning.units import period_of, without_period
+from myriad.planning.verdict import Enough, denied
 
 DATA = Path(__file__).parent / "data"
 LGB = {"lightgbm": lightgbm}
@@ -578,3 +579,51 @@ def test_a_model_that_needs_more_history_is_tested_on_the_later_days():
     # Two tests side by side are the least.
     late_only = lambda known, s, n: late(known, s, n) if len(known) > 24 else late(known[:1], s, n)
     assert backtest(history, 5, 7, {"late": late_only}).tried == []
+
+
+TOO_LOW = ASSESSED | {
+    "outlook": "almost_none",
+    "reasons": ["Your savings and surplus are insufficient to reach the target within the time."],
+    "change": {"kind": "more_time", "text": "Take more time."},
+}
+
+
+def test_a_verdict_does_not_deny_what_the_table_shows(case, tmp_path):  # noqa: F811
+    """From a real run: "unrealistic" beside a forecast of 99%."""
+    seen = planned(case, tmp_path, monthly(amount=25_000), pick(SAVED), judge_feasibility=TOO_LOW)
+    assert forecasts(seen)[0]["chance"]["low"] > 0.67
+    verdict = seen["latest"]["plan"]["verdict"]
+    assert verdict["code"] == "feasible"
+    assert "most likely reach" in verdict["reasons"][0]["text"]
+    assert "never say that it is too little" in str(case.script.asked)
+    # When the table does not show it, the opinion counts.
+    case.script.answers["forecast"] = pick(SAVED | {"aim": None, "direction": None})
+    assert case.run("plan")["latest"]["plan"]["verdict"]["code"] == "unrealistic"
+
+
+def test_something_else_can_still_stop_the_goal(case, tmp_path):  # noqa: F811
+    other = TOO_LOW | {"reasons": ["The account is locked until the year after."]}
+    seen = planned(case, tmp_path, monthly(amount=25_000), pick(SAVED), judge_feasibility=other)
+    assert seen["latest"]["plan"]["verdict"]["code"] == "unrealistic"
+    assert case.script.count("judge_feasibility") == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "wrong"),
+    [("The average savings rate is too low", True), ("Your savings will not reach the target", True),
+     ("Ditt överskott räcker inte till målet", True), ("Sparandet är för lågt för att nå målet", True),
+     ("Your surplus is more than enough", False), ("If the car breaks, your savings are not enough", False),
+     ("The evenings are too short for training", False)],
+)  # fmt: skip
+def test_words_that_deny_the_sums(text, wrong):
+    assert denied(text, Enough("", "")) == wrong
+
+
+def test_a_forecast_is_no_target_in_a_step(case, tmp_path):  # noqa: F811
+    seen = planned(case, tmp_path, monthly(), pick(SAVED))
+    middle = number_text(forecasts(seen)[0]["ahead"][-1]["middle"])
+    aims = STEP | {"action": f"Check that you are on track to exceed {middle} if nothing changes"}
+    case.script.answers["generate_plan"] = [PLAN | {"steps": [aims]}, PLAN | {"steps": [STEP]}]
+    plan = case.run("plan")["latest"]["plan"]
+    assert middle not in plan["steps"][0]["action"]
+    assert "Use the user's own target there" in str(case.script.asked)

@@ -21,6 +21,7 @@ from myriad.files.shelf import Shelf
 from myriad.inference.base import Cancelled
 from myriad.live.gateway import Live
 from myriad.models import ModelError
+from myriad.planning.ask import _write_out
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
@@ -28,7 +29,7 @@ from myriad.planning.periods import next_month_like, next_season, periods_in, ti
 from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import goal as goal_text
-from myriad.planning.schemas import GoalNumber, Understanding
+from myriad.planning.schemas import Explanation, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
@@ -1302,3 +1303,14 @@ def test_a_step_is_not_repeated(case):
     case.run("questions")
     case.run("plan")
     assert "Steps 1, 2, 3, 4 are the same" in str(case.script.asked)
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [("Öva F3 minuter", "Öva 3 minuter per vecka"), ("Öva F3", "Öva 3 minuter per vecka"),
+     ("Öva F3 minuter per vecka.", "Öva 3 minuter per vecka.")],
+)  # fmt: skip
+def test_a_unit_is_written_once(text, written):
+    answer = Explanation(summary=text)
+    _write_out(answer, {"F3": "3 minuter per vecka"})
+    assert answer.summary == written

@@ -396,3 +396,11 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     average over five years was given as the number of orders now.
 153. **The model sees the smallest, largest and average value of whole-number columns too.** They were missing for the most common type.
 154. **A plan with the same step three times or more is written again.** Twice can be meant.
+155. **What a table shows per month is no limit for what the user can do.** It was taken as a ceiling, and a goal that could be reached became
+    "impossible". A broken check on such an average is now only a warning, and it is left out when the user's own number is enough for the same
+    target. "How much can you save?" is asked, also when a table shows what has been saved.
+156. **An opinion that there is too little is not accepted when the sums say there is enough.** That is when a calculation until the deadline
+    is met, or a forecast reaches the target with a chance of at least two in three at its low end. If nothing else was wrong, the goal counts
+    as within reach. This is the only way a forecast touches a verdict. Other reasons, such as a locked account, still count.
+157. **An average that is counted in two slightly different ways is one fact.** The same rows of the same file, and at most 5% apart.
+158. **Steps have no numbers from a forecast.** "Exceed 217 orders if nothing changes" mixed up where it is heading with the target.

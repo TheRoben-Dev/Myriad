@@ -20,6 +20,7 @@ Time and cost come from the simulation of the recommended plan: `low` is what ni
 
 import math
 import re
+from dataclasses import dataclass
 from datetime import date
 
 from ..config.estimates import LEVELS, UNKNOWN_LIMIT
@@ -32,6 +33,7 @@ from .schemas import (
     Chance,
     Check,
     Fact,
+    Forecast,
     OwnRate,
     Range,
     Reason,
@@ -60,6 +62,67 @@ def _denies(text: str, missed: list[Reason]) -> bool:
     if not _ENOUGH.search(text) or _NOT.search(text):
         return False
     return any(_ABOUT[reason.code.partition("_")[0]].search(text) for reason in missed)
+
+
+_SHORT = re.compile(
+    r"\b(?:insufficient|(?:not|n't|never)(?: \w+){0,2} (?:enough|sufficient|reach|cover)|"
+    r"too (?:low|little|small|slow|far)|(?:falls?|fell|falling) short|otillräcklig\w*|"
+    r"(?:inte|aldrig)(?: \w+){0,2} (?:räck\w*|tillräcklig\w*|nå|når|nås|uppnås|täcker?)|"
+    r"(?:räcker|når|nås|täcker)(?: \w+){0,2} (?:inte|aldrig)|för (?:låg\w*|lit\w*|långsam\w*|små))\b"
+    r"|n't (?:enough|reach|cover)\b",
+    re.IGNORECASE,
+)
+_SUPPOSED = re.compile(r"\b(?:if|unless|om|ifall|såvida)\b", re.IGNORECASE)
+_SAVING = re.compile(
+    r"\b(?:savings?|saved|surplus|money|balance|rate|pace|target|goal|amount|spar\w*|besparing\w*|"
+    r"överskott\w*|pengar\w*|saldo\w*|takt\w*|mål\w*|belopp\w*)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class Enough:
+    """The goal's own number is reached in time, by the user's numbers or if nothing changes."""
+
+    text: str  # to the model
+    reason: str  # to the user
+
+
+def reached(checks: list[Check], forecasts: list[Forecast], language: str) -> Enough | None:
+    """Only for what adds up until the deadline. That a price fits in a budget does not reach a goal."""
+    if any(not c.met for c in checks):
+        return None
+    for c in checks:
+        if "TIME_LEFT" in c.available_formula and len(c.unit) == 3 and c.unit.isupper():
+            needed, available = round(c.needed), round(c.available)
+            text = f"The calculation gives {available} {c.unit} by the deadline, and {needed} is needed"
+            reason = {
+                "en": f"Your numbers give {available} {c.unit} by the deadline, and {needed} is needed.",
+                "sv": f"Dina siffror ger {available} {c.unit} till slutdatumet, och {needed} behövs.",
+            }
+            return Enough(text, reason[language])
+    for f in forecasts:
+        known = f.aim is not None and f.whole_way and f.has_deadline
+        if known and f.chance and f.chance.low >= LEVELS[1]:
+            reason = {
+                "en": "You most likely reach the target in time if nothing changes.",
+                "sv": "Du når troligen målet i tid om inget ändras.",
+            }
+            return Enough(
+                "The user's own table shows that the target is most likely reached in time if "
+                "nothing changes",
+                reason[language],
+            )
+    return None
+
+
+def denied(text: str, enough: Enough) -> bool:
+    """Whether an opinion says that the number is not reached, although it is."""
+    return (
+        text != enough.reason
+        and bool(_SHORT.search(text) and _SAVING.search(text))
+        and not _SUPPOSED.search(text)
+    )
 
 
 def _broken(check: Check) -> Reason:

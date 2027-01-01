@@ -23,7 +23,7 @@ from ..live.gateway import Live
 from ..models import ModelError
 from . import series
 from .currencies import rates_needed
-from .evidence import Source
+from .evidence import Source, same_average
 from .learning import Past
 from .online import LookingUp, links_in
 from .pipeline import Pipeline
@@ -221,6 +221,13 @@ class Planner:
                 source = self._source(project_id, file)
                 found, _ = search(source, [*facts, *new], wanted)
                 new = list(({f.number: f for f in new} | {f.number: f for f in found}).values())
+            # What the file has said already is not confirmed twice.
+            new = [
+                f
+                for f in new
+                if not f.evidence
+                or not any(same_average(old, f.value, f.unit, f.evidence) for old in facts)
+            ]
         self.plans.save_facts(project_id, new)
         self.plans.set_stage(project_id, "interview" if self._waiting(project_id) else "ready")
 
