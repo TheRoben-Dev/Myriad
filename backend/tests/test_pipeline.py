@@ -22,14 +22,20 @@ from myriad.inference.base import Cancelled
 from myriad.live.gateway import Live
 from myriad.models import ModelError
 from myriad.planning.ask import _write_out
-from myriad.planning.compare import asks_loss_again, loss_is_known, misnamed
+from myriad.planning.compare import (
+    asks_loss_again,
+    asks_profit_known,
+    asks_worth_used_again,
+    loss_is_known,
+    misnamed,
+)
 from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
 from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
-from myriad.planning.prompts import PAID, REPAIR
+from myriad.planning.prompts import NOT_BOUGHT, PAID, REPAIR
 from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Comparison, Explanation, Fact, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
@@ -1453,3 +1459,62 @@ def test_the_most_to_lose_is_asked_once(question, again):
     )  # fmt: skip
     assert asks_loss_again(question, [limit]) == again
     assert not asks_loss_again(question, [])
+
+
+@pytest.mark.parametrize(
+    ("text", "bought"),
+    [("Should I sell the watch I inherited or keep it?", False), ("Sell the guitar I got from my uncle?", False),
+     ("It was a gift", False), ("Ska jag sälja klockan jag ärvt?", False),
+     ("Jag fick den av mormor", False), ("Sälja mina egna ljus eller behålla dem", False),
+     ("Ska jag sälja de hemgjorda ljusen?", False), ("We make candles", False),
+     ("Should I sell my old sofa?", True), ("Ska jag sälja min egen bil?", True),
+     ("Keep my camera or sell it and make good money", True), ("Sell it or give it to a friend", True)],
+)  # fmt: skip
+def test_what_was_never_bought(text, bought):
+    assert (not NOT_BOUGHT.search(text)) == bought
+
+
+@pytest.mark.parametrize(
+    ("goal", "options", "asked"),
+    [("Keep or sell the watch I inherited?", ["Keep it", "Sell it"], False),
+     ("Keep or sell my watch?", ["Keep it", "Trade it in"], True),
+     ("Where do I sell my watch?", ["Sell it online", "Sell it in a shop"], False)],
+)  # fmt: skip
+def test_what_was_paid_is_only_asked_when_it_matters(case, goal, options, asked):
+    """Gemma's description leaves words out, so what the user wrote counts."""
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options, "target": "Decide about the watch"},
+        "find_gaps": {"questions": []},
+    }
+    case.id = str(case.store.create_project(NewProject(goal=goal)).id)
+    case.run("understand")
+    labels = [f["label"] for f in case.run("questions")["facts"]]
+    assert ("What did you pay for it?" in labels) == asked
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Hur mycket har du betalat för kameran?", "How much did the old film camera cost?",
+     "What did you buy it for?", "Vad var köpepriset?", "How much did it cost?", "What did your old bike cost?"],
+)  # fmt: skip
+def test_more_ways_to_ask_for_the_price_paid(text):
+    assert PAID.search(text)
+
+
+@pytest.mark.parametrize(
+    ("question", "again"),
+    [("How much would you sell the camera for if it is opened and used?", True),
+     ("Vad kan du sälja den för i öppnat skick?", True), ("How often would it be used?", False),
+     ("How much profit would you make?", True), ("How much profit would you be happy with?", False),
+     ("What does it sell for unopened in the shop?", False)],
+)  # fmt: skip
+def test_what_is_known_is_not_asked_in_other_words(question, again):
+    fact = {"source": "answer", "input": "number", "unit": "SEK"}
+    facts = [
+        Fact(number=1, label="What did you pay for it?", value=5200, status="known", **fact),
+        Fact(number=2, label="What is it worth unopened?", value=12700, status="known", **fact),
+        Fact(number=3, label="What is its value after being opened?", status="unknown", **fact),
+    ]
+    assert (asks_worth_used_again(question, facts) or asks_profit_known(question, facts)) == again
+    assert not asks_worth_used_again(question, facts[:2])
+    assert not asks_profit_known(question, facts[1:])

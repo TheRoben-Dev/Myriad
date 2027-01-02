@@ -37,6 +37,8 @@ from .compare import (
     GAIN,
     LOSS,
     asks_loss_again,
+    asks_profit_known,
+    asks_worth_used_again,
     belongs_to,
     calculated,
     compared,
@@ -717,9 +719,14 @@ class Pipeline:
         return Search(self._ask, understanding, self.today, self.language)
 
     def questions(
-        self, understanding: Understanding, facts: list[Fact], files: Iterable[str] = ()
+        self,
+        understanding: Understanding,
+        facts: list[Fact],
+        files: Iterable[str] = (),
+        goal: str = "",
     ) -> list[Fact]:
-        """`files` are the names of files that have been read already."""
+        """`files` are the names of files that have been read already. `goal` is what the user wrote, because
+        the description of it leaves out words."""
         self._progress("find_gaps")
         asked = [f for f in facts if f.source == "answer"]
         limit = min(QUESTIONS_PER_ROUND, QUESTIONS_MAX - len(asked))
@@ -736,7 +743,10 @@ class Pipeline:
             known = question.known_from in answered
             if question.known_from in history and asks_what_is_possible(question.question):
                 known = False  # how it has been does not say what the user can do
-            if understanding.options and asks_loss_again(question.question, facts):
+            if understanding.options and any(
+                again(question.question, facts)
+                for again in (asks_loss_again, asks_worth_used_again, asks_profit_known)
+            ):
                 return True
             return known or asked_before(question)
 
@@ -861,9 +871,17 @@ class Pipeline:
             (q for q in answer.questions if q.impact != "low" and not repeated(q)),
             key=lambda q: rank[q.impact],
         )
-        if any(prompts.SELLING.search(o) for o in understanding.options) and not any(
-            prompts.PAID.search(t)
-            for t in (understanding.target, *texts, *(q.question for q in useful[:limit]))
+        said = [goal, understanding.target, *understanding.matters, *texts]
+        said += [f.value for f in facts if isinstance(f.value, str)]
+        sells = [bool(prompts.SELLING.search(o)) for o in understanding.options]
+        # Between two ways to sell, what was paid is the same.
+        if (
+            any(sells)
+            and not all(sells)
+            and not any(prompts.NOT_BOUGHT.search(t) for t in said)
+            and not any(
+                prompts.PAID.search(t) for t in (*said, *(q.question for q in useful[:limit]))
+            )
         ):
             question, name, why = prompts.WHAT_WAS_PAID[self.language]
             limit = max(1, limit - 1)

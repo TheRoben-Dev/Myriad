@@ -210,7 +210,9 @@ class Planner:
         understanding, facts = self._known(pipeline, project_id)
         facts = self._read_files(pipeline, project_id, understanding, facts)
         files = [f for f in self.shelf.store.files(project_id) if f.status == "ready"]
-        new = pipeline.questions(understanding, facts, [f.name for f in files])
+        new = pipeline.questions(
+            understanding, facts, [f.name for f in files], self.plans.goal(project_id) or ""
+        )
         if new and files:
             # Nothing is asked that a file can answer.
             search = pipeline.search(understanding)

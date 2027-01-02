@@ -416,3 +416,6 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 163. **When an option is to sell, code asks what was paid.** Gemma asked on some dates and not on others, and the advice changed with it: right in
     all 8 runs that asked, wrong in all 8 that did not. The question is the same every time, and "I don't know" is an answer.
 164. **The most the user would pay to try a thing is the same question as the most they would lose on it.** Only one of them is asked.
+165. **What was paid is not asked about something inherited, given or home-made, or between two ways to sell.** It took the place of a better
+    question about an inherited watch. What the user wrote is searched too, because the description of the goal leaves words out.
+166. **What a thing is worth after use is asked once, and a profit is calculated and not asked for.** What profit the user wants is still asked.

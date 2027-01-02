@@ -93,6 +93,36 @@ def asks_loss_again(question: str, facts: list[Fact]) -> bool:
     )
 
 
+_WORTH = re.compile(
+    r"\b(?:sell|sold|worth|value|price|sälja|säljas|såld|värd\w*|värde\w*|pris\w*|få för)\b",
+    re.IGNORECASE,
+)
+_WISH = re.compile(
+    r"\b(?:want|need|good|big|enough|happy|satisf\w*|consider\w*|hope|vill|behöver|stor|bra|nöjd|räcker|hoppas)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_worth_used_again(question: str, facts: list[Fact]) -> bool:
+    """Gemma asked what it is worth after use, and then what it could be sold for after use."""
+
+    def about_it(text: str) -> bool:
+        return bool(_AFTER.search(text) and _WORTH.search(text)) and not (
+            _PAID.search(text) or LOSS.search(text) or _AT_MOST.search(text)
+        )
+
+    return about_it(question) and any(f.input == "number" and about_it(f.label) for f in facts)
+
+
+def asks_profit_known(question: str, facts: list[Fact]) -> bool:
+    """Code calculates the profit from what was paid and what it sells for. What the user wants is asked."""
+    if not GAIN.search(question) or _WISH.search(question) or _AT_LEAST.search(question):
+        return False
+    known = [f.label for f in facts if f.status == "known" and isinstance(f.value, int | float)]
+    paid = [label for label in known if _PAID.search(label)]
+    return bool(paid) and any(_WORTH.search(label) for label in known if label not in paid)
+
+
 def loss_is_known(facts: list[Fact]) -> bool:
     """What a thing is worth both before and after it is used, so that the loss can be calculated."""
     values = [
