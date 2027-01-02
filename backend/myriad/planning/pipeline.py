@@ -292,20 +292,19 @@ def claims(answer, words: re.Pattern) -> list[str]:
     return [f'Do not write "{word}". Say what limits the goal.' for word in sorted(found)]
 
 
-def for_all_of_them(question: str, unit: str) -> str:
-    """ "What are your shares worth?" asks about all of them, also when the unit is "SEK per share"."""
-    money, _, one = unit.partition(" per ")
-    if not one or not re.fullmatch(r"\w+", one):
-        return unit
+def about_all_of_them(question: str, unit: str) -> bool:
+    """ "What is the market price of your shares?" is about all of them, also with the unit "SEK per share"."""
+    one = unit.partition(" per ")[2]
+    if not re.fullmatch(r"\w+", one):
+        return False
     several = re.search(
-        rf"\b(?:your|the|all|dina|dessa|alla) (?:\w+ ){{0,3}}{re.escape(one)}(?:e?s|e?r|ar|or|(?:er|ar|or)na)\b",
+        rf"\b(?:your|dina|era) (?:\w+ ){{0,3}}{re.escape(one)}(?:e?s|e?r|ar|or|(?:er|ar|or)na)\b",
         question, re.IGNORECASE,
     )  # fmt: skip
     each = re.search(
-        r"\b(?:per|each|every|one|single|apiece|a piece|varje|styck\w*|ena?|var och en|price of|priset på)\b",
-        question, re.IGNORECASE,
+        r"\b(?:per|each|every|one|single|apiece|a piece|varje|styck\w*|ena?|var och en)\b", question, re.IGNORECASE,
     )  # fmt: skip
-    return money if several and not each else unit
+    return bool(several and not each)
 
 
 def same_question(a: str, b: str) -> bool:
@@ -784,6 +783,8 @@ class Pipeline:
                 )
             ]  # fmt: skip
         currency = understanding.currency or "EUR"
+        sells = [bool(prompts.SELLING.search(o)) for o in understanding.options]
+        together = prompts.ALL_TOGETHER[self.language]
 
         def problem(q: Question) -> str | None:
             if q.input == "number" and ":" in (q.unit or ""):
@@ -791,7 +792,16 @@ class Pipeline:
             if q.input == "number" and q.unit:
                 # The model often writes the word instead of which currency it is.
                 q.unit = _MONEY.sub(currency, q.unit).strip()
-                q.unit = for_all_of_them(q.question, q.unit)
+                if (
+                    any(sells)
+                    and not all(sells)
+                    and not together[0] in q.question
+                    and about_all_of_them(q.question, q.unit)
+                ):
+                    # Nobody asks how many there are, so the value of one would say nothing.
+                    q.unit = q.unit.partition(" per ")[0]
+                    q.question = f"{q.question.rstrip(' ?')}{together[0]}?"
+                    q.name = f"{q.name} {together[1]}"
                 # Or dollars, because the text is in English. Only the user brings in a currency.
                 for other in foreign(q.unit, understanding, facts, currency):
                     q.unit = re.sub(re.escape(other), currency, q.unit)
@@ -897,7 +907,6 @@ class Pipeline:
         )
         said = [goal, understanding.target, *understanding.matters, *texts]
         said += [f.value for f in facts if isinstance(f.value, str)]
-        sells = [bool(prompts.SELLING.search(o)) for o in understanding.options]
         # Between two ways to sell, what was paid is the same.
         if (
             any(sells)

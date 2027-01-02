@@ -35,7 +35,7 @@ from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
-from myriad.planning.pipeline import Pipeline, for_all_of_them, is_date_part
+from myriad.planning.pipeline import Pipeline, about_all_of_them, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import PAID, REPAIR, never_bought
 from myriad.planning.prompts import goal as goal_text
@@ -1418,14 +1418,40 @@ def test_the_loss_itself_is_no_limit(question, limit):
 
 @pytest.mark.parametrize(
     ("question", "unit", "right"),
-    [("What are your shares worth?", "SEK per share", "SEK"), ("Vad är dina aktier värda?", "SEK per aktie", "SEK"),
-     ("What is each of your shares worth?", "SEK per share", "SEK per share"),
-     ("What is the price of the tiles?", "SEK per tile", "SEK per tile"),
-     ("What does the fabric cost?", "SEK per metre", "SEK per metre"),
-     ("What do you pay for your flat?", "SEK per month", "SEK per month")],
+    [("What is the current market price of your shares?", "SEK per share", True),
+     ("What was the original purchase price of your shares?", "SEK per share", True),
+     ("Vad är dina aktier värda?", "SEK per aktie", True),
+     ("What is each of your shares worth?", "SEK per share", False),
+     ("What is the price of the tiles?", "SEK per tile", False),
+     ("What does the fabric cost?", "SEK per metre", False), ("What do you pay for your flat?", "SEK per month", False)],
 )  # fmt: skip
 def test_the_value_of_all_is_not_the_value_of_one(question, unit, right):
-    assert for_all_of_them(question, unit) == right
+    assert about_all_of_them(question, unit) == right
+
+
+@pytest.mark.parametrize(
+    ("options", "total"), [(["Sell the shares", "Keep the shares"], True), (["Sell online", "Sell in town"], False)]
+)  # fmt: skip
+def test_the_value_of_all_shares_is_asked_for(case, options, total):
+    """From a real run: the unit was "SEK per share", and 45 000 for all of them became the price of one."""
+    now = QUESTION | {
+        "question": "What is the current market price of your shares?", "name": "current share price",
+        "unit": "SEK per share", "role": "other",
+    }  # fmt: skip
+    paid = now | {
+        "question": "What was the original purchase price of your shares?",
+        "name": "purchase price",
+    }
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options},
+        "find_gaps": {"questions": [now, paid]},
+    }
+    case.run("understand")
+    facts = [f for f in case.run("questions")["facts"] if "shares" in f["label"]]
+    assert len(facts) == 2
+    for fact in facts:
+        assert fact["label"].endswith("shares, all of them together?") == total
+        assert fact["unit"] == ("SEK" if total else "SEK per share")
 
 
 def test_the_log_says_why_an_answer_was_unusable(caplog):

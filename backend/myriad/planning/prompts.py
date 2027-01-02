@@ -171,6 +171,11 @@ def never_bought(text: str) -> bool:
     return bool(_NOT_BOUGHT.search(text)) and not _BOUGHT.search(text)
 
 
+# Added to a question and to its name.
+ALL_TOGETHER = {
+    "en": (", all of them together", "(all together)"),
+    "sv": (", alla tillsammans", "(alla tillsammans)"),
+}
 WHAT_WAS_PAID = {
     "en": (
         "What did you pay for it?",
