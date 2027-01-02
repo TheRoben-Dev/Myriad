@@ -92,7 +92,7 @@ def run_case(runtime: Runtime, case: dict, result: dict) -> None:
     result["times"] = times
     rounds = 0
     while not pipeline.early_verdict(understanding, []) and (
-        new := pipeline.questions(understanding, facts)
+        new := pipeline.questions(understanding, facts, goal=case["goal"])
     ):
         rounds += 1
         result["facts"] = facts

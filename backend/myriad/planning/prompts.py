@@ -98,7 +98,21 @@ WHAT_MATTERS = {
 }
 
 # Asked by code when an option is to sell. Gemma did so on some dates only, and the advice changed with it.
-SELLING = re.compile(r"\b(?:sell(?:ing)?|sälj\w*)\b", re.IGNORECASE)
+SELLING = re.compile(
+    r"\b(?:sell(?:ing)?|trad(?:e|ing) (?:\w+ ){0,4}in|trade-in|sälj\w*|byta in|gör\w* (?:\w+ )?av med)\b",
+    re.IGNORECASE,
+)
+# Nothing was paid, and the question took the place of a more useful one.
+NOT_BOUGHT = re.compile(
+    r"\b(?:inherit\w*|heirloom\w*|(?:as|was|were|is|got|wedding|birthday|christmas) (?:a )?(?:gifts?|presents?)|"
+    r"gifted|(?:given|left) to (?:me|us)|(?:gave|left) (?:me|us)|got (?:\w+ ){0,4}from my|home-?made|"
+    r"(?:i|we)(?: have|'ve)? (?:made|make|built|build|baked|bake|knit\w*|sewed|painted)|"
+    r"(?:my|our) own (?:home-?made )?\w+s|"
+    r"ärv(?:t|d|da|de|er)|arvegods\w*|arv(?:et)? (?:efter|från)|gåva\w*|present(?:en)?|"
+    r"(?:fick|fått) (?:\w+ ){1,4}(?:av|i present)|hem(?:ma)?gjor\w*|egengjor\w*|egentillverka\w*|"
+    r"(?:mina|våra) egna \w+|(?:jag|vi) (?:har )?(?:gjort|gjorde|gör|byggt|byggde|bakat|bakar|stickat|stickar|sytt))\b",
+    re.IGNORECASE,
+)
 WHAT_WAS_PAID = {
     "en": (
         "What did you pay for it?",
@@ -113,8 +127,8 @@ WHAT_WAS_PAID = {
 }
 PAID = re.compile(
     r"\b(?:(?:did|have) you (?:originally |initially )?(?:pay|paid|spend)|(?:you|i|was|price|amount) paid|paid for|"
-    r"(?:purchase|original|buying) price|did (?:it|the \w+(?: \w+)?) cost|(?:bought|köpte)\b.*\b(?:for|för)|"
-    r"betalade|betalt|inköpspris\w*|köpesumma\w*|kostade|gav du för)\b",
+    r"(?:purchase|original|buying) price|did (?:it|(?:the|your) (?:\w+ ){1,5})\s*cost|did you buy (?:\w+ ){1,5}for|(?:bought|köpte)\b.*\b(?:for|för)|"
+    r"betalade|betalat|betalt|(?:in)?köpepris\w*|inköpspris\w*|köpesumma\w*|kostade|gav du för)\b",
     re.IGNORECASE,
 )
 
