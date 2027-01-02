@@ -36,6 +36,7 @@ from .calculate import (
 from .compare import (
     GAIN,
     LOSS,
+    asks_loss_again,
     belongs_to,
     calculated,
     compared,
@@ -735,6 +736,8 @@ class Pipeline:
             known = question.known_from in answered
             if question.known_from in history and asks_what_is_possible(question.question):
                 known = False  # how it has been does not say what the user can do
+            if understanding.options and asks_loss_again(question.question, facts):
+                return True
             return known or asked_before(question)
 
         first = []
@@ -858,6 +861,18 @@ class Pipeline:
             (q for q in answer.questions if q.impact != "low" and not repeated(q)),
             key=lambda q: rank[q.impact],
         )
+        if any(prompts.SELLING.search(o) for o in understanding.options) and not any(
+            prompts.PAID.search(t)
+            for t in (understanding.target, *texts, *(q.question for q in useful[:limit]))
+        ):
+            question, name, why = prompts.WHAT_WAS_PAID[self.language]
+            limit = max(1, limit - 1)
+            first.append(
+                Question(
+                    question=question, known_from=None, name=name, why=why, impact="high", input="number", options=[], unit=currency,
+                    role="other",
+                )
+            )  # fmt: skip
         start = max((f.number for f in facts), default=0) + 1
         return [
             Fact(

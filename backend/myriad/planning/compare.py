@@ -62,7 +62,10 @@ def is_aim(fact: Fact) -> bool:
 
 
 _AFTER = re.compile(
-    r"\b(?:opened|used|second-?hand|after|begagna\w*|öppnad\w*|använ[dt]\w*|efter)\b",
+    r"\b(?<!before )(?<!before you )(?<!innan du )(?<!innan den )(?:open(?:ed|ing|s)?(?! market)|us(?:ed?|ing)|"
+    r"(?:seal|package|box) (?:is|has been|was) broken|broken seal|second-?hand|after|begagna\w*|öppna\w*|"
+    r"använ[dt]\w*|brut(?:en|et|it|na) (?:försegling\w*|förpackning\w*)|"
+    r"(?:försegling\w*|förpackning\w*) (?:är |har |blir )?(?:brut\w*|bryt\w*)|efter)\b",
     re.IGNORECASE,
 )
 _KEPT = re.compile(
@@ -74,6 +77,20 @@ _KEPT = re.compile(
 
 def is_loss_limit(fact: Fact) -> bool:
     return bool(LOSS.search(fact.label) and _AT_MOST.search(fact.label))
+
+
+_TO_USE = re.compile(
+    r"\b(?:experience|try(?:ing)?|us(?:e|ing)|upplevelse\w*|prova|testa|använda)\b", re.IGNORECASE
+)
+
+
+def asks_loss_again(question: str, facts: list[Fact]) -> bool:
+    """The most to pay for trying a thing is what may be lost on it, in other words."""
+    return bool(
+        any(is_loss_limit(f) for f in facts)
+        and _AT_MOST.search(question)
+        and (LOSS.search(question) or _TO_USE.search(question))
+    )
 
 
 def loss_is_known(facts: list[Fact]) -> bool:

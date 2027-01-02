@@ -97,6 +97,27 @@ WHAT_MATTERS = {
     ),
 }
 
+# Asked by code when an option is to sell. Gemma did so on some dates only, and the advice changed with it.
+SELLING = re.compile(r"\b(?:sell(?:ing)?|sälj\w*)\b", re.IGNORECASE)
+WHAT_WAS_PAID = {
+    "en": (
+        "What did you pay for it?",
+        "price paid",
+        "It shows if selling gives a profit or a loss.",
+    ),
+    "sv": (
+        "Vad betalade du för det?",
+        "priset du betalade",
+        "Det visar om en försäljning ger vinst eller förlust.",
+    ),
+}
+PAID = re.compile(
+    r"\b(?:(?:did|have) you (?:originally |initially )?(?:pay|paid|spend)|(?:you|i|was|price|amount) paid|paid for|"
+    r"(?:purchase|original|buying) price|did (?:it|the \w+(?: \w+)?) cost|(?:bought|köpte)\b.*\b(?:for|för)|"
+    r"betalade|betalt|inköpspris\w*|köpesumma\w*|kostade|gav du för)\b",
+    re.IGNORECASE,
+)
+
 CHOOSE_QUESTIONS = """
 - The user is choosing between the listed options. Ask for what separates them. Go through these, and
   ask about the ones that are not known and could decide it:
