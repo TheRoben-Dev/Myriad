@@ -150,3 +150,25 @@ def test_the_most_to_lose_is_not_a_budget():
     limit = FACTS[3].model_copy(update={"role": "spending_limit"})
     assert budget_of([limit]) is None
     assert budget_of([limit.model_copy(update={"label": "The most you can spend"})]) == 1500
+
+
+def test_the_loss_itself_is_never_a_limit():
+    """From a real run: "How much would you lose?" got 2 300, and a loss of 4 300 then "exceeds your limit"."""
+    fact = {"source": "answer", "input": "number", "unit": "SEK", "status": "known"}
+    facts = [
+        Fact(number=1, label="What is it worth unopened?", value=11500, **fact),
+        Fact(number=2, label="What is it worth once it is opened?", value=7200, **fact),
+        Fact(number=3, label="How much would you lose if you opened it?", value=2300, **fact),
+        Fact(number=4, label="How much can you afford to lose?", value=5000, **fact),
+    ]
+    values = numeric_values(facts, None)
+    proposed = ProposedComparison(
+        option="Use it", name="loss if you use it", formula="F1 - F2", aim="F3", kind="at_most"
+    )
+    with pytest.raises(BadFormula, match="no limit"):
+        compared(proposed, "Use it", values, facts)
+    proposed.aim, proposed.kind = "F4", "at_least"
+    found = compared(proposed, "Use it", values, facts)
+    assert found.met and found.kind == "at_most"
+    assert "not a limit" in misnamed("The loss exceeds your limit of 2300 SEK.", [], [], facts)[0]
+    assert misnamed("The loss is within your limit of 5000 SEK.", [], [found], facts) == []
