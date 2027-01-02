@@ -57,10 +57,10 @@ _TARGET = re.compile(r"\b(?:target|goal|mål|målet|vinstmål\w*|målbelopp\w*)\
 
 
 _ACCEPTS = re.compile(
-    r"\b(?:accept\w*|afford|prepared to|ready to|okay|ok|fine|comfortable|tolera\w*|live with|put up with|"
-    r"would you risk|too much|more than|the most|allowed|villig\w*|beredd\w*|tänka (?:dig|er)|råd (?:att|med)|tåla|"
-    r"okej|leva med|klara\w* av|får (?:du|ni|den|det) (?:\w+ )?förlora|får förlusten|skulle du riskera|"
-    r"för mycket|mer än)\b",
+    r"\b(?:accept\w*|afford|prepared to|ready to|(?:okay|ok|fine|comfortable) (?:with|losing|to lose|if you los[et])|tolera\w*|live with|put up with|"
+    r"would you risk|too much to lose|the most|(?:no|not|never|n['’]t) (?:\w+ ){0,3}more than|allowed|villig\w*|beredd\w*|tänka (?:dig|er)|råd (?:att|med)|tåla|"
+    r"okej (?:med|att förlora|om du förlorar)|leva med|klara\w* av|får (?:du|ni|den|det) (?:\w+ )?förlora|får förlusten|skulle du riskera|"
+    r"för mycket att förlora|(?:inte|aldrig) (?:\w+ ){0,3}mer än)\b",
     re.IGNORECASE,
 )
 
@@ -98,11 +98,29 @@ _TO_USE = re.compile(
 )
 
 
+# What is bought beside the thing is not lost on it.
+_BESIDE = re.compile(
+    r"\b(?:accessor\w*|equipment|supplies|extras?|lens(?:es)?|lessons?|courses?|maintenance|upkeep|repairs?|service|"
+    r"film (?:and|or|rolls?|for)|rolls? of|develop\w*|(?:per|each|every|a) (?:week|month|year)|"
+    r"spend on (?!(?:the experience|trying|using|it|this|that)\b)|"
+    r"tillbehör|utrustning|objektiv|lektioner|kurs\w*|underhåll|reparation\w*|film(?:rullar)? (?:och|eller)|framkalla\w*|"
+    r"(?:per|varje|i) (?:vecka|månad|år)n?)\b",
+    re.IGNORECASE,
+)
+
+
 def asks_loss_again(question: str, facts: list[Fact]) -> bool:
     """The most to pay for trying a thing is what may be lost on it, in other words."""
     return bool(
         any(is_loss_limit(f) for f in facts)
-        and (asks_loss_limit(question) or (_AT_MOST.search(question) and _TO_USE.search(question)))
+        and (
+            asks_loss_limit(question)
+            or (
+                _AT_MOST.search(question)
+                and _TO_USE.search(question)
+                and not _BESIDE.search(question)
+            )
+        )
     )
 
 

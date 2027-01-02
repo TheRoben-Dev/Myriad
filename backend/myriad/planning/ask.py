@@ -47,6 +47,21 @@ def _empty(answer: Answer) -> list[str]:
     ]
 
 
+# Texts that hold nothing but names of fields and numbers of steps.
+_PLAIN = re.compile(r"[\w.]+ is empty|There is no step \d+")
+
+
+def _kinds(checked: list[str], worded: list[str]) -> list[str]:
+    """What kind of problems an answer had. They quote it, and so maybe the user, and the log must not."""
+    plain = [p for p in checked if _PLAIN.fullmatch(p)]
+    other = len(checked) - len(plain)
+    return [
+        *plain,
+        *([f"{other} in the content"] if other else []),
+        *([f"{len(worded)} in the wording"] if worded else []),
+    ]
+
+
 def _fields(value, name=""):
     if isinstance(value, Answer):
         for field in type(value).model_fields:
@@ -142,6 +157,7 @@ def ask[T: Answer](
     last try that are wrong, and what is left is checked again. `names` are replaced
     in its texts, so that "raise it from F2" becomes "raise it from 25 km per week"."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    tries: list[str] = []
     for attempt in range(1 + REPAIRS):
         if cancelled and cancelled.is_set():
             raise Cancelled
@@ -155,25 +171,33 @@ def ask[T: Answer](
         )
         if not reply.finished:
             problems = ["The answer was too long and was cut off. Write less."]
+            kinds = ["too long"]
         else:
             try:
                 answer = shape.model_validate_json(_FACT_NAMES.sub("", reply.text))
                 _write_out(answer, names or {})
                 if attempt == REPAIRS:
                     without(answer)
-                problems = _empty(answer) + check(answer)
-                if problems or attempt < REPAIRS:
-                    problems += wording(answer)
+                checked = _empty(answer) + check(answer)
+                worded = wording(answer) if checked or attempt < REPAIRS else []
+                problems = checked + worded
+                kinds = _kinds(checked, worded)
                 if not problems:
                     return answer
             except ValidationError as error:
                 problems = [
                     f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:5]
                 ]
+                # Not where it is, because an unknown name there is the model's own text.
+                kinds = sorted({f"wrong shape ({e['type']})" for e in error.errors()})
             except json.JSONDecodeError as error:
                 problems = [str(error)]
-        # Only counted, never quoted: the log must not contain what the user wrote.
-        log.info("%s: attempt %d had %d problem(s)", step, attempt + 1, len(problems))
+                kinds = ["not JSON"]
+        # Only what kind, never quoted: the log must not contain what the user wrote.
+        tries.append(", ".join(kinds))
+        log.info(
+            "%s: attempt %d had %d problem(s): %s", step, attempt + 1, len(problems), tries[-1]
+        )
         log.debug("%s: %s", step, problems)  # Only switched on by the evaluation script.
         messages = [
             *messages[:2],
@@ -184,4 +208,5 @@ def ask[T: Answer](
                 + "\n- ".join(problems[:8]),
             },
         ]
+    log.warning("%s: no usable answer in %d attempts: %s", step, len(tries), "; ".join(tries))
     raise ModelError("bad_answer", step)

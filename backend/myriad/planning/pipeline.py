@@ -292,6 +292,22 @@ def claims(answer, words: re.Pattern) -> list[str]:
     return [f'Do not write "{word}". Say what limits the goal.' for word in sorted(found)]
 
 
+def for_all_of_them(question: str, unit: str) -> str:
+    """ "What are your shares worth?" asks about all of them, also when the unit is "SEK per share"."""
+    money, _, one = unit.partition(" per ")
+    if not one or not re.fullmatch(r"\w+", one):
+        return unit
+    several = re.search(
+        rf"\b(?:your|the|all|dina|dessa|alla) (?:\w+ ){{0,3}}{re.escape(one)}(?:e?s|e?r|ar|or|(?:er|ar|or)na)\b",
+        question, re.IGNORECASE,
+    )  # fmt: skip
+    each = re.search(
+        r"\b(?:per|each|every|one|single|apiece|a piece|varje|styck\w*|ena?|var och en|price of|priset på)\b",
+        question, re.IGNORECASE,
+    )  # fmt: skip
+    return money if several and not each else unit
+
+
 def same_question(a: str, b: str) -> bool:
     """Most words are the same, so only the wording has changed."""
     one, other = (set(re.findall(r"\w+", text.lower())) for text in (a, b))
@@ -775,6 +791,7 @@ class Pipeline:
             if q.input == "number" and q.unit:
                 # The model often writes the word instead of which currency it is.
                 q.unit = _MONEY.sub(currency, q.unit).strip()
+                q.unit = for_all_of_them(q.question, q.unit)
                 # Or dollars, because the text is in English. Only the user brings in a currency.
                 for other in foreign(q.unit, understanding, facts, currency):
                     q.unit = re.sub(re.escape(other), currency, q.unit)

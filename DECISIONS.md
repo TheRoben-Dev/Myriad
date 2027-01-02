@@ -426,3 +426,9 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
     profit to you?" are about what the user wants, and often decide.
 169. **That nothing was paid must be said about the thing itself.** "The shop gave me a discount" and "I make 30 000 a month" counted as given and
     home-made. Text that also says that it was bought counts as bought, because one question too many does less harm than a missing price.
+170. **Things bought beside what is tried are not part of the loss.** "How much would you spend on film and accessories?" was dropped as
+    another way to ask for the most to lose.
+171. **A question about "your shares" gets no price per share.** The unit said "per share", and the answer for all of them was read as the
+    value of one. A unit such as "per month" is kept.
+172. **When no answer could be used, the log says what kind of problem each attempt had.** Empty fields, wrong shape, cut off, content or
+    wording, and never the text itself, because it can quote the user.
