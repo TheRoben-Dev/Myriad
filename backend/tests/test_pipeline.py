@@ -1392,6 +1392,7 @@ def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
      ("Hur mycket förlorar du om du öppnar den?", False), ("How much can you afford to lose?", True),
      ("What loss would you be comfortable with?", True), ("What is the most you would accept to lose?", True),
      ("Hur mycket pengar kan du tänka dig att förlora på att öppna kameran?", True),
+     ("Hur mycket skulle du kunna tänka dig att förlora på att öppna den?", True),
      ("How much would you be okay losing?", True), ("What loss could you live with?", True),
      ("Hur mycket får du förlora på att öppna den?", True), ("Hur stor förlust kan du leva med?", True),
      ("Hur mycket skulle du förlora på att öppna den?", False), ("Hur stor blir förlusten om du använder den?", False),
@@ -1525,6 +1526,11 @@ def test_the_most_to_lose_is_asked_once(question, again):
      ("Sell it at the present market price?", True), ("The shop gave me a discount", True),
      ("I make 30 000 a month", True), ("I make 30,000 SEK a month", True), ("I have made up my mind", True),
      ("jag gör av med mycket bensin", True), ("Jag fick rabatt av butiken", True), ("Sell my own bus?", True),
+     ("I got a good price from my dealer", True), ("I got the camera from my dealer", True),
+     ("I got a good offer from my neighbour", True), ("Jag fick ett bra pris av min handlare", True),
+     ("Jag fick ett bud av min granne", True), ("Jag fick kameran av min handlare", True),
+     ("I got it from my best friend", False), ("Jag fick klockan av min äldsta bror", False),
+     ("Jag fick den av en vän", False),
      ("I bought it with money I inherited", True), ("Jag köpte den för pengar jag ärvt", True)],
 )  # fmt: skip
 def test_what_was_never_bought(text, bought):

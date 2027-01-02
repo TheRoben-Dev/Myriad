@@ -108,6 +108,16 @@ _FAMILY = (
     r"(?:grand\w+|great-\w+|mother|father|mum|mom|dad|aunt|uncle|parents?|godmother|godfather)"
 )
 _SLÄKT = r"(?:mormor|morfar|farmor|farfar|mamma|pappa|mor|far|moster|faster|farbror|morbror|gudmor|gudfar)"
+_GIVER = (
+    rf"(?:{_FAMILY}|brother|sister|cousin|friend|husband|wife|partner|son|daughter|neighbou?r|boss|colleague|"
+    r"girlfriend|boyfriend|niece|nephew|in-laws)"
+)
+_GIVARE = (
+    rf"(?:{_SLÄKT}|bror|syster|kusin|vän|kompis|man|fru|sambo|son|dotter|granne|chef|kollega|flickvän|pojkvän|"
+    r"släkting)"
+)
+# "I got a good price from my neighbour" is an offer and not a gift.
+_OFFER = r"(?:prices?|discount|offers?|deal|money|quote|bid|loan|rabatt|pengar|lön|bud|erbjudande|pris|lån)"
 _CRAFT = (
     r"(?:candles?|soaps?|jam|honey|bread|cakes?|cookies|jewell?ery|paintings?|pottery|crafts?|vegetables|eggs|"
     r"ljus|tvål\w*|sylt|honung|bröd|kakor|smycken|tavlor|keramik|hantverk|bakverk|grönsaker|ägg)"
@@ -122,7 +132,7 @@ _NOT_BOUGHT = re.compile(
     r"(?:was|were|is) (?:an? (?:\w+ )?(?:gift|present)|(?:\w+ )?(?:gifts|presents))|"
     r"(?:got|received) (?:\w+ ){1,3}as an? (?:\w+ )?(?:gift|present)|"
     r"(?:gave|left) (?:it|them|this|these) to (?:me|us)|my \w+ (?:gave|left) (?:me|us)|"
-    r"got (?:\w+ ){0,4}from my|"
+    rf"got (?!(?:\w+ ){{0,3}}{_OFFER}\b)(?:\w+ ){{0,4}}from (?:my|our) (?:\w+ )?{_GIVER}\b|"
     rf"(?:my|our) (?:late |old )?{_FAMILY}['’]?s['’]? \w+|"
     r"home-?made|(?:my|our) hand-?made|hand-?made by (?:me|us)|"
     rf"(?:my|our) own (?:\w+ )?{_CRAFT}|"
@@ -130,8 +140,8 @@ _NOT_BOUGHT = re.compile(
     r"(?:i|we)(?: have|['’]ve)? (?:built|baked?|knit\w*|sewed|carved)|"
     r"ärv(?:t|d|da|de|er)|arvegods\w*|arv(?:et)? (?:efter|från)|i (?:present|julklapp|gåva)|"
     r"(?:en|som) (?:present|gåva|julklapp) (?:av|från)|"
-    rf"(?:fick|fått) (?!(?:\w+ ){{0,2}}(?:rabatt|pengar|lön|bud|erbjudande))(?:\w+ ){{0,4}}(?:av|från) "
-    rf"(?:(?:min|mitt|mina|vår|våra) |en (?:vän|kompis|släkting)|{_SLÄKT})|"
+    rf"(?:fick|fått) (?!(?:\w+ ){{0,3}}{_OFFER}\b)(?:\w+ ){{0,4}}(?:av|från) "
+    rf"(?:(?:min|mina|vår|våra|en) (?:\w+ )?{_GIVARE}|{_SLÄKT})\b|"
     rf"(?:min|mitt|mina|vår|vårt|våra) {_SLÄKT}s \w+|"
     r"hem(?:ma)?gjor\w*|egengjor\w*|egentillverka\w*|(?:min|mitt|mina|våra) handgjor\w*|"
     rf"(?:mina|våra|mitt|vårt) eg(?:na|et) (?:\w+ )?{_CRAFT}|"
