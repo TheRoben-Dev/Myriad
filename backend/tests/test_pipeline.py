@@ -21,7 +21,7 @@ from myriad.files.shelf import Shelf
 from myriad.inference.base import Cancelled
 from myriad.live.gateway import Live
 from myriad.models import ModelError
-from myriad.planning.ask import _write_out
+from myriad.planning.ask import _write_out, ask
 from myriad.planning.compare import (
     asks_loss_again,
     asks_loss_known,
@@ -35,11 +35,11 @@ from myriad.planning.currencies import is_cost_in
 from myriad.planning.nothing import adds_something
 from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
-from myriad.planning.pipeline import Pipeline, is_date_part
+from myriad.planning.pipeline import Pipeline, about_all_of_them, is_date_part
 from myriad.planning.planner import Planner
 from myriad.planning.prompts import PAID, REPAIR, never_bought
 from myriad.planning.prompts import goal as goal_text
-from myriad.planning.schemas import Comparison, Explanation, Fact, GoalNumber, Understanding
+from myriad.planning.schemas import Answer, Comparison, Explanation, Fact, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
 
 TODAY = date(2026, 12, 30)
@@ -1397,6 +1397,13 @@ def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
      ("Hur mycket får du förlora på att öppna den?", True), ("Hur stor förlust kan du leva med?", True),
      ("Hur mycket skulle du förlora på att öppna den?", False), ("Hur stor blir förlusten om du använder den?", False),
      ("How much value is lost when you open it?", False),
+     ("How much would you lose if you sold it in fine condition?", False),
+     ("How much would you lose if it is in okay condition?", False),
+     ("Would you lose more than 2000 SEK if you opened it?", False),
+     ("Skulle du förlora mer än 2000 kr om du öppnade den?", False),
+     ("What loss would you be fine with?", True), ("How much would it be okay to lose?", True),
+     ("You do not want to lose more than how much?", True), ("How much could you lose and be okay with it?", True),
+     ("Hur mycket vill du inte förlora mer än?", True), ("Hur mycket är det okej att förlora?", True),
      ("Hur mycket är du beredd att förlora?", True), ("How much would you spend at most?", False)],
 )  # fmt: skip
 def test_the_loss_itself_is_no_limit(question, limit):
@@ -1407,6 +1414,70 @@ def test_the_loss_itself_is_no_limit(question, limit):
     assert not asks_loss_known(question, [worth])
     if "lose" in question or "loss" in question:
         assert asks_loss_known(question, [worth, opened]) == (not limit)
+
+
+@pytest.mark.parametrize(
+    ("question", "unit", "right"),
+    [("What is the current market price of your shares?", "SEK per share", True),
+     ("What was the original purchase price of your shares?", "SEK per share", True),
+     ("Vad är dina aktier värda?", "SEK per aktie", True),
+     ("What is each of your shares worth?", "SEK per share", False),
+     ("What is the price of the tiles?", "SEK per tile", False),
+     ("What does the fabric cost?", "SEK per metre", False), ("What do you pay for your flat?", "SEK per month", False)],
+)  # fmt: skip
+def test_the_value_of_all_is_not_the_value_of_one(question, unit, right):
+    assert about_all_of_them(question, unit) == right
+
+
+@pytest.mark.parametrize(
+    ("options", "total"), [(["Sell the shares", "Keep the shares"], True), (["Sell online", "Sell in town"], False)]
+)  # fmt: skip
+def test_the_value_of_all_shares_is_asked_for(case, options, total):
+    """From a real run: the unit was "SEK per share", and 45 000 for all of them became the price of one."""
+    now = QUESTION | {
+        "question": "What is the current market price of your shares?", "name": "current share price",
+        "unit": "SEK per share", "role": "other",
+    }  # fmt: skip
+    paid = now | {
+        "question": "What was the original purchase price of your shares?",
+        "name": "purchase price",
+    }
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options},
+        "find_gaps": {"questions": [now, paid]},
+    }
+    case.run("understand")
+    facts = [f for f in case.run("questions")["facts"] if "shares" in f["label"]]
+    assert len(facts) == 2
+    for fact in facts:
+        assert fact["label"].endswith("shares, all of them together?") == total
+        assert fact["unit"] == ("SEK" if total else "SEK per share")
+
+
+def test_the_log_says_why_an_answer_was_unusable(caplog):
+    """A real run ended in an error that nobody could explain. What the user wrote is not in the log."""
+
+    class Shape(Answer):
+        title: str
+        note: str
+
+    class Model:
+        replies = iter(
+            ['{"title": "secret-boat", "secret-key": 1}', '{"title": "null", "note": "secret-boat"}', "secret-boat"]
+        )  # fmt: skip
+
+        def chat(self, *_, **__):
+            return SimpleNamespace(finished=True, text=next(self.replies, "{}"))
+
+    def check(answer):
+        return [f"The text {answer.note} is wrong"]
+
+    with caplog.at_level("INFO", "myriad.planning"), pytest.raises(ModelError):
+        ask(Model(), "critique_plan", "", "", Shape, check=check)
+    last = caplog.records[-1]
+    assert last.levelname == "WARNING" and "critique_plan: no usable answer" in last.getMessage()
+    assert "wrong shape (" in caplog.text and "title is empty, 1 in the content" in caplog.text
+    assert "secret" not in caplog.text
 
 
 @pytest.mark.parametrize("early", [True, False])
@@ -1502,6 +1573,11 @@ def test_ways_to_ask_for_the_value_after_use(label, known):
     ("question", "again"),
     [("What is the maximum you would pay for the experience of using the camera?", True),
      ("Hur mycket är du villig att förlora som mest?", True), ("How much can you spend at most?", False),
+     ("How much would you be willing to spend on film and accessories to use the camera?", False),
+     ("What is the maximum you would pay per month to use it?", False),
+     ("Hur mycket är du villig att lägga på film och tillbehör för att använda den?", False),
+     ("What is the most you would spend on trying film photography?", True),
+     ("How much are you willing to pay to try a film camera?", True),
      ("How often would you use it?", False)],
 )  # fmt: skip
 def test_the_most_to_lose_is_asked_once(question, again):
@@ -1529,6 +1605,14 @@ def test_the_most_to_lose_is_asked_once(question, again):
      ("I got a good price from my dealer", True), ("I got the camera from my dealer", True),
      ("I got a good offer from my neighbour", True), ("Jag fick ett bra pris av min handlare", True),
      ("Jag fick ett bud av min granne", True), ("Jag fick kameran av min handlare", True),
+     ("I got it from a friend", False), ("It came from my parents, I got it from our parents", False),
+     ("jag fick av mina föräldrar en ring", False), ("Ska jag sälja mormors ring?", False),
+     ("My aunt gave me a ring", False), ("My grandfather left me his watch", False),
+     ("Sell my mother's old ring?", False), ("Sell my late father's car?", False),
+     ("Should I sell my mother's car?", True), ("My boss gave me a raise", True),
+     ("My friend gave me some advice", True), ("I follow my grandfather's advice", True),
+     ("I got it cheap from a friend", True), ("I got it for 500 from a friend", True),
+     ("Jag fick den billigt av en vän", True), ("Jag följer mormors råd", True), ("Min chef gav mig löneförhöjning", True),
      ("I got it from my best friend", False), ("Jag fick klockan av min äldsta bror", False),
      ("Jag fick den av en vän", False),
      ("I bought it with money I inherited", True), ("Jag köpte den för pengar jag ärvt", True)],

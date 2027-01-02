@@ -108,16 +108,26 @@ _FAMILY = (
     r"(?:grand\w+|great-\w+|mother|father|mum|mom|dad|aunt|uncle|parents?|godmother|godfather)"
 )
 _SLÄKT = r"(?:mormor|morfar|farmor|farfar|mamma|pappa|mor|far|moster|faster|farbror|morbror|gudmor|gudfar)"
+_GRAND = r"(?:grand(?:mother|father|ma|pa|parent|dad|mum|mom|aunt|uncle)|great-\w+)"
 _GIVER = (
     rf"(?:{_FAMILY}|brother|sister|cousin|friend|husband|wife|partner|son|daughter|neighbou?r|boss|colleague|"
-    r"girlfriend|boyfriend|niece|nephew|in-laws)"
+    r"girlfriend|boyfriend|niece|nephew|relative|in-laws|children|kids)s?"
 )
 _GIVARE = (
     rf"(?:{_SLÄKT}|bror|syster|kusin|vän|kompis|man|fru|sambo|son|dotter|granne|chef|kollega|flickvän|pojkvän|"
-    r"släkting)"
+    r"släkting|föräldrar|svärföräldrar|morföräldrar|farföräldrar|syskon|barn|vänner|kompisar|släktingar)"
 )
 # "I got a good price from my neighbour" is an offer and not a gift.
-_OFFER = r"(?:prices?|discount|offers?|deal|money|quote|bid|loan|rabatt|pengar|lön|bud|erbjudande|pris|lån)"
+_OFFER = (
+    r"(?:prices?|discount|offers?|deal|money|quote|bid|loan|cheap\w*|raise|bonus|salary|advice|tips?|ideas?|help|"
+    r"permission|notice|feedback|time|chance|choice|call|message|questions?|lift|ride|until|alone|no|for \d\S*|"
+    r"rabatt|pengar|lön\w*|bud|erbjudande|pris|lån|billigt|råd|tips|idén?|hjälp|tid|löfte|för \d\S*)"
+)
+# "My grandfather's advice" is no thing that could be sold.
+_SAID = (
+    r"(?:advice|opinions?|ideas?|wish\w*|help|birthday|name|stor(?:y|ies)|money|age|house|home|funeral|words?|"
+    r"råd|åsikt\w*|idé\w*|önskan|hjälp|födelsedag|namn|historia|pengar|ålder|hus|hem|begravning|ord)"
+)
 _CRAFT = (
     r"(?:candles?|soaps?|jam|honey|bread|cakes?|cookies|jewell?ery|paintings?|pottery|crafts?|vegetables|eggs|"
     r"ljus|tvål\w*|sylt|honung|bröd|kakor|smycken|tavlor|keramik|hantverk|bakverk|grönsaker|ägg)"
@@ -131,9 +141,11 @@ _NOT_BOUGHT = re.compile(
     r"(?:was|were|is|as|got (?:\w+ ){0,3}) ?an? (?:\w+ )?(?:gift|present) from|"
     r"(?:was|were|is) (?:an? (?:\w+ )?(?:gift|present)|(?:\w+ )?(?:gifts|presents))|"
     r"(?:got|received) (?:\w+ ){1,3}as an? (?:\w+ )?(?:gift|present)|"
-    r"(?:gave|left) (?:it|them|this|these) to (?:me|us)|my \w+ (?:gave|left) (?:me|us)|"
-    rf"got (?!(?:\w+ ){{0,3}}{_OFFER}\b)(?:\w+ ){{0,4}}from (?:my|our) (?:\w+ )?{_GIVER}\b|"
-    rf"(?:my|our) (?:late |old )?{_FAMILY}['’]?s['’]? \w+|"
+    r"(?:gave|left) (?:it|them|this|these) to (?:me|us)|"
+    rf"(?:my|our|an?) (?:\w+ )?{_GIVER} (?:gave|left) (?:me|us) (?!(?:\w+ ){{0,3}}{_OFFER}\b)|"
+    rf"got (?!(?:\w+ ){{0,3}}{_OFFER}\b)(?:\w+ ){{0,4}}from (?:my|our|an?|some) (?:\w+ )?{_GIVER}\b|"
+    rf"(?:my|our) (?:late |old )?{_GRAND}['’]?s['’]? (?!(?:\w+ )?{_SAID}\b)\w+|"
+    rf"(?:my|our) (?:late {_FAMILY}['’]?s['’]?|{_FAMILY}['’]?s['’]? (?:old|antique|vintage)) (?!{_SAID}\b)\w+|"
     r"home-?made|(?:my|our) hand-?made|hand-?made by (?:me|us)|"
     rf"(?:my|our) own (?:\w+ )?{_CRAFT}|"
     rf"(?:i|we)(?: have|['’]ve)? (?:made|make) (?!{_NOT_A_THING}\b)|"
@@ -141,8 +153,8 @@ _NOT_BOUGHT = re.compile(
     r"ärv(?:t|d|da|de|er)|arvegods\w*|arv(?:et)? (?:efter|från)|i (?:present|julklapp|gåva)|"
     r"(?:en|som) (?:present|gåva|julklapp) (?:av|från)|"
     rf"(?:fick|fått) (?!(?:\w+ ){{0,3}}{_OFFER}\b)(?:\w+ ){{0,4}}(?:av|från) "
-    rf"(?:(?:min|mina|vår|våra|en) (?:\w+ )?{_GIVARE}|{_SLÄKT})\b|"
-    rf"(?:min|mitt|mina|vår|vårt|våra) {_SLÄKT}s \w+|"
+    rf"(?:(?:min|mina|vår|våra|en|några) (?:\w+ )?{_GIVARE}|{_SLÄKT})\b|"
+    rf"(?:mormors|morfars|farmors|farfars) (?!(?:\w+ )?{_SAID}\b)\w+|{_SLÄKT}s (?:gamla|antika) (?!{_SAID}\b)\w+|"
     r"hem(?:ma)?gjor\w*|egengjor\w*|egentillverka\w*|(?:min|mitt|mina|våra) handgjor\w*|"
     rf"(?:mina|våra|mitt|vårt) eg(?:na|et) (?:\w+ )?{_CRAFT}|"
     r"(?:gjort|gjorde|gör|byggt|byggde) (?:\w+ )?själv|själv (?:gjort|gjorde|byggt|byggde)|"
@@ -159,6 +171,11 @@ def never_bought(text: str) -> bool:
     return bool(_NOT_BOUGHT.search(text)) and not _BOUGHT.search(text)
 
 
+# Added to a question and to its name.
+ALL_TOGETHER = {
+    "en": (", all of them together", "(all together)"),
+    "sv": (", alla tillsammans", "(alla tillsammans)"),
+}
 WHAT_WAS_PAID = {
     "en": (
         "What did you pay for it?",
