@@ -1391,6 +1391,11 @@ def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
     [("How much would you lose if you opened the camera?", False), ("What would the loss be after use?", False),
      ("Hur mycket förlorar du om du öppnar den?", False), ("How much can you afford to lose?", True),
      ("What loss would you be comfortable with?", True), ("What is the most you would accept to lose?", True),
+     ("Hur mycket pengar kan du tänka dig att förlora på att öppna kameran?", True),
+     ("How much would you be okay losing?", True), ("What loss could you live with?", True),
+     ("Hur mycket får du förlora på att öppna den?", True), ("Hur stor förlust kan du leva med?", True),
+     ("Hur mycket skulle du förlora på att öppna den?", False), ("Hur stor blir förlusten om du använder den?", False),
+     ("How much value is lost when you open it?", False),
      ("Hur mycket är du beredd att förlora?", True), ("How much would you spend at most?", False)],
 )  # fmt: skip
 def test_the_loss_itself_is_no_limit(question, limit):

@@ -57,8 +57,10 @@ _TARGET = re.compile(r"\b(?:target|goal|mål|målet|vinstmål\w*|målbelopp\w*)\
 
 
 _ACCEPTS = re.compile(
-    r"\b(?:accept\w*|afford|prepared to|ready to|okay with|ok with|comfortable|tolera\w*|more than|"
-    r"villig\w*|beredd\w*|kan tänka dig|råd att|tåla|mer än)\b",
+    r"\b(?:accept\w*|afford|prepared to|ready to|okay|ok|fine|comfortable|tolera\w*|live with|put up with|"
+    r"would you risk|too much|more than|the most|allowed|villig\w*|beredd\w*|tänka (?:dig|er)|råd (?:att|med)|tåla|"
+    r"okej|leva med|klara\w* av|får (?:du|ni|den|det) (?:\w+ )?förlora|får förlusten|skulle du riskera|"
+    r"för mycket|mer än)\b",
     re.IGNORECASE,
 )
 
