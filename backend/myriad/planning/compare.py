@@ -56,9 +56,21 @@ _WITHOUT = re.compile(r"\b(?:give up|giving up|forgo|lose|avstå|går miste)", r
 _TARGET = re.compile(r"\b(?:target|goal|mål|målet|vinstmål\w*|målbelopp\w*)\b", re.IGNORECASE)
 
 
+_ACCEPTS = re.compile(
+    r"\b(?:accept\w*|afford|prepared to|ready to|okay with|ok with|comfortable|tolera\w*|more than|"
+    r"villig\w*|beredd\w*|kan tänka dig|råd att|tåla|mer än)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_loss_limit(text: str) -> bool:
+    """The most the user would accept to lose. "How much would you lose?" is the loss itself."""
+    return bool(LOSS.search(text) and (_AT_MOST.search(text) or _ACCEPTS.search(text)))
+
+
 def is_aim(fact: Fact) -> bool:
     """A target or a limit. It is compared with, and never a part of a sum."""
-    return bool(_AT_MOST.search(fact.label) or _AT_LEAST.search(fact.label))
+    return bool(_AT_MOST.search(fact.label) or _AT_LEAST.search(fact.label) or is_loss_limit(fact))
 
 
 _AFTER = re.compile(
@@ -76,7 +88,7 @@ _KEPT = re.compile(
 
 
 def is_loss_limit(fact: Fact) -> bool:
-    return bool(LOSS.search(fact.label) and _AT_MOST.search(fact.label))
+    return asks_loss_limit(fact.label)
 
 
 _TO_USE = re.compile(
@@ -88,9 +100,13 @@ def asks_loss_again(question: str, facts: list[Fact]) -> bool:
     """The most to pay for trying a thing is what may be lost on it, in other words."""
     return bool(
         any(is_loss_limit(f) for f in facts)
-        and _AT_MOST.search(question)
-        and (LOSS.search(question) or _TO_USE.search(question))
+        and (asks_loss_limit(question) or (_AT_MOST.search(question) and _TO_USE.search(question)))
     )
+
+
+def asks_loss_known(question: str, facts: list[Fact]) -> bool:
+    """Code calculates the loss from the values before and after use."""
+    return bool(LOSS.search(question)) and not asks_loss_limit(question) and loss_is_known(facts)
 
 
 _WORTH = re.compile(
@@ -98,7 +114,14 @@ _WORTH = re.compile(
     re.IGNORECASE,
 )
 _WISH = re.compile(
-    r"\b(?:want|need|good|big|enough|happy|satisf\w*|consider\w*|hope|vill|behöver|stor|bra|nöjd|räcker|hoppas)\b",
+    r"\b(?:want|need|good|big|enough|happy|satisf\w*|consider\w*|hope|vill|behöver|stor|bra|nöjd|räcker|hoppas|"
+    r"important|matters?|make you|viktig\w*|betyder|krävs|få dig)\b",
+    re.IGNORECASE,
+)
+# "How much would you value the experience of using it?" is not about money, and often decides.
+_FEELS = re.compile(
+    r"\b(?:experience\w*|enjoy\w*|(?:you|personally) value|important|matters?|upplevelse\w*|njut\w*|glädje|"
+    r"värdera\w*|värdesätt\w*|viktig\w*|betyder)\b",
     re.IGNORECASE,
 )
 
@@ -108,7 +131,7 @@ def asks_worth_used_again(question: str, facts: list[Fact]) -> bool:
 
     def about_it(text: str) -> bool:
         return bool(_AFTER.search(text) and _WORTH.search(text)) and not (
-            _PAID.search(text) or LOSS.search(text) or _AT_MOST.search(text)
+            _PAID.search(text) or LOSS.search(text) or _AT_MOST.search(text) or _FEELS.search(text)
         )
 
     return about_it(question) and any(f.input == "number" and about_it(f.label) for f in facts)
@@ -136,6 +159,12 @@ def loss_is_known(facts: list[Fact]) -> bool:
     ]
     after = [f for f in values if _AFTER.search(f.label)]
     return bool(after) and any(f not in after and f.unit == after[0].unit for f in values)
+
+
+_LIMIT_WORD = re.compile(
+    r"\b(?:your|you|din|du)\b.*\b(?:limits?|willing|accept\w*|gräns\w*|villig|acceptera\w*)\b",
+    re.IGNORECASE,
+)
 
 
 def _subtracts_paid(formula: str, facts: list[Fact]) -> bool:
@@ -183,11 +212,13 @@ def compared(
             f"{aim.ref} is about a profit, so what was paid must be subtracted. "
             "Leave it out if that is not known"
         )
+    if LOSS.search(aim.label) and not is_loss_limit(aim):
+        raise BadFormula(f"{aim.ref} is the loss itself and no limit, so leave the comparison out")
     if LOSS.search(aim.label) and (paid or "-" not in proposed.formula):
         raise BadFormula(f"{aim.ref} is about a loss, so subtract what is left from what it was")
     if value < 0:
         raise BadFormula("the result is below 0. Swap the facts, or leave it out")
-    at_most = proposed.kind == "at_most"
+    at_most = proposed.kind == "at_most" or is_loss_limit(aim)
     if bool(_AT_MOST.search(aim.label)) != bool(_AT_LEAST.search(aim.label)):
         at_most = bool(_AT_MOST.search(aim.label))
     return Comparison(
@@ -263,6 +294,15 @@ def misnamed(
             for n in sorted((numbers & prices) - aims)
             if round(n) not in gains | losses
         ]
+    problems += [
+        f"{f.ref} is what would be lost and not a limit that the user has. Do not call it a limit."
+        for f in facts
+        if f.status == "known"
+        and LOSS.search(f.label)
+        and not is_loss_limit(f)
+        and f.value in numbers
+        and _LIMIT_WORD.search(text)
+    ]
     for limit in facts:
         if (
             is_loss_limit(limit)

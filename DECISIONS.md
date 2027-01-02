@@ -419,3 +419,10 @@ Newest last. Decisions 1 to 7 were approved with the implementation plan on 2026
 165. **What was paid is not asked about something inherited, given or home-made, or between two ways to sell.** It took the place of a better
     question about an inherited watch. What the user wrote is searched too, because the description of the goal leaves words out.
 166. **What a thing is worth after use is asked once, and a profit is calculated and not asked for.** What profit the user wants is still asked.
+167. **What would be lost is never used as the most the user would accept to lose.** Gemma asked "How much would you lose if you opened it?",
+    got 2 300, and the advice was that the real loss of 4 300 "exceeds your limit". Only a question that asks what the user accepts, can afford
+    or would lose at most gives a limit, and the limit is asked also when the loss was. The loss is not asked when code can calculate it.
+168. **A question is only dropped as known when it asks for the amount.** "How much would you value the experience?" and "How important is the
+    profit to you?" are about what the user wants, and often decide.
+169. **That nothing was paid must be said about the thing itself.** "The shop gave me a discount" and "I make 30 000 a month" counted as given and
+    home-made. Text that also says that it was bought counts as bought, because one question too many does less harm than a missing price.

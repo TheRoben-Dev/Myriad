@@ -35,8 +35,9 @@ from .calculate import (
 )
 from .compare import (
     GAIN,
-    LOSS,
     asks_loss_again,
+    asks_loss_known,
+    asks_loss_limit,
     asks_profit_known,
     asks_worth_used_again,
     belongs_to,
@@ -748,6 +749,12 @@ class Pipeline:
                 for again in (asks_loss_again, asks_worth_used_again, asks_profit_known)
             ):
                 return True
+            if (
+                understanding.options
+                and about_money(question.input, question.unit)
+                and asks_loss_known(question.question, facts)
+            ):
+                return True
             return known or asked_before(question)
 
         first = []
@@ -788,10 +795,10 @@ class Pipeline:
 
         # What decides a choice and is easily forgotten: what says that it has been asked, and the reminder.
         texts = [*understanding.constraints, *(f.label for f in facts)]
-        forgotten: list[tuple[re.Pattern, str]] = []
+        forgotten: list[tuple[Callable[[str], object], str]] = []
         repair = any(prompts.REPAIR.search(o) for o in understanding.options)
         if repair and not any(prompts.AGE.search(t) for t in (understanding.target, *texts)):
-            forgotten.append((prompts.AGE, prompts.ASK_AGE))
+            forgotten.append((prompts.AGE.search, prompts.ASK_AGE))
         if (
             any(prompts.USING.search(o) for o in understanding.options)
             and any(
@@ -805,16 +812,16 @@ class Pipeline:
             )
             # Earlier it took the place of what was paid, and a limit says nothing about an unknown loss.
             and loss_is_known(facts)
-            and not any(LOSS.search(t) for t in texts)
+            and not any(asks_loss_limit(t) for t in texts)
         ):
-            forgotten.append((LOSS, prompts.ASK_LOSS))
+            forgotten.append((asks_loss_limit, prompts.ASK_LOSS))
 
         def left_out(answer: Questions) -> list[str]:
             """Only asked once, because the model can know better."""
             missing = [
                 reminder
                 for about, reminder in forgotten
-                if not any(about.search(q.question) for q in answer.questions)
+                if not any(about(q.question) for q in answer.questions)
             ]
             forgotten.clear()
             return missing
@@ -878,7 +885,7 @@ class Pipeline:
         if (
             any(sells)
             and not all(sells)
-            and not any(prompts.NOT_BOUGHT.search(t) for t in said)
+            and not any(prompts.never_bought(t) for t in said)
             and not any(
                 prompts.PAID.search(t) for t in (*said, *(q.question for q in useful[:limit]))
             )

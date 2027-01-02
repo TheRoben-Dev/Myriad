@@ -102,17 +102,53 @@ SELLING = re.compile(
     r"\b(?:sell(?:ing)?|trad(?:e|ing) (?:\w+ ){0,4}in|trade-in|sälj\w*|byta in|gör\w* (?:\w+ )?av med)\b",
     re.IGNORECASE,
 )
-# Nothing was paid, and the question took the place of a more useful one.
-NOT_BOUGHT = re.compile(
-    r"\b(?:inherit\w*|heirloom\w*|(?:as|was|were|is|got|wedding|birthday|christmas) (?:a )?(?:gifts?|presents?)|"
-    r"gifted|(?:given|left) to (?:me|us)|(?:gave|left) (?:me|us)|got (?:\w+ ){0,4}from my|home-?made|"
-    r"(?:i|we)(?: have|'ve)? (?:made|make|built|build|baked|bake|knit\w*|sewed|painted)|"
-    r"(?:my|our) own (?:home-?made )?\w+s|"
-    r"ärv(?:t|d|da|de|er)|arvegods\w*|arv(?:et)? (?:efter|från)|gåva\w*|present(?:en)?|"
-    r"(?:fick|fått) (?:\w+ ){1,4}(?:av|i present)|hem(?:ma)?gjor\w*|egengjor\w*|egentillverka\w*|"
-    r"(?:mina|våra) egna \w+|(?:jag|vi) (?:har )?(?:gjort|gjorde|gör|byggt|byggde|bakat|bakar|stickat|stickar|sytt))\b",
+# Nothing was paid, and the question took the place of a more useful one. Only what says that the thing came
+# to the user without a price: not a discount that a shop gave, or what someone makes a month.
+_FAMILY = (
+    r"(?:grand\w+|great-\w+|mother|father|mum|mom|dad|aunt|uncle|parents?|godmother|godfather)"
+)
+_SLÄKT = r"(?:mormor|morfar|farmor|farfar|mamma|pappa|mor|far|moster|faster|farbror|morbror|gudmor|gudfar)"
+_CRAFT = (
+    r"(?:candles?|soaps?|jam|honey|bread|cakes?|cookies|jewell?ery|paintings?|pottery|crafts?|vegetables|eggs|"
+    r"ljus|tvål\w*|sylt|honung|bröd|kakor|smycken|tavlor|keramik|hantverk|bakverk|grönsaker|ägg)"
+)
+_NOT_A_THING = (
+    r"(?:up|sure|sense|use|good|more|less|enough|about|around|money|payments?|\d+|"
+    r"an? (?:\w+ )?(?:lot|profit|loss|living|decision|offer|mistake|deal|choice|plan|payment|list))"
+)
+_NOT_BOUGHT = re.compile(
+    r"\b(?:inherit\w*|heirloom\w*|gifted|(?:passed|handed) down|(?:given|left) to (?:me|us)|"
+    r"(?:was|were|is|as|got (?:\w+ ){0,3}) ?an? (?:\w+ )?(?:gift|present) from|"
+    r"(?:was|were|is) (?:an? (?:\w+ )?(?:gift|present)|(?:\w+ )?(?:gifts|presents))|"
+    r"(?:got|received) (?:\w+ ){1,3}as an? (?:\w+ )?(?:gift|present)|"
+    r"(?:gave|left) (?:it|them|this|these) to (?:me|us)|my \w+ (?:gave|left) (?:me|us)|"
+    r"got (?:\w+ ){0,4}from my|"
+    rf"(?:my|our) (?:late |old )?{_FAMILY}['’]?s['’]? \w+|"
+    r"home-?made|(?:my|our) hand-?made|hand-?made by (?:me|us)|"
+    rf"(?:my|our) own (?:\w+ )?{_CRAFT}|"
+    rf"(?:i|we)(?: have|['’]ve)? (?:made|make) (?!{_NOT_A_THING}\b)|"
+    r"(?:i|we)(?: have|['’]ve)? (?:built|baked?|knit\w*|sewed|carved)|"
+    r"ärv(?:t|d|da|de|er)|arvegods\w*|arv(?:et)? (?:efter|från)|i (?:present|julklapp|gåva)|"
+    r"(?:en|som) (?:present|gåva|julklapp) (?:av|från)|"
+    rf"(?:fick|fått) (?!(?:\w+ ){{0,2}}(?:rabatt|pengar|lön|bud|erbjudande))(?:\w+ ){{0,4}}(?:av|från) "
+    rf"(?:(?:min|mitt|mina|vår|våra) |en (?:vän|kompis|släkting)|{_SLÄKT})|"
+    rf"(?:min|mitt|mina|vår|vårt|våra) {_SLÄKT}s \w+|"
+    r"hem(?:ma)?gjor\w*|egengjor\w*|egentillverka\w*|(?:min|mitt|mina|våra) handgjor\w*|"
+    rf"(?:mina|våra|mitt|vårt) eg(?:na|et) (?:\w+ )?{_CRAFT}|"
+    r"(?:gjort|gjorde|gör|byggt|byggde) (?:\w+ )?själv|själv (?:gjort|gjorde|byggt|byggde)|"
+    r"(?:jag|vi) (?:har )?(?:byggt|byggde|bakat|bakar|stickat|stickar|sytt|syr))",
     re.IGNORECASE,
 )
+_BOUGHT = re.compile(
+    r"\b(?:(?:i|we)(?: have|['’]ve)? (?:bought|purchased)|(?:jag|vi) (?:har )?köpt\w*|köpte (?:jag|vi))\b",
+    re.IGNORECASE,
+)
+
+
+def never_bought(text: str) -> bool:
+    return bool(_NOT_BOUGHT.search(text)) and not _BOUGHT.search(text)
+
+
 WHAT_WAS_PAID = {
     "en": (
         "What did you pay for it?",

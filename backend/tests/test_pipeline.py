@@ -24,6 +24,8 @@ from myriad.models import ModelError
 from myriad.planning.ask import _write_out
 from myriad.planning.compare import (
     asks_loss_again,
+    asks_loss_known,
+    asks_loss_limit,
     asks_profit_known,
     asks_worth_used_again,
     loss_is_known,
@@ -35,7 +37,7 @@ from myriad.planning.numbers import numbers_in, unsupported
 from myriad.planning.periods import next_month_like, next_season, periods_in, time_given, too_short
 from myriad.planning.pipeline import Pipeline, is_date_part
 from myriad.planning.planner import Planner
-from myriad.planning.prompts import NOT_BOUGHT, PAID, REPAIR
+from myriad.planning.prompts import PAID, REPAIR, never_bought
 from myriad.planning.prompts import goal as goal_text
 from myriad.planning.schemas import Comparison, Explanation, Fact, GoalNumber, Understanding
 from myriad.planning.watching import Watcher
@@ -1384,6 +1386,50 @@ def test_what_may_be_lost_is_asked_when_a_thing_becomes_worth_less(case):
     assert labels == [fun["question"], limit["question"]] and asked in str(case.script.asked)
 
 
+@pytest.mark.parametrize(
+    ("question", "limit"),
+    [("How much would you lose if you opened the camera?", False), ("What would the loss be after use?", False),
+     ("Hur mycket förlorar du om du öppnar den?", False), ("How much can you afford to lose?", True),
+     ("What loss would you be comfortable with?", True), ("What is the most you would accept to lose?", True),
+     ("Hur mycket är du beredd att förlora?", True), ("How much would you spend at most?", False)],
+)  # fmt: skip
+def test_the_loss_itself_is_no_limit(question, limit):
+    assert asks_loss_limit(question) == limit
+    fact = {"source": "answer", "input": "number", "unit": "SEK", "status": "known"}
+    worth = Fact(number=1, label="What is it worth unopened?", value=11500, **fact)
+    opened = Fact(number=2, label="What is it worth once it is opened?", value=7200, **fact)
+    assert not asks_loss_known(question, [worth])
+    if "lose" in question or "loss" in question:
+        assert asks_loss_known(question, [worth, opened]) == (not limit)
+
+
+@pytest.mark.parametrize("early", [True, False])
+def test_the_limit_is_asked_also_when_the_loss_was(case, early):
+    """From a real run: "How much would you lose?" got 2 300, and was then the most the user would accept."""
+    options = ["Store it unopened", "Start using it", "Sell it"]
+    loss = QUESTION | {"question": "How much would you lose if you opened the camera?"}
+    limit = QUESTION | {"question": "How much money would you accept to lose at most?"}
+    now = QUESTION | {"question": "What is it worth unopened?", "role": "other"}
+    after = QUESTION | {"question": "What is it worth once it is opened?", "role": "other"}
+    first = [[loss, now], [after]] if early else [[now, after], [loss]]
+    case.script.answers |= {
+        "parse_goal": CHOICE | {"options": options},
+        "find_gaps": [{"questions": q} for q in (*first, [limit], [limit], [limit])],
+    }
+    case.run("understand")
+    values = {loss["question"]: 2300, now["question"]: 11500, after["question"]: 7200}
+    for _ in range(4):
+        facts = case.run("questions")["facts"]
+        labels = [f["label"] for f in facts]
+        if limit["question"] in labels:
+            break
+        case.answer(
+            *((f["number"], values.get(f["label"], 4100)) for f in facts if f["status"] == "asked")
+        )
+    assert limit["question"] in labels
+    assert (loss["question"] in labels) == early
+
+
 def test_an_unknown_loss_is_not_within_a_limit(case):
     """From a real run: "within your 1000 SEK limit", and nobody knew what it was worth once opened."""
     fact = {"source": "answer", "input": "number", "unit": "SEK", "status": "known"}
@@ -1468,10 +1514,16 @@ def test_the_most_to_lose_is_asked_once(question, again):
      ("Jag fick den av mormor", False), ("Sälja mina egna ljus eller behålla dem", False),
      ("Ska jag sälja de hemgjorda ljusen?", False), ("We make candles", False),
      ("Should I sell my old sofa?", True), ("Ska jag sälja min egen bil?", True),
-     ("Keep my camera or sell it and make good money", True), ("Sell it or give it to a friend", True)],
+     ("Keep my camera or sell it and make good money", True), ("Sell it or give it to a friend", True),
+     ("Jag fick av min moster en klocka", False), ("Sell my handmade rugs?", False), ("It was passed down to me", False),
+     ("Should I sell my grandfather's old watch?", False), ("Ska jag sälja morfars klocka eller min farfars ur?", False),
+     ("Sell it at the present market price?", True), ("The shop gave me a discount", True),
+     ("I make 30 000 a month", True), ("I make 30,000 SEK a month", True), ("I have made up my mind", True),
+     ("jag gör av med mycket bensin", True), ("Jag fick rabatt av butiken", True), ("Sell my own bus?", True),
+     ("I bought it with money I inherited", True), ("Jag köpte den för pengar jag ärvt", True)],
 )  # fmt: skip
 def test_what_was_never_bought(text, bought):
-    assert (not NOT_BOUGHT.search(text)) == bought
+    assert (not never_bought(text)) == bought
 
 
 @pytest.mark.parametrize(
@@ -1506,7 +1558,11 @@ def test_more_ways_to_ask_for_the_price_paid(text):
     [("How much would you sell the camera for if it is opened and used?", True),
      ("Vad kan du sälja den för i öppnat skick?", True), ("How often would it be used?", False),
      ("How much profit would you make?", True), ("How much profit would you be happy with?", False),
-     ("What does it sell for unopened in the shop?", False)],
+     ("What does it sell for unopened in the shop?", False),
+     ("How much would you value the experience of using film photography?", False),
+     ("How much would you enjoy using it, whatever it is worth?", False),
+     ("Hur högt värderar du upplevelsen av att använda den?", False),
+     ("How important is the profit to you?", False), ("How much profit would make you sell?", False)],
 )  # fmt: skip
 def test_what_is_known_is_not_asked_in_other_words(question, again):
     fact = {"source": "answer", "input": "number", "unit": "SEK"}
